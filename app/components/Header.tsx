@@ -8,6 +8,7 @@ import Wordmark from "./Wordmark"
 import BottomNav from "./BottomNav"
 import { User } from "lucide-react"
 import { useAuthStore } from "@/store/authStore"
+import { isDemoMode } from "@/utils/demoMode"
 import { isTrainerEnabled } from "@/app/trainer/flag"
 import AiStatusIndicator from "@/components/AiStatusIndicator"
 
@@ -39,7 +40,7 @@ export default function Header() {
                     <BottomNav desktop />
                 </Suspense>
                 <div className="flex items-center gap-2">
-                    {isTrainerEnabled() && <AiStatusIndicator />}
+                    {isTrainerEnabled() && user && !isDemoMode() && <AiStatusIndicator />}
                     <Link
                         href={user ? "/my" : "/login"}
                         aria-label={user ? "마이 페이지" : "로그인"}

@@ -133,7 +133,14 @@ export function RouteStrip({ stops, line, label, className, muted }: RouteStripP
                         />
                         <span className="relative size-3.5 rounded-full border-[3px] bg-ground" style={{ borderColor: color }} />
                     </span>
-                    <span className="line-clamp-3 w-full px-0.5 text-center text-caption font-medium text-balance text-ink-2 [word-break:normal] [overflow-wrap:anywhere] sm:text-body-sm">{stop}</span>
+                    <span
+                        className={cx(
+                            "line-clamp-3 w-full px-px text-center text-xs font-medium tracking-tight text-balance text-ink-2 [overflow-wrap:anywhere] min-[360px]:text-caption sm:text-body-sm",
+                            !stop.includes(" ") && "[word-break:normal]",
+                        )}
+                    >
+                        {stop}
+                    </span>
                 </li>
             ))}
         </ol>
