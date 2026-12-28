@@ -9,7 +9,7 @@ import trainerApi from "./api"
 import { type CreatedInvite, type InviteStatus, type InviteSummary, isShareable, toPreviewBlocks } from "./contract"
 import { classifyTrainerError, trainerErrorMessage } from "./errors"
 import { copyText, formatKstDateTime } from "./format"
-import { LinksSection } from "./LinksSection"
+import { MembershipEntry } from "./members/MembershipGuide"
 import { ConfirmSheet, RefreshButton, ResourceView, RoutinePreviewList, useRevocation } from "./shared"
 import { useAccountResource } from "./useAccountResource"
 
@@ -44,7 +44,6 @@ export function wasUsedBeforeCancel(cancelledId: string | null, invites: readonl
 export function TrainerPanel({ accountId, onForbidden }: { accountId: string; onForbidden: () => void }) {
     const firstPage = useAccountResource(accountId, trainerApi.listOwnRoutines, onForbidden)
     const invites = useAccountResource(accountId, trainerApi.listInvites, onForbidden)
-    const links = useAccountResource(accountId, trainerApi.listLinks, onForbidden)
 
     const [extra, setExtra] = useState<{ routines: RoutineFinalResponse[]; page: number; last: boolean } | null>(null)
     const [loadingMore, setLoadingMore] = useState(false)
@@ -64,12 +63,6 @@ export function TrainerPanel({ accountId, onForbidden }: { accountId: string; on
         setExtra(null)
         setMoreError(null)
         firstPage.reload()
-    }
-
-    /** A used invite is also a new link, so the two lists are always refreshed together. */
-    const reloadInvitesAndLinks = () => {
-        invites.reload()
-        links.reload()
     }
 
     const loadMore = async () => {
@@ -117,7 +110,7 @@ export function TrainerPanel({ accountId, onForbidden }: { accountId: string; on
                 invites.mutate((rows) => rows.map((row) => (row.inviteId === invite.inviteId ? { ...row, status: "REVOKED" } : row)))
             }
             setCancelledId(invite.inviteId)
-            reloadInvitesAndLinks()
+            invites.reload()
         },
         onForbidden,
     )
@@ -180,7 +173,7 @@ export function TrainerPanel({ accountId, onForbidden }: { accountId: string; on
                                             <p className="text-caption text-ink-2">
                                                 {shownInvite
                                                     ? "위에 있는 코드를 전달하고 닫으면 새 코드를 만들 수 있어요."
-                                                    : "코드는 24시간 동안 한 명만 한 번 쓸 수 있어요."}
+                                                    : "내가 승인한 회원만 쓸 수 있어요. 24시간 동안 한 명이 한 번 쓸 수 있어요."}
                                             </p>
                                         </RoutineOption>
                                     ))}
@@ -204,10 +197,10 @@ export function TrainerPanel({ accountId, onForbidden }: { accountId: string; on
             <div className="page-stack">
                 <Section
                     title="보낸 초대"
-                    action={<RefreshButton resource={{ loading: invites.loading, reload: reloadInvitesAndLinks }} label="보낸 초대" />}
+                    action={<RefreshButton resource={invites} label="보낸 초대" />}
                 >
                     {wasUsedBeforeCancel(cancelledId, invites.data) && (
-                        <Notice title="이미 회원이 사용한 초대예요">취소하기 전에 회원이 루틴을 저장했어요. 연결된 회원에서 확인해 주세요.</Notice>
+                        <Notice title="이미 회원이 사용한 초대예요">취소하기 전에 승인된 회원이 루틴을 저장했어요. 저장된 루틴은 회원에게 남아요.</Notice>
                     )}
                     <ResourceView resource={invites} errorTitle="초대 목록을 불러오지 못했어요">
                         {(rows) =>
@@ -244,7 +237,7 @@ export function TrainerPanel({ accountId, onForbidden }: { accountId: string; on
                     </ResourceView>
                 </Section>
 
-                <LinksSection viewer="TRAINER" accountId={accountId} links={links} onForbidden={onForbidden} />
+                <MembershipEntry viewer="TRAINER" />
             </div>
 
             <ConfirmSheet
@@ -329,7 +322,7 @@ export function IssuedCode({ invite, onClose }: { invite: CreatedInvite; onClose
             <p translate="no" className="rounded-control bg-ground px-4 py-3 font-mono text-title-sm font-bold break-all text-ink select-all">
                 {invite.code}
             </p>
-            <p className="text-body-sm text-ink-2 tabular-nums">{formatKstDateTime(invite.expiresAt)}까지 한 명만 쓸 수 있어요.</p>
+            <p className="text-body-sm text-ink-2 tabular-nums">{formatKstDateTime(invite.expiresAt)}까지 승인된 회원 한 명만 쓸 수 있어요.</p>
             <div className="grid grid-cols-2 gap-2">
                 <Button variant="secondary" size="lg" onClick={onClose}>
                     코드 닫기

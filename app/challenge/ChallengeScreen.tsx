@@ -106,7 +106,7 @@ function ChallengeGroups() {
             <EmptyState
                 icon={<Users aria-hidden />}
                 title="연결된 트레이너가 없어요"
-                body="트레이너에게 받은 초대 코드로 연결하면 그 트레이너의 챌린지에 참가할 수 있어요."
+                body="참여 코드로 회원 신청을 하고 승인받으면 그 트레이너의 챌린지에 참가할 수 있어요."
             />
         )
     }

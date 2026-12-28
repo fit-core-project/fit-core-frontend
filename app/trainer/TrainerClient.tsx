@@ -50,7 +50,7 @@ export function GateMessage({ gate }: { gate: TrainerGate }) {
         return (
             <EmptyState
                 title="로그인이 필요해요"
-                body="로그인하면 초대 코드를 만들거나 받을 수 있어요."
+                body="로그인하면 회원 신청과 루틴 초대를 확인할 수 있어요."
                 action={
                     <ButtonLink href={buildLoginUrl(TRAINER_PATH)} variant="primary">
                         로그인하기
@@ -126,6 +126,9 @@ function RoleGate({ accountId, onForbidden }: { accountId: string; onForbidden: 
                         <ButtonLink href="/admin/accounts" variant="primary">계정 관리</ButtonLink>
                         <ButtonLink href="/privacy/trainer/reports">AI 품질 보고서</ButtonLink>
                     </> : <>
+                        <ButtonLink href="/trainer/members" variant="primary">
+                            {me.data.role === "TRAINER" ? "회원 관리" : "회원 신청"}
+                        </ButtonLink>
                         <ButtonLink href="/trainer/shares">기록 공유</ButtonLink>
                         <ButtonLink href="/coaching">코칭</ButtonLink>
                         {me.data.role === "MEMBER" && <ButtonLink href="/challenge">주간 챌린지</ButtonLink>}

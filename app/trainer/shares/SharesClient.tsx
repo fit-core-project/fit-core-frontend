@@ -94,9 +94,9 @@ function AccountShares() {
     const link = account.links.find((item) => item.linkId === linkId)
     if (account.links.length === 0) {
         return isTrainer ? (
-            <EmptyState title="연결된 회원이 없어요" body="회원이 초대를 수락하면 여기에 보여요." />
+            <EmptyState title="연결된 회원이 없어요" body="회원 신청을 승인하면 여기에 보여요." />
         ) : (
-            <EmptyState title="연결된 트레이너가 없어요" body="트레이너의 초대를 수락한 뒤 기록을 공유할 수 있어요." />
+            <EmptyState title="연결된 트레이너가 없어요" body="회원 신청이 승인된 뒤 공유할 기록을 따로 고를 수 있어요." />
         )
     }
     return (

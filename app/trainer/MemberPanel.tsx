@@ -11,11 +11,10 @@ import trainerApi from "./api"
 import type { InvitePreview } from "./contract"
 import { classifyTrainerError, trainerErrorMessage } from "./errors"
 import { formatKstDateTime, INVITE_CODE_MAX_LENGTH, normalizeInviteCode } from "./format"
-import { LinksSection } from "./LinksSection"
 import { INITIAL_MEMBER_FLOW, memberFlowReducer } from "./memberFlow"
+import { ApprovalNeededNotice, ManualRecordNotice, MembershipEntry } from "./members/MembershipGuide"
 import { ConfirmSheet, RoutinePreviewList } from "./shared"
 import { type StartKind, startOwnedRoutine } from "./startRoutine"
-import { useAccountResource } from "./useAccountResource"
 
 const SAVED_ROUTINES_PATH = "/workout#saved"
 
@@ -29,10 +28,10 @@ export function MemberPanel({
     onForbidden: () => void
 }) {
     const router = useRouter()
-    const links = useAccountResource(accountId, trainerApi.listLinks, onForbidden)
     const [flow, dispatch] = useReducer(memberFlowReducer, INITIAL_MEMBER_FLOW)
     const [input, setInput] = useState("")
     const [busy, setBusy] = useState(false)
+    const [approvalNeeded, setApprovalNeeded] = useState(false)
     const [confirmOpen, setConfirmOpen] = useState(false)
     const [starting, setStarting] = useState<StartKind | null>(null)
     const [startError, setStartError] = useState<string | null>(null)
@@ -59,17 +58,32 @@ export function MemberPanel({
         stepRef.current?.focus()
     }, [flow.step])
 
+    /** A 403 on an invite means either a lost role or a trainer who has not approved this member. */
+    const handleRefusal = async () => {
+        const lostRole = await trainerApi.getMe(accountId).then(
+            (me) => me.role !== "MEMBER",
+            (cause: unknown) => classifyTrainerError(cause) === "forbidden",
+        )
+        if (lostRole) {
+            onForbidden()
+            return
+        }
+        dispatch({ type: "reset" })
+        setApprovalNeeded(true)
+    }
+
     const submitCode = async (event: FormEvent) => {
         event.preventDefault()
         if (!code || busy) return
         setBusy(true)
+        setApprovalNeeded(false)
         try {
             const preview = await trainerApi.previewInvite(accountId, code)
             setInput("")
             dispatch({ type: "previewed", code, preview })
         } catch (cause) {
             const kind = classifyTrainerError(cause)
-            if (kind === "forbidden") onForbidden()
+            if (kind === "forbidden") await handleRefusal()
             else dispatch({ type: "previewFailed", kind })
         } finally {
             setBusy(false)
@@ -85,17 +99,12 @@ export function MemberPanel({
             dispatch({ type: "accepted", accepted })
         } catch (cause) {
             const kind = classifyTrainerError(cause)
-            if (kind === "forbidden") {
-                onForbidden()
-                return
-            }
-            dispatch({ type: "acceptFailed", kind })
+            if (kind === "forbidden") await handleRefusal()
+            else dispatch({ type: "acceptFailed", kind })
         } finally {
             setBusy(false)
             setConfirmOpen(false)
         }
-        // Also after a failure: the link may exist although its answer was lost.
-        links.reload()
     }
 
     const start = async (kind: StartKind, routine: RoutineFinalResponse, confirmed: boolean) => {
@@ -123,13 +132,15 @@ export function MemberPanel({
                     <Notice title="트레이너 신청을 검토하고 있어요">승인되기 전에는 회원 기능만 쓸 수 있어요.</Notice>
                 )}
 
+                {approvalNeeded && flow.step === "enter" && <ApprovalNeededNotice />}
+
                 {flow.step === "enter" && (
-                    <Section title="초대 코드 입력">
+                    <Section title="루틴 초대 코드 입력">
                         <Surface>
                             <form className="flex flex-col gap-4" onSubmit={(event) => void submitCode(event)}>
                                 <TextField
-                                    label="초대 코드"
-                                    hint="트레이너에게 받은 코드를 붙여 넣으세요. 저장하기 전에 내용을 먼저 볼 수 있어요."
+                                    label="루틴 초대 코드"
+                                    hint="나를 승인한 트레이너가 보낸 루틴 코드를 넣으세요. 회원 신청용 참여 코드는 여기에 쓸 수 없어요."
                                     error={flow.message ?? undefined}
                                     value={input}
                                     onChange={(event) => setInput(event.target.value)}
@@ -188,14 +199,15 @@ export function MemberPanel({
             </div>
 
             <div className="page-stack">
-                <LinksSection viewer="MEMBER" accountId={accountId} links={links} onForbidden={onForbidden} />
+                <MembershipEntry viewer="MEMBER" />
+                <ManualRecordNotice />
             </div>
 
             <ConfirmSheet
                 open={confirmOpen && flow.step === "preview"}
                 title="이 루틴을 저장할까요?"
-                description={flow.step === "preview" ? `저장하면 보낸 트레이너(${flow.preview.trainerAlias})와 연결돼요.` : ""}
-                confirmLabel="저장하고 연결"
+                description={flow.step === "preview" ? `나를 승인한 트레이너(${flow.preview.trainerAlias})가 보낸 루틴이에요.` : ""}
+                confirmLabel="내 루틴으로 저장"
                 busy={busy}
                 onConfirm={() => void accept()}
                 onClose={() => {
@@ -243,8 +255,8 @@ export function AcceptTerms() {
         <ul className="flex list-disc flex-col gap-1.5 pl-5 text-body-sm text-ink">
             <li>루틴이 내 저장 루틴에 복사돼요. 트레이너가 원본을 바꿔도 내 루틴은 그대로예요.</li>
             <li>무게는 들어 있지 않아요. 저장한 뒤 내 무게를 정해 주세요.</li>
-            <li>내 운동·식단 기록은 공유되지 않아요. 공유는 모두 꺼진 상태로 시작해요.</li>
-            <li>연결은 언제든지 끊을 수 있어요.</li>
+            <li>루틴을 저장해도 내 운동·식단 기록은 공유되지 않아요. 공유는 따로 직접 골라야 해요.</li>
+            <li>트레이너와의 연결은 회원 신청 화면에서 언제든지 끊을 수 있어요.</li>
         </ul>
     )
 }

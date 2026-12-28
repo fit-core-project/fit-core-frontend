@@ -124,7 +124,7 @@ function CoachingTabs({ role, links, initialThread }: CoachingTabsProps) {
                     <EmptyState
                         icon={<Link2 aria-hidden />}
                         title={links.length === 0 ? "아직 연결된 상대가 없어요" : "이 연결은 끝났어요"}
-                        body={links.length === 0 ? "초대 코드로 연결하면 여기에서 코칭을 주고받을 수 있어요." : "다른 상대를 선택해 주세요."}
+                        body={links.length === 0 ? "회원 신청이 승인되면 여기에서 코칭을 주고받을 수 있어요." : "다른 상대를 선택해 주세요."}
                     />
                 ) : tab === "schedule" ? (
                     <SchedulePanel key={link.linkId} linkId={link.linkId} role={role} />
