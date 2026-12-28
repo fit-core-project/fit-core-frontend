@@ -80,7 +80,7 @@ export interface HelpSession {
 
 const isSameLink = (a: LinkKey, b: LinkKey | null): boolean => a.linkId === b?.linkId && a.createdAt === b.createdAt
 
-/** Typed words can name any member, so they go as soon as one leaves. */
+/** Typed words can name any member, so they stay only as long as the names they were typed next to. */
 const withoutWords = (turns: Turn[]): Turn[] => turns.map((turn) => ({ ...turn, question: null }))
 
 /** What may stay when the selected member changes: guide answers. */
@@ -148,7 +148,7 @@ export function createHelpSession(accountId: string): HelpSession {
         cut("access")
         cut("insight:")
         // Before "ready" there is no member data, and the reason on screen has to stay.
-        if (state.access === "ready") set({ links: null, accessError, turns: withoutInsights(state.turns) })
+        if (state.access === "ready") set({ links: null, accessError, turns: withoutWords(withoutInsights(state.turns)) })
     }
 
     /**
@@ -205,8 +205,10 @@ export function createHelpSession(accountId: string): HelpSession {
             },
             (links) => {
                 if (links === null) return wipe("denied")
-                const { member, turns } = state
+                const { member, turns, links: shown } = state
                 const gone = known.filter((link) => !links.some((next) => isSameLink(next, link)))
+                // Someone left or was renamed, so a typed name can mean another member now. Without a list there is nothing to compare.
+                const namesMoved = !shown?.every((link) => links.some((next) => isSameLink(next, link) && next.partnerAlias === link.partnerAlias))
                 known = links.map(({ linkId, createdAt }) => ({ linkId, createdAt }))
                 const ended = member !== null && gone.some((link) => isSameLink(link, member))
                 if (ended) cut("insight:")
@@ -214,7 +216,7 @@ export function createHelpSession(accountId: string): HelpSession {
                     access: "ready",
                     accessError: null,
                     links,
-                    ...(ended ? { member: null, ended: true, turns: withoutMember(turns) } : gone.length > 0 && { turns: withoutWords(turns) }),
+                    ...(ended ? { member: null, ended: true, turns: withoutMember(turns) } : namesMoved && { turns: withoutWords(turns) }),
                 })
                 if (state.guides === null && state.guidesError === null && !inFlight.has("guides")) loadGuides()
                 for (const { reply } of state.turns) {
