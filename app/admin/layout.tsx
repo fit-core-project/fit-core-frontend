@@ -2,6 +2,7 @@
 
 import { useEffect } from "react"
 import { useRouter } from "next/navigation"
+import { hasAdminRole } from "@/utils/roleHint"
 import { useAuthStore } from "@/store/authStore"
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
@@ -12,12 +13,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     useEffect(() => {
         if (isLoading) return
         // Logged out: the route guard (AuthProvider) sends to /login with a return path.
-        if (user && !user.role?.includes("ROLE_ADMIN")) {
+        if (user && !hasAdminRole(user.role)) {
             router.replace("/")
         }
     }, [user, isLoading, router])
 
-    if (isLoading || !user?.role?.includes("ROLE_ADMIN")) {
+    if (isLoading || !hasAdminRole(user?.role)) {
         return (
             <div className="flex flex-1 items-center justify-center bg-ground px-4 py-12">
                 <p role="status" className="text-body text-ink-2 motion-safe:animate-pulse">권한을 확인하고 있어요</p>

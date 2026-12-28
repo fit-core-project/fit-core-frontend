@@ -1,23 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { jwtDecode } from "jwt-decode"
-import { createDemoToken, demoRole, isDemoAdminEnabled } from "@/utils/demoMode"
+import { buildDemoProfile, createDemoToken } from "@/utils/demoMode"
 import { isDemoLoginEnabled } from "@/utils/demoLoginFlag"
 
 afterEach(() => vi.unstubAllEnvs())
 
-describe("demo admin flag", () => {
-    it("defaults to ROLE_USER", () => {
-        vi.stubEnv("NEXT_PUBLIC_DEMO_ADMIN", "")
-        expect(isDemoAdminEnabled()).toBe(false)
-        expect(jwtDecode<{ auth: string; demo: boolean }>(createDemoToken())).toMatchObject({ auth: "ROLE_USER", demo: true })
-    })
-
-    it("grants ROLE_ADMIN only for exactly \"true\"", () => {
-        vi.stubEnv("NEXT_PUBLIC_DEMO_ADMIN", "true")
-        expect(jwtDecode<{ auth: string }>(createDemoToken()).auth).toBe("ROLE_ADMIN")
-        expect(isDemoAdminEnabled("TRUE")).toBe(false)
-        expect(isDemoAdminEnabled("1")).toBe(false)
-        expect(demoRole(false)).toBe("ROLE_USER")
+describe("demo accounts", () => {
+    it.each(["", "false", "true"])("never grants privileges, even with the old flag %s", (flag) => {
+        vi.stubEnv("NEXT_PUBLIC_DEMO_ADMIN", flag)
+        expect(jwtDecode(createDemoToken())).toMatchObject({ auth: "ROLE_USER", demo: true })
+        expect(buildDemoProfile().roles).toEqual(["ROLE_USER"])
     })
 })
 

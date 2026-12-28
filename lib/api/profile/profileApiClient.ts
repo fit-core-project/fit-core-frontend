@@ -1,5 +1,6 @@
 import AxiosController from "@/lib/axios/AxiosController"
 import { UserResponse, UserUpdateRequest } from "@/types/project"
+import { editableProfileFields } from "@/utils/profileUpdate"
 import { guardProfileResponse } from "@/utils/responseGuard"
 import { clearDemoSession, getDemoProfile, isDemoMode, updateDemoProfile } from "@/utils/demoMode"
 
@@ -15,7 +16,7 @@ const profileApiClient = {
     updateMe: async (request: UserUpdateRequest): Promise<UserResponse> => {
         if (isDemoMode()) return updateDemoProfile(request)
 
-        const data = await AxiosController.put<unknown>("/api/profile/me", request)
+        const data = await AxiosController.put<unknown>("/api/profile/me", editableProfileFields(request))
         guardProfileResponse(data)
         return data
     },

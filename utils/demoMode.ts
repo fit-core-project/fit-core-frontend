@@ -10,6 +10,7 @@ import type {
 } from "@/types/project"
 import type { RoutineDraft, RoutineFinalResponse } from "@/types/routine"
 import type { UserCondition, UserPreferences } from "@/services/mockDataFactory"
+import { editableProfileFields } from "@/utils/profileUpdate"
 import { aggregateDietLogs } from "@/utils/dietAggregation"
 import { getKstToday } from "@/utils/date"
 import {
@@ -65,7 +66,7 @@ export function buildDemoProfile(today: string = getKstToday()): UserResponse {
         gender: "MALE",
         birthDate: "1994-05-21",
         status: "ACTIVE",
-        roles: [process.env.NEXT_PUBLIC_DEMO_ADMIN === "true" ? "ROLE_ADMIN" : "ROLE_USER"],
+        roles: ["ROLE_USER"],
         linkedProviders: ["demo"],
         notes: "면접 시연용 데모 계정입니다. 최근 6주 운동, 2주 식단, 체성분 기록이 오늘 기준으로 채워져 있어요.",
         goalType: "hypertrophy",
@@ -177,16 +178,7 @@ export function isDemoMode(): boolean {
     return typeof window !== "undefined" && localStorage.getItem(DEMO_MODE_STORAGE_KEY) === "true"
 }
 
-/** NEXT_PUBLIC_DEMO_ADMIN: the demo account gets ROLE_ADMIN only when this is exactly "true". */
-export function isDemoAdminEnabled(flag: string | undefined = process.env.NEXT_PUBLIC_DEMO_ADMIN): boolean {
-    return flag === "true"
-}
-
-export function demoRole(admin: boolean = isDemoAdminEnabled()): "ROLE_USER" | "ROLE_ADMIN" {
-    return admin ? "ROLE_ADMIN" : "ROLE_USER"
-}
-
-export function createDemoToken(admin: boolean = isDemoAdminEnabled()): string {
+export function createDemoToken(): string {
     const encode = (value: unknown) =>
         btoa(JSON.stringify(value)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "")
 
@@ -195,7 +187,7 @@ export function createDemoToken(admin: boolean = isDemoAdminEnabled()): string {
         encode({ alg: "none", typ: "JWT" }),
         encode({
             sub: demoProfile.email,
-            auth: demoRole(admin),
+            auth: "ROLE_USER",
             profileImage: demoProfile.profileImageUrl,
             iat: now,
             exp: now + 60 * 60 * 24 * 30,
@@ -325,13 +317,13 @@ export function toDemoPage<T>(items: T[], page: number, size: number): Page<T> {
 export function getDemoProfile(): UserResponse {
     ensureDemoSeed()
 
-    return readJson(DEMO_PROFILE_STORAGE_KEY, demoProfile)
+    return { ...readJson(DEMO_PROFILE_STORAGE_KEY, demoProfile), roles: ["ROLE_USER"] }
 }
 
 /** Mirrors the backend merge: keys that are undefined or null keep the stored value; [] clears a list. */
 export function mergeProfileUpdate(current: UserResponse, request: UserUpdateRequest): UserResponse {
     const defined = Object.fromEntries(
-        Object.entries(request).filter(([, value]) => value !== undefined && value !== null)
+        Object.entries(editableProfileFields(request)).filter(([, value]) => value !== undefined && value !== null)
     ) as Partial<UserResponse>
     return { ...current, ...defined }
 }

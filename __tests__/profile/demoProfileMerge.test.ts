@@ -12,6 +12,17 @@ describe("mergeProfileUpdate (demo parity with BE merge)", () => {
         expect(merged.birthDate).toBe("1995-03-02")
     })
 
+    it("drops role, approval and consent fields from an ordinary profile update", () => {
+        const extra = {
+            nickname: "러너",
+            roles: ["ROLE_ADMIN"],
+            status: "BANNED",
+            trainerStatus: "APPROVED",
+            consents: { quality: true, sensitive: true },
+        }
+        expect(mergeProfileUpdate(demoProfile, extra)).toEqual({ ...demoProfile, nickname: "러너" })
+    })
+
     it("clears a list when an empty array is sent", () => {
         const merged = mergeProfileUpdate({ ...demoProfile, painAreas: [{ area: "knee", note: "" }] }, { painAreas: [] })
         expect(merged.painAreas).toEqual([])

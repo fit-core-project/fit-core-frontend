@@ -6,6 +6,7 @@ import { UserResponse } from "@/types/project"
 import { Edit3, ShieldCheck, User } from "lucide-react"
 import SocialButton from "@/app/components/SocialButton"
 import profileApiClient from "@/lib/api/profile/profileApiClient"
+import { hasAdminRole } from "@/utils/roleHint"
 import { useAuthStore } from "@/store/authStore"
 import { getBackendBaseUrl } from "@/utils/backendBaseUrl"
 import { toast } from "sonner"
@@ -22,7 +23,7 @@ export default function Profile({ profile, logout, onEdit }: ProfileProps) {
     const [isNickName, setIsNickname] = useState(false)
     const router = useRouter()
     const userRole = useAuthStore((state) => state.user?.role)
-    const isAdmin = userRole?.includes("ROLE_ADMIN") ?? false
+    const isAdmin = hasAdminRole(userRole)
 
     const toggleImageModal = () => {
         setIsImageModalOpen(!isImageModalOpen)

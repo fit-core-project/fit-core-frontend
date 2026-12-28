@@ -2,14 +2,10 @@
 
 import { useEffect, useRef } from "react"
 import { useRouter } from "next/navigation"
-import { jwtDecode, JwtPayload } from "jwt-decode"
+import { hasAdminRole } from "@/utils/roleHint"
 import { toast } from "sonner"
 import { useAuthStore } from "@/store/authStore"
 import { consumeReturnPath, peekReturnPath } from "@/lib/axios/authRedirect"
-
-interface FitCoreJwt extends JwtPayload {
-    auth: string
-}
 
 export default function OAuth2RedirectHandler() {
     const router = useRouter()
@@ -42,8 +38,8 @@ export default function OAuth2RedirectHandler() {
 
         let isAdmin = false
         try {
-            isAdmin = Boolean(jwtDecode<FitCoreJwt>(token).auth?.includes("ROLE_ADMIN"))
             setToken(token)
+            isAdmin = hasAdminRole(useAuthStore.getState().user?.role)
         } catch {
             toast.error("로그인하지 못했어요", { description: "잠시 후 다시 시도해 주세요." })
             router.replace("/login")

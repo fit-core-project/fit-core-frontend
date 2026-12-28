@@ -50,6 +50,19 @@ describe("auth store and account-scoped device data", () => {
         useAuthStore.setState({ token: null, user: null })
     })
 
+    it("downgrades legacy demo roles on login and rehydration without deleting an active workout", async () => {
+        const oldDemo = token("demo@fit-core.local", { demo: true, auth: "ROLE_ADMIN" })
+        useAuthStore.getState().setToken(oldDemo)
+        expect(useAuthStore.getState().user?.role).toBe("ROLE_USER")
+        seedWorkout()
+        const stored = JSON.parse(local.getItem("auth-storage")!)
+        stored.state.user.role = "ROLE_ADMIN"
+        local.setItem("auth-storage", JSON.stringify(stored))
+        await useAuthStore.persist.rehydrate()
+        expect(useAuthStore.getState().user?.role).toBe("ROLE_USER")
+        expect(local.getItem("fitcore_player_progress")).not.toBeNull()
+    })
+
     it("logout + same-account login keeps the in-progress workout; the supplement chat is cleared on logout", () => {
         useAuthStore.getState().setToken(token("a@x.com"))
         seedWorkout()
