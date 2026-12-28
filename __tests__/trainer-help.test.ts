@@ -941,7 +941,7 @@ describe("stale member answers", () => {
         session.askMember("WORKOUT_DATES", SKY.linkId)
         await flush()
         expect(shownInsight(session)?.insight?.evidenceDays).toBe(2)
-        expect(markup(session)).toMatch(/12월 3일.*12월 5일/s)
+        expect(markup(session)).toMatch(/12월 3일[\s\S]*12월 5일/)
         const sky = "/api/trainer/help/links/link-sky/insights"
         expect(calls("post", "insights").map(([url]) => url)).toEqual([sky, sky])
     })

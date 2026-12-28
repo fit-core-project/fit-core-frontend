@@ -136,7 +136,7 @@ async function open(): Promise<HelpSession> {
 /** Whose records were asked for, in order. */
 const asked = () => http.post.mock.calls.map(([url]) => String(url).split("/")[5])
 const insights = ({ turns }: HelpState) => turns.flatMap(({ reply }) => (reply.kind === "insight" ? [reply] : []))
-const amounts = (session: HelpSession) => insights(session.getState()).map(({ insight }) => insight?.deficitKcal ?? null)
+const amounts = (session: HelpSession) => insights(session.getState()).map(({ insight }) => (insight?.available && insight.topic === "ENERGY_DEFICIT" ? insight.deficitKcal : null))
 const typed = (session: HelpSession) => session.getState().turns.flatMap(({ question }) => question ?? [])
 
 /** What the trainer can see and press. */

@@ -121,7 +121,7 @@ afterEach(() => {
 /** Whose records were asked for, in order. */
 const asked = () => http.post.mock.calls.map(([url]) => String(url).split("/")[5])
 const insights = ({ turns }: HelpState) => turns.flatMap(({ reply }) => (reply.kind === "insight" ? [reply.insight] : []))
-const amounts = (session: HelpSession) => insights(session.getState()).map((insight) => insight?.deficitKcal ?? null)
+const amounts = (session: HelpSession) => insights(session.getState()).map((insight) => (insight?.available && insight.topic === "ENERGY_DEFICIT" ? insight.deficitKcal : null))
 const html = (session: HelpSession) => renderToStaticMarkup(createElement(HelpChat, { state: session.getState(), session }))
 /** The trainer reads names, so a test that is about names looks the id up in the list on screen. */
 const idOf = (session: HelpSession, name: string) => session.getState().links!.find(({ partnerAlias }) => partnerAlias === name)!.linkId
