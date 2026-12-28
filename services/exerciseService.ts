@@ -1,4 +1,5 @@
 import { getMockExerciseCatalog, getMockRecentRecord, ExerciseCatalogItem, RecentRecord } from "./mockDataFactory"
+import { isDemoMode } from "@/utils/demoMode"
 import AxiosController from "@/lib/axios/AxiosController"
 
 const IS_MOCK = process.env.NEXT_PUBLIC_DATA_SOURCE === "mock"
@@ -8,6 +9,8 @@ function delay(ms: number): Promise<void> {
 }
 
 export async function getExerciseCatalog(): Promise<ExerciseCatalogItem[]> {
+    // Demo drafts refer to the local catalog's ids. Keep edits in that same catalog.
+    if (isDemoMode()) return getMockExerciseCatalog()
     if (IS_MOCK) {
         await delay(500)
         return getMockExerciseCatalog()
@@ -16,6 +19,7 @@ export async function getExerciseCatalog(): Promise<ExerciseCatalogItem[]> {
 }
 
 export async function getRecentRecord(exerciseId: string): Promise<RecentRecord | null> {
+    if (isDemoMode()) return null
     if (IS_MOCK) {
         await delay(300)
         return getMockRecentRecord(exerciseId)
