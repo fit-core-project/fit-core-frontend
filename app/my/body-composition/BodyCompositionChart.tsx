@@ -67,10 +67,10 @@ export default function BodyCompositionChart({ data, weightUnit }: BodyCompositi
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [data, weightUnit])
 
-    if (chartData.length === 0) {
+    if (!chartData.some((row) => metrics.some((metric) => row[metric.key] != null))) {
         return (
             <p className="flex h-32 items-center justify-center rounded-panel bg-surface px-4 text-center text-body-sm text-ink-2">
-                이 기간에는 체성분 기록이 없어요. 표시 기간을 늘려 보세요.
+                체중, 골격근량 또는 체지방률을 기록하면 추이를 볼 수 있어요.
             </p>
         )
     }
@@ -81,6 +81,7 @@ export default function BodyCompositionChart({ data, weightUnit }: BodyCompositi
                 const values = chartData
                     .map((item) => item[metric.key])
                     .filter((value): value is number => typeof value === "number")
+                if (!values.length) return null
                 const first = values[0]
                 const latest = values[values.length - 1]
                 const delta = first !== undefined && latest !== undefined ? latest - first : 0
@@ -96,7 +97,7 @@ export default function BodyCompositionChart({ data, weightUnit }: BodyCompositi
                                     <span className="ml-0.5 text-caption font-medium text-ink-2">{metric.unit}</span>
                                 </span>
                                 <span className="ml-2 text-caption text-ink-2">
-                                    {delta === 0 ? "변화 없음" : `기간 중 ${isPositive ? "+" : ""}${delta.toFixed(1)}${metric.unit}`}
+                                    {values.length === 1 ? "첫 측정" : delta === 0 ? "변화 없음" : `기간 중 ${isPositive ? "+" : ""}${delta.toFixed(1)}${metric.unit}`}
                                 </span>
                             </p>
                         </div>

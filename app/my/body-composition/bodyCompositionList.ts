@@ -1,3 +1,4 @@
+import { isCalendarDate, MEASUREMENT_FIELDS, toKstDateString, validateExtraRange } from "./bodyCompositionValidation"
 import type { BodyComposition } from "@/types/project"
 
 /**
@@ -57,4 +58,30 @@ export function removeBodyComposition(
     if (index < 0) return null
     sorted.splice(index, 1)
     return sorted
+}
+
+export function duplicateMeasurement(records: readonly BodyComposition[], draft: BodyComposition, editingIndex?: number) {
+    for (const [index, record] of records.entries()) {
+        if (index === editingIndex || record.measuredAt !== draft.measuredAt) continue
+        if (record.inBodyScore != null && draft.inBodyScore != null) {
+            return "이 날짜에 이미 점수가 있어요. 기존 기록에서 점수를 수정해 주세요."
+        }
+        if (MEASUREMENT_FIELDS.every((key) => (record[key] ?? null) === (draft[key] ?? null))) {
+            return "같은 날짜에 동일한 측정값이 있어요. 기존 기록을 확인해 주세요."
+        }
+    }
+}
+
+export function latestScore(records: readonly BodyComposition[], today = toKstDateString()) {
+    const valid = sortBodyCompositions(records).filter((r): r is BodyComposition & { measuredAt: string; inBodyScore: number } =>
+        !!r.measuredAt && isCalendarDate(r.measuredAt) && r.measuredAt <= today &&
+        Number.isInteger(r.inBodyScore) && !validateExtraRange("inBodyScore", r.inBodyScore)
+    )
+    const latest = valid[0]
+    if (!latest) return null
+    const before = new Date(Date.parse(latest.measuredAt) - 28 * 86400000).toISOString().slice(0, 10)
+    const source = (r: BodyComposition) => [r.sourceVendor, r.source].map((v) => v?.trim().toLowerCase() || "").join("|")
+    const matches = valid.filter((r) => r.measuredAt === before)
+    const comparable = matches.length === 1 && source(latest) === source(matches[0]) && valid[1]?.measuredAt !== latest.measuredAt
+    return { score: latest.inBodyScore, date: latest.measuredAt, delta: comparable ? latest.inBodyScore - matches[0].inBodyScore : undefined }
 }

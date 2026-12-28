@@ -4,6 +4,7 @@ import { KeyboardEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useS
 import { useSearchParams } from "next/navigation"
 import { Dumbbell, Settings, Trophy, User, Utensils } from "lucide-react"
 import { toast } from "sonner"
+import { isAxiosError } from "axios"
 import Profile from "@/app/my/profile/Profile"
 import ProfileEditForm from "@/app/my/profile/ProfileEditForm"
 import { BodyComposition, UserResponse, UserUpdateRequest } from "@/types/project"
@@ -110,22 +111,22 @@ export default function MyPageContent() {
         setLoadAttempt((n) => n + 1)
     }
 
-    const onSave = async (updatedData: Partial<UserResponse>) => {
+    const onSave = async (updatedData: UserUpdateRequest) => {
         if (!profile?.email) {
             toast.error("사용자 정보를 찾지 못했어요. 다시 로그인해 주세요.")
             return
         }
 
-        profileApiClient
-            .updateMe(updatedData as UserUpdateRequest)
-            .then((res) => {
-                toast.success("프로필을 저장했어요.")
-                setIsEditing(false)
-                setProfile(res)
-            })
-            .catch(() => {
-                toast.error("프로필을 저장하지 못했어요. 잠시 후 다시 시도하세요.")
-            })
+        try {
+            const res = await profileApiClient.updateMe(updatedData)
+            toast.success("프로필을 저장했어요.")
+            setIsEditing(false)
+            setProfile(res)
+        } catch (error) {
+            toast.error(isAxiosError(error) && error.response?.status === 409
+                ? "이미 쓰이고 있는 닉네임이에요. 다른 닉네임을 입력하세요."
+                : "프로필을 저장하지 못했어요. 잠시 후 다시 시도하세요.")
+        }
     }
 
     // PUT /api/profile/me merges: only the full, sorted snapshot list is sent (an empty list clears it).
@@ -146,11 +147,17 @@ export default function MyPageContent() {
         }
         try {
             const res = await profileApiClient.updateMe({ bodyCompositionSnapshot: nextSnapshots })
+            // Older servers may silently ignore an unknown optional field.
+            const persisted = res.bodyCompositionSnapshot ?? []
+            if (nextSnapshots.some((s) => s.inBodyScore != null && !persisted.some((p) =>
+                p.measuredAt === s.measuredAt && p.inBodyScore === s.inBodyScore))) {
+                toast.error("서버에서 점수 저장을 확인하지 못했어요. 기록을 다시 확인해 주세요.")
+                return false
+            }
             toast.success(successMessage)
             setProfile(res)
             return true
-        } catch (error) {
-            console.error("Body composition update error:", error)
+        } catch {
             toast.error(failureMessage)
             return false
         }

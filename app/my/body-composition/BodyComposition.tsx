@@ -1,14 +1,14 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { BicepsFlexed, Pencil, Percent, Plus, Scale, Trash2 } from "lucide-react"
+import { BicepsFlexed, LockKeyhole, Pencil, Percent, Plus, Scale, Trash2 } from "lucide-react"
 import StatCard from "@/app/my/body-composition/StatCard"
 import BodyCompositionChart from "@/app/my/body-composition/BodyCompositionChart"
 import { BodyCompositionEditPage } from "@/app/my/body-composition/BodyCompositionEditPage"
 import { BodyComposition, UserResponse } from "@/types/project"
 import { useSettingsStore } from "@/store/settingsStore"
 import { Button, EmptyState, Section, Sheet, Surface, ToggleChip } from "@/components/ui"
-import { type BodyCompositionRef, sortBodyCompositions } from "@/app/my/body-composition/bodyCompositionList"
+import { type BodyCompositionRef, latestScore, sortBodyCompositions } from "@/app/my/body-composition/bodyCompositionList"
 
 interface Props {
     profile: UserResponse | null
@@ -36,7 +36,7 @@ const rangeOptions = [
 ]
 
 const calculateDiff = (current: number | undefined, prev: number | undefined, unit: string): StatDiff => {
-    if (current === undefined || prev === undefined) {
+    if (current == null || prev == null) {
         return { text: "첫 측정 기록", type: "none" }
     }
 
@@ -82,6 +82,7 @@ function formatRecordDate(value?: string) {
 
 function recordSummary(record: BodyComposition, unit: "kg" | "lbs") {
     const parts: string[] = []
+    if (record.inBodyScore != null) parts.push(`인바디 ${record.inBodyScore}점`)
     const weight = kgToDisplay(record.bodyWeightKg, unit)
     const muscle = kgToDisplay(record.skeletalMuscleMassKg, unit)
     if (weight != null) parts.push(`체중 ${weight.toFixed(1)}${unit}`)
@@ -101,8 +102,11 @@ export default function BodyCompositionPage({ profile, onSave, onUpdate, onDelet
     const snapshots = useMemo(() => sortBodyCompositions(profile?.bodyCompositionSnapshot), [profile?.bodyCompositionSnapshot])
     // Until the profile loads the stored list is unknown, so adding is disabled (it would replace the history).
     const profileLoaded = profile !== null
-    const latest = snapshots[0]
-    const previous = snapshots[1]
+    const score = latestScore(snapshots)
+    // A score-only entry must not erase the latest available weight, muscle or fat readings.
+    const [latestWeight, priorWeight] = snapshots.filter((s) => s.bodyWeightKg != null)
+    const [latestMuscle, priorMuscle] = snapshots.filter((s) => s.skeletalMuscleMassKg != null)
+    const [latestFat, priorFat] = snapshots.filter((s) => s.bodyFatPct != null)
 
     const filteredSnapshots = useMemo(() => {
         if (snapshots.length === 0) return []
@@ -121,10 +125,10 @@ export default function BodyCompositionPage({ profile, onSave, onUpdate, onDelet
         })
     }, [rangeIndex, snapshots])
 
-    const weightVal = kgToDisplay(latest?.bodyWeightKg, weightUnit)
-    const prevWeightVal = kgToDisplay(previous?.bodyWeightKg, weightUnit)
-    const muscleVal = kgToDisplay(latest?.skeletalMuscleMassKg, weightUnit)
-    const prevMuscleVal = kgToDisplay(previous?.skeletalMuscleMassKg, weightUnit)
+    const weightVal = kgToDisplay(latestWeight?.bodyWeightKg, weightUnit)
+    const prevWeightVal = kgToDisplay(priorWeight?.bodyWeightKg, weightUnit)
+    const muscleVal = kgToDisplay(latestMuscle?.skeletalMuscleMassKg, weightUnit)
+    const prevMuscleVal = kgToDisplay(priorMuscle?.skeletalMuscleMassKg, weightUnit)
 
     const latestData = {
         weight: {
@@ -138,9 +142,9 @@ export default function BodyCompositionPage({ profile, onSave, onUpdate, onDelet
             diff: calculateDiff(muscleVal, prevMuscleVal, weightUnit),
         },
         fat: {
-            value: latest?.bodyFatPct?.toFixed(1) ?? "-",
+            value: latestFat?.bodyFatPct?.toFixed(1) ?? "-",
             unit: "%",
-            diff: calculateDiff(latest?.bodyFatPct, previous?.bodyFatPct, "%"),
+            diff: calculateDiff(latestFat?.bodyFatPct, priorFat?.bodyFatPct, "%"),
         },
     }
 
@@ -166,6 +170,8 @@ export default function BodyCompositionPage({ profile, onSave, onUpdate, onDelet
             <BodyCompositionEditPage
                 key={editTarget.mode === "edit" ? `edit-${editTarget.ref.index}` : "add"}
                 initialValue={editTarget.mode === "edit" ? editTarget.record : undefined}
+                records={snapshots}
+                editingIndex={editTarget.mode === "edit" ? editTarget.ref.index : undefined}
                 onCancel={() => setEditTarget(null)}
                 onSave={saveTrack}
             />
@@ -187,7 +193,7 @@ export default function BodyCompositionPage({ profile, onSave, onUpdate, onDelet
                     <EmptyState
                         icon={<Scale aria-hidden />}
                         title="아직 체성분 기록이 없어요"
-                        body="체중을 기록하면 변화 추이를 볼 수 있어요."
+                        body="측정일과 결과지의 점수나 체중을 입력해 보세요."
                         action={
                             <Button variant="primary" icon={<Plus className="size-4" aria-hidden />} disabled={!profileLoaded} onClick={() => setEditTarget({ mode: "add" })}>
                                 첫 기록 남기기
@@ -198,7 +204,22 @@ export default function BodyCompositionPage({ profile, onSave, onUpdate, onDelet
             ) : (
                 <>
                     <div className="flex flex-col gap-2">
-                        <h3 className="text-body-sm font-medium text-ink-2">최근 측정</h3>
+                        {score && (
+                            <div className="mb-2 flex flex-wrap items-center justify-between gap-3 rounded-panel bg-ink p-5 text-white">
+                                <div>
+                                    <div className="flex items-center gap-1.5 text-caption font-medium">
+                                        <LockKeyhole size={14} aria-hidden />인바디 점수 · 나만 보기
+                                    </div>
+                                    <p className="mt-1 text-body-sm"><strong className="mr-1 text-4xl font-extrabold tabular-nums text-mint">{score.score}</strong>점</p>
+                                </div>
+                                <div className="text-body-sm">
+                                    <p className="text-caption tabular-nums text-white/80">{formatRecordDate(score.date)} 측정</p>
+                                    <p className="mt-1 font-semibold">{score.delta == null ? "4주 전 같은 기기 기록이 없어요"
+                                        : score.delta === 0 ? "4주 전과 같아요" : `4주 전보다 ${score.delta > 0 ? "+" : ""}${score.delta}점`}</p>
+                                </div>
+                            </div>
+                        )}
+                        <h3 className="text-body-sm font-medium text-ink-2">항목별 최근 측정</h3>
                         <div className="grid grid-cols-3 gap-2">
                             <StatCard
                                 label="체중"

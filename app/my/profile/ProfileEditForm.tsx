@@ -1,9 +1,9 @@
 "use client"
 
-import React, { useEffect, useState } from "react"
+import React, { useState } from "react"
 import { ChevronDown } from "lucide-react"
-import profileApiClient from "@/lib/api/profile/profileApiClient"
-import type { UserResponse } from "@/types/project"
+import { useNicknameAvailability } from "@/hooks/useNicknameAvailability"
+import type { UserResponse, UserUpdateRequest } from "@/types/project"
 import { Button, ButtonLink, Section, Surface, TextField } from "@/components/ui"
 
 const GENDER_OPTIONS: { label: string; value: UserResponse["gender"] }[] = [
@@ -17,7 +17,7 @@ const SELECT_CLS =
 
 interface ProfileEditFormProps {
     initialProfile: UserResponse | null
-    onSave: (updateProfile: Partial<UserResponse>) => void
+    onSave: (updateProfile: UserUpdateRequest) => Promise<void>
     onCancel: () => void
 }
 
@@ -27,27 +27,8 @@ export default function ProfileEditForm({ initialProfile, onSave, onCancel }: Pr
         gender: initialProfile?.gender || "NONE",
         birthDate: initialProfile?.birthDate ? String(initialProfile.birthDate).split("T")[0] : "",
     })
-    const [nicknameStatus, setNicknameStatus] = useState<"idle" | "checking" | "available" | "duplicate">("idle")
-
-    useEffect(() => {
-        const timer = window.setTimeout(async () => {
-            const trimmedNickname = formData.nickname.trim()
-            if (trimmedNickname === initialProfile?.nickname || trimmedNickname === "") {
-                setNicknameStatus("idle")
-                return
-            }
-
-            setNicknameStatus("checking")
-            try {
-                const isDuplicate = await profileApiClient.isNicknameTaken(trimmedNickname)
-                setNicknameStatus(isDuplicate ? "duplicate" : "available")
-            } catch {
-                setNicknameStatus("idle")
-            }
-        }, 500)
-
-        return () => window.clearTimeout(timer)
-    }, [formData.nickname, initialProfile?.nickname])
+    const { status: nicknameStatus, retry } = useNicknameAvailability(formData.nickname, initialProfile?.nickname)
+    const [saving, setSaving] = useState(false)
 
     const handleChange = (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
         const { name, value } = event.target
@@ -57,40 +38,24 @@ export default function ProfileEditForm({ initialProfile, onSave, onCancel }: Pr
     const handleSubmit = async (event: React.FormEvent) => {
         event.preventDefault()
 
-        const nickname = formData.nickname.trim()
-        if (!nickname) {
-            setNicknameStatus("duplicate")
-            return
+        if (nicknameStatus !== "ok" || saving) return
+        setSaving(true)
+        try {
+            await onSave({
+                nickname: formData.nickname.trim(),
+                gender: formData.gender as UserResponse["gender"],
+                birthDate: formData.birthDate,
+            })
+        } finally {
+            setSaving(false)
         }
-        if (nicknameStatus === "checking" || nicknameStatus === "duplicate") return
-
-        if (nickname !== initialProfile?.nickname) {
-            try {
-                const isDuplicate = await profileApiClient.isNicknameTaken(nickname)
-                if (isDuplicate) {
-                    setNicknameStatus("duplicate")
-                    return
-                }
-            } catch {
-                return
-            }
-        }
-
-        onSave({
-            nickname,
-            gender: formData.gender as UserResponse["gender"],
-            birthDate: formData.birthDate,
-        })
     }
 
-    const nicknameHint =
-        nicknameStatus === "checking" ? "중복을 확인하고 있어요." : nicknameStatus === "available" ? "사용할 수 있는 닉네임이에요." : undefined
-    const nicknameError =
-        nicknameStatus !== "duplicate"
-            ? undefined
-            : formData.nickname.trim() === ""
-              ? "닉네임을 입력하세요."
-              : "이미 쓰이고 있는 닉네임이에요. 다른 닉네임을 입력하세요."
+    const nicknameHint = nicknameStatus === "checking" ? "중복을 확인하고 있어요."
+        : nicknameStatus === "ok" ? "사용할 수 있는 닉네임이에요." : undefined
+    const nicknameError = nicknameStatus === "error" ? "닉네임을 확인하지 못했어요."
+        : nicknameStatus === "dup" ? "이미 쓰이고 있는 닉네임이에요. 다른 닉네임을 입력하세요."
+        : nicknameStatus === "empty" ? "닉네임을 입력하세요." : undefined
 
     return (
         <form onSubmit={handleSubmit} className="flex w-full flex-col gap-8 py-2">
@@ -103,10 +68,13 @@ export default function ProfileEditForm({ initialProfile, onSave, onCancel }: Pr
                         onChange={handleChange}
                         placeholder="사용자 닉네임"
                         autoComplete="nickname"
+                        maxLength={Math.max(20, initialProfile?.nickname?.length ?? 0)}
+                        disabled={saving}
                         hint={nicknameHint}
                         error={nicknameError}
                     />
 
+                    {nicknameStatus === "error" && <Button onClick={retry}>다시 확인</Button>}
                     <TextField label="생년월일" type="date" name="birthDate" value={formData.birthDate} onChange={handleChange} optional />
 
                     <div className="flex flex-col gap-1.5">
@@ -138,7 +106,7 @@ export default function ProfileEditForm({ initialProfile, onSave, onCancel }: Pr
 
             <div className="sticky bottom-0 -mx-4 border-t border-hairline bg-ground px-4 pb-4 pt-3">
                 <div className="grid grid-cols-3 gap-2">
-                    <Button variant="secondary" size="lg" onClick={onCancel}>
+                    <Button variant="secondary" size="lg" disabled={saving} onClick={onCancel}>
                         취소
                     </Button>
                     <Button
@@ -146,7 +114,8 @@ export default function ProfileEditForm({ initialProfile, onSave, onCancel }: Pr
                         variant="primary"
                         size="lg"
                         className="col-span-2"
-                        disabled={nicknameStatus === "duplicate" || nicknameStatus === "checking"}
+                        disabled={nicknameStatus !== "ok"}
+                        loading={saving}
                     >
                         저장하기
                     </Button>

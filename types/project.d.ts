@@ -74,6 +74,8 @@ export interface StrengthBaseline {
 }
 
 export interface BodyComposition {
+    /** Optional value printed on the measurement report. Never inferred from other metrics. */
+    inBodyScore?: number | null
     /** YYYY-MM-DD 형식 */
     measuredAt?: string
     source?: string

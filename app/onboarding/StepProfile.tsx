@@ -1,6 +1,8 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
+import { isAxiosError } from "axios"
+import { useNicknameAvailability } from "@/hooks/useNicknameAvailability"
 import { toast } from "sonner"
 import profileApiClient from "@/lib/api/profile/profileApiClient"
 import { Button, TextField, ToggleChip } from "@/components/ui"
@@ -19,13 +21,10 @@ export default function StepProfile({ onNext }: Props) {
     const [nickname, setNickname] = useState("")
     const [gender, setGender] = useState<"MALE" | "FEMALE" | "NONE">("NONE")
     const [birthDate, setBirthDate] = useState("")
-    const [nicknameStatus, setNicknameStatus] = useState<"idle" | "checking" | "ok" | "dup" | "empty" | "error">("idle")
-    const [checkAttempt, setCheckAttempt] = useState(0)
     const [saving, setSaving] = useState(false)
     // Display-only: the required message waits until the field was touched or 다음 was pressed.
     const [touched, setTouched] = useState(false)
     const [attempted, setAttempted] = useState(false)
-    const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     // The account's own saved nickname (after a refresh or coming back to this step) is not a duplicate.
     const [savedNickname, setSavedNickname] = useState<string | null>(null)
 
@@ -55,28 +54,7 @@ export default function StepProfile({ onNext }: Props) {
         }
     }, [])
 
-    useEffect(() => {
-        if (debounceRef.current) clearTimeout(debounceRef.current)
-        if (!nickname.trim()) {
-            setNicknameStatus("empty")
-            return
-        }
-        if (savedNickname && nickname.trim() === savedNickname) {
-            setNicknameStatus("ok")
-            return
-        }
-        setNicknameStatus("checking")
-        debounceRef.current = setTimeout(() => {
-            profileApiClient
-                .isNicknameTaken(nickname.trim())
-                .then((taken) => setNicknameStatus(taken ? "dup" : "ok"))
-                .catch(() => setNicknameStatus("error"))
-        }, 400)
-        return () => {
-            if (debounceRef.current) clearTimeout(debounceRef.current)
-        }
-    }, [nickname, checkAttempt, savedNickname])
-
+    const { status: nicknameStatus, retry } = useNicknameAvailability(nickname, savedNickname)
     const canProceed = nicknameStatus === "ok" && !saving
 
     const handleSave = async () => {
@@ -90,8 +68,11 @@ export default function StepProfile({ onNext }: Props) {
             })
             setSavedNickname(nickname.trim())
             onNext()
-        } catch {
-            toast.error("프로필을 저장하지 못했어요. 잠시 후 다시 시도하세요.")
+        } catch (error) {
+            if (isAxiosError(error) && error.response?.status === 409) {
+                retry()
+                toast.error("이미 쓰이고 있는 닉네임이에요.")
+            } else toast.error("프로필을 저장하지 못했어요. 잠시 후 다시 시도하세요.")
         } finally {
             setSaving(false)
         }
@@ -134,7 +115,7 @@ export default function StepProfile({ onNext }: Props) {
                     error={nicknameError}
                 />
                 {nicknameStatus === "error" && (
-                    <Button variant="secondary" className="self-start" onClick={() => setCheckAttempt((n) => n + 1)}>
+                    <Button variant="secondary" className="self-start" onClick={retry}>
                         다시 확인
                     </Button>
                 )}

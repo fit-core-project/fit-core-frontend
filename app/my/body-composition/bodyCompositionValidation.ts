@@ -4,6 +4,7 @@ const KG_TO_LBS = 2.20462
 
 /** Ranges for the body-composition fields not covered by utils/numericValidation. Mirrors BE BodyComposition DTO. */
 export const BODY_COMPOSITION_RANGES = {
+    inBodyScore: { min: 1, max: 200, step: 1, integer: true, message: "결과지에 적힌 1~200 사이의 정수를 입력해 주세요." },
     bodyFatMassKg: { min: 0.5, max: 200, step: 0.1, weight: true, message: "체지방량은 0.5kg 이상 200kg 이하로 입력해 주세요." },
     fatFreeMassKg: { min: 10, max: 250, step: 0.1, weight: true, message: "제지방량은 10kg 이상 250kg 이하로 입력해 주세요." },
     visceralFatLevel: { min: 1, max: 30, step: 1, integer: true, message: "내장지방 레벨은 1 이상 30 이하의 정수로 입력해 주세요." },
@@ -13,6 +14,7 @@ export const BODY_COMPOSITION_RANGES = {
 export type ExtraRangeField = keyof typeof BODY_COMPOSITION_RANGES
 
 export const MEASUREMENT_FIELDS = [
+    "inBodyScore",
     "bodyWeightKg",
     "skeletalMuscleMassKg",
     "bodyFatMassKg",
@@ -25,6 +27,11 @@ export const MEASUREMENT_FIELDS = [
 export type BodyCompositionErrors = Partial<Record<"measuredAt" | "measurements" | ExtraRangeField, string>>
 
 const isBlank = (value: unknown) => value === undefined || value === null || value === "" || (typeof value === "number" && Number.isNaN(value))
+
+export function isCalendarDate(value: string): boolean {
+    const parsed = Date.parse(value)
+    return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value
+}
 
 export function toKstDateString(now: Date = new Date()): string {
     return new Date(now.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10)
@@ -59,7 +66,7 @@ export function validateBodyComposition(
     const measuredAt = data.measuredAt?.trim()
     if (!measuredAt) {
         errors.measuredAt = "측정일을 입력해 주세요."
-    } else if (!/^\d{4}-\d{2}-\d{2}$/.test(measuredAt) || Number.isNaN(Date.parse(`${measuredAt}T00:00:00Z`))) {
+    } else if (!/^\d{4}-\d{2}-\d{2}$/.test(measuredAt) || !isCalendarDate(measuredAt)) {
         errors.measuredAt = "측정일을 올바른 날짜로 입력해 주세요."
     } else if (measuredAt > today) {
         errors.measuredAt = "측정일은 오늘 이후로 정할 수 없어요."
