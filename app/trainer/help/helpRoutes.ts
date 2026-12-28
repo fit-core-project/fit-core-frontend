@@ -1,0 +1,40 @@
+import { isTrainerEnabled } from "../flag"
+
+export const HELP_PATH = "/trainer/help"
+const PT_PATH = "/pt-calendar"
+
+export const INSIGHT_TOPICS = ["WORKOUT_DATES", "PT_NEXT_WEEK", "ENERGY_DEFICIT"] as const
+export type InsightTopic = (typeof INSIGHT_TOPICS)[number]
+
+/** Both flags must be exactly "true". Next.js inlines the literals, so they must stay spelled out. */
+export function isHelpEnabled(): boolean {
+    return isTrainerEnabled() && process.env.NEXT_PUBLIC_TRAINER_HELP_ENABLED === "true"
+}
+
+export function isPtEnabled(): boolean {
+    return isTrainerEnabled() && process.env.NEXT_PUBLIC_TRAINER_PT_ENABLED === "true"
+}
+
+/**
+ * Screens a trainer guide may open, with the name shown on the link. Admin and member-only screens are left
+ * out on purpose. The test checks each one against its page file.
+ */
+export const GUIDE_SCREENS: ReadonlyMap<string, string> = new Map([
+    ["/trainer", "트레이너 연결"],
+    ["/trainer/members", "회원 관리"],
+    ["/trainer/shares", "기록 공유"],
+    [HELP_PATH, "코치 도우미"],
+    ["/coaching", "코칭"],
+    ["/privacy/trainer", "동의 관리"],
+    ["/workout", "운동"],
+])
+
+/** null: this build has no such screen for a trainer, so nothing may link to it. */
+export function screenName(path: string): string | null {
+    if (path === PT_PATH) return isPtEnabled() ? "PT 캘린더" : null
+    return GUIDE_SCREENS.get(path) ?? null
+}
+
+export function availableTopics(): InsightTopic[] {
+    return INSIGHT_TOPICS.filter((topic) => topic !== "PT_NEXT_WEEK" || isPtEnabled())
+}

@@ -1,7 +1,8 @@
 "use client"
 
-import { useEffect, useId, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { Copy } from "lucide-react"
+import { MemberSessions } from "@/app/pt-calendar/PtSessionBridge"
 import { Button, EmptyState, Notice, Section, Surface, Tag, TextField, ToggleChip } from "@/components/ui"
 import trainerApi from "../api"
 import { copyText, formatKstDate, formatKstDateTime } from "../format"
@@ -190,7 +191,9 @@ export function TrainerMembers({ accountId, onForbidden }: { accountId: string; 
                                                         approvable={approvalBlock(capacity.data) === null}
                                                         capacityId={capacityId}
                                                         onDecide={(kind) => action.ask({ kind, member })}
-                                                    />
+                                                    >
+                                                        <MemberSessions accountId={accountId} member={member} onAccessLost={refresh} />
+                                                    </MemberRow>
                                                 ))}
                                             </ul>
                                         </Surface>
@@ -273,12 +276,14 @@ export function MemberRow({
     approvable,
     capacityId,
     onDecide,
+    children,
 }: {
     member: Membership
     busy: boolean
     approvable: boolean
     capacityId: string
     onDecide: (kind: DecisionKind) => void
+    children?: ReactNode
 }) {
     const { status, partnerAlias, createdAt } = member
     /** Nicknames repeat, so the time tells two rows apart for a screen reader. */
@@ -313,6 +318,7 @@ export function MemberRow({
                     연결 끊기
                 </Button>
             )}
+            {children}
         </li>
     )
 }

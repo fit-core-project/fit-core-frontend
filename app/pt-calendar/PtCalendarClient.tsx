@@ -1,0 +1,187 @@
+"use client"
+
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react"
+import type { TrainerLink } from "@/app/trainer/contract"
+import { trainerErrorMessage } from "@/app/trainer/errors"
+import { formatKstDateTime } from "@/app/trainer/format"
+import { decodeSession, readRequestAccountId, resolveGate, subscribeAccount } from "@/app/trainer/session"
+import { GateMessage } from "@/app/trainer/TrainerClient"
+import { useAccountResource } from "@/app/trainer/useAccountResource"
+import { Button, ButtonLink, EmptyState, Notice, ToggleChip } from "@/components/ui"
+import { buildLoginUrl } from "@/lib/axios/authRedirect"
+import { useAuthStore } from "@/store/authStore"
+import { isDemoMode } from "@/utils/demoMode"
+import type { PtRole } from "./contract"
+import { lostMessage } from "./errors"
+import { PT_CALENDAR_PATH } from "./flag"
+import { PtCalendar } from "./PtCalendar"
+import ptApi from "./ptApi"
+
+export default function PtCalendarClient() {
+    const token = useAuthStore((s) => s.token)
+    const isLoading = useAuthStore((s) => s.isLoading)
+    const session = useMemo(() => decodeSession(token), [token])
+    const requestAccountId = useSyncExternalStore(subscribeAccount, readRequestAccountId, () => null)
+    const demoMode = useSyncExternalStore(subscribeAccount, isDemoMode, () => false)
+    const [visit, setVisit] = useState(0)
+
+    // The back/forward cache would bring an old calendar back. Remounting on the way in drops all of it.
+    useEffect(() => {
+        const onPageHide = (event: PageTransitionEvent) => {
+            if (event.persisted) setVisit((v) => v + 1)
+        }
+        window.addEventListener("pagehide", onPageHide)
+        return () => window.removeEventListener("pagehide", onPageHide)
+    }, [])
+
+    const gate = resolveGate({ isLoading, session, demoMode, requestAccountId })
+
+    return (
+        <main className="page-width page-body">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+                <h1 className="page-title">PT 캘린더</h1>
+                {/* The routine schedule stays there. PT appointments are separate from it. */}
+                <ButtonLink href="/coaching" variant="ghost">
+                    코칭으로 가기
+                </ButtonLink>
+            </div>
+            {gate === "ready" && session ? (
+                <PtHome key={`${session.accountId}:${visit}`} accountId={session.accountId} />
+            ) : gate === "login" ? (
+                <EmptyState
+                    title="로그인이 필요해요"
+                    body="로그인하면 연결된 상대와 잡은 PT 일정을 볼 수 있어요."
+                    action={
+                        <ButtonLink href={buildLoginUrl(PT_CALENDAR_PATH)} variant="primary">
+                            로그인하기
+                        </ButtonLink>
+                    }
+                />
+            ) : (
+                <GateMessage gate={gate} />
+            )}
+        </main>
+    )
+}
+
+/** Lost access drops the role, the links and the calendar. They are asked for again only when the user does so. */
+function PtHome({ accountId }: { accountId: string }) {
+    const [lost, setLost] = useState<string | null>(null)
+
+    if (lost !== null) {
+        return (
+            <div role="alert">
+                <Notice tone="danger" title="PT 캘린더를 닫았어요">
+                    <p>{lost}</p>
+                    <Button className="mt-3" onClick={() => setLost(null)}>
+                        다시 확인
+                    </Button>
+                </Notice>
+            </div>
+        )
+    }
+    return <PtAccountGate accountId={accountId} onLost={setLost} />
+}
+
+function PtAccountGate({ accountId, onLost }: { accountId: string; onLost: (message: string) => void }) {
+    const onForbidden = useCallback(() => onLost(lostMessage("forbidden")), [onLost])
+    const account = useAccountResource(accountId, ptApi.account, onForbidden)
+    const { data, error, reload } = account
+
+    // A link that ended while the tab was in the background must not stay on screen.
+    useEffect(() => {
+        const onVisible = () => {
+            if (document.visibilityState === "visible") reload()
+        }
+        document.addEventListener("visibilitychange", onVisible)
+        return () => document.removeEventListener("visibilitychange", onVisible)
+    }, [reload])
+
+    return (
+        <div className="page-stack">
+            {error && (
+                <div role="alert">
+                    <Notice tone="danger" title="연결을 확인하지 못했어요">
+                        <p>{trainerErrorMessage("load", error)}</p>
+                        <Button className="mt-2" onClick={reload}>
+                            연결 다시 확인
+                        </Button>
+                    </Notice>
+                </div>
+            )}
+            {data === null ? (
+                !error && <GateMessage gate="loading" />
+            ) : data.role === "ADMIN" ? (
+                <EmptyState title="관리자 계정이에요" body="PT 일정은 연결된 트레이너와 회원만 볼 수 있어요." />
+            ) : (
+                <PtLinks key={data.role} accountId={accountId} role={data.role} links={data.links} onLost={onLost} />
+            )}
+        </div>
+    )
+}
+
+/** Names repeat. Two people with the same name are told apart by when they were connected. */
+export function linkLabels(links: readonly TrainerLink[]): Map<string, string> {
+    const labels = new Map<string, string>()
+    const used = new Set<string>()
+    for (const { linkId, partnerAlias, createdAt } of links) {
+        const repeated = links.filter((other) => other.partnerAlias === partnerAlias).length > 1
+        const base = repeated ? `${partnerAlias} (${formatKstDateTime(createdAt)} 연결)` : partnerAlias
+        let label = base
+        for (let n = 2; used.has(label); n++) label = `${base} ${n}`
+        used.add(label)
+        labels.set(linkId, label)
+    }
+    return labels
+}
+
+function PtLinks({
+    accountId,
+    role,
+    links,
+    onLost,
+}: {
+    accountId: string
+    role: PtRole
+    links: TrainerLink[]
+    onLost: (message: string) => void
+}) {
+    // Only a single link is opened without asking, and only on arrival: the calendar never jumps to another person.
+    const [linkId, setLinkId] = useState(() => (links.length === 1 ? links[0].linkId : null))
+    const labels = linkLabels(links)
+    const partner = role === "TRAINER" ? "회원" : "트레이너"
+    const partnerToPick = role === "TRAINER" ? "회원을" : "트레이너를"
+    const label = linkId === null ? undefined : labels.get(linkId)
+    /** A link that was approved again is another link, also if the server reused its id. */
+    const since = links.find((item) => item.linkId === linkId)?.createdAt
+
+    return (
+        <>
+            {links.length > 0 && (
+                <div role="group" aria-label={`${partner} 고르기`} className="flex flex-wrap gap-2">
+                    {links.map((item) => (
+                        <ToggleChip key={item.linkId} pressed={item.linkId === linkId} onClick={() => setLinkId(item.linkId)}>
+                            {labels.get(item.linkId)}
+                        </ToggleChip>
+                    ))}
+                </div>
+            )}
+            {linkId !== null && label !== undefined ? (
+                <PtCalendar key={`${linkId}:${since}`} accountId={accountId} linkId={linkId} role={role} partnerName={`${label} ${partner}`} onLost={onLost} />
+            ) : linkId !== null ? (
+                <EmptyState
+                    title="이 연결은 끝났어요"
+                    body={links.length > 0 ? `다른 ${partnerToPick} 골라 주세요.` : "연결이 끝나면 지난 일정도 볼 수 없어요."}
+                />
+            ) : links.length > 0 ? (
+                <p className="text-body-sm text-ink-2">일정을 볼 {partnerToPick} 고르세요.</p>
+            ) : (
+                <EmptyState
+                    title={role === "TRAINER" ? "아직 연결된 회원이 없어요" : "아직 연결된 트레이너가 없어요"}
+                    body="회원 신청이 승인되면 여기에서 PT 일정을 잡을 수 있어요."
+                    action={<ButtonLink href="/trainer/members">{role === "TRAINER" ? "회원 관리" : "회원 신청"}</ButtonLink>}
+                />
+            )}
+        </>
+    )
+}
