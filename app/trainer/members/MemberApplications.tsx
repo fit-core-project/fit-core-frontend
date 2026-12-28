@@ -13,7 +13,7 @@ import { OutcomeNotice, useMembershipAction } from "./useMembershipAction"
 
 const STATUS_NOTE: Record<MembershipStatus, string> = {
     PENDING: "트레이너가 승인하기 전에는 연결되지 않아요.",
-    ACTIVE: "이 트레이너가 보낸 루틴 초대 코드를 쓸 수 있어요. 승인만으로는 기록이 공유되지 않아요.",
+    ACTIVE: "이 트레이너가 보낸 루틴 초대 코드를 쓸 수 있어요. 승인만으로 기록이 공유되지는 않아요. 공유는 내가 따로 골라요.",
     REJECTED: "다시 신청하려면 새 참여 코드가 필요해요.",
     CANCELED: "다시 신청하려면 새 참여 코드가 필요해요.",
     RELEASED: "다시 연결하려면 새 참여 코드로 신청하고 승인받아야 해요.",

@@ -70,7 +70,7 @@ describe("fail closed before any request", () => {
         const { api, calls } = setup(account)
         expect(await kindOf(api.getAccount(id))).toBe("malformed")
         expect(await kindOf(api.revokeTrainer(id, "OTHER"))).toBe("malformed")
-        expect(await kindOf(api.approveApplication(id, "OTHER"))).toBe("malformed")
+        expect(await kindOf(api.rejectApplication(id, "OTHER"))).toBe("malformed")
         expect(calls()).toBe(0)
     })
 })
@@ -182,13 +182,11 @@ describe("requests", () => {
         await api.suspendAccount(ACCOUNT_ID, "SECURITY_RISK")
         await api.restoreAccount(ACCOUNT_ID, "OWNER_REQUEST", false)
         await api.revokeTrainer(ACCOUNT_ID, "POLICY_VIOLATION")
-        await api.approveApplication("app-1", "OWNER_REQUEST")
         await api.rejectApplication("app-1", "OTHER")
         expect(http.post.mock.calls).toEqual([
             [`/api/admin/accounts/${ACCOUNT_ID}/suspend`, { reasonCode: "SECURITY_RISK" }],
             [`/api/admin/accounts/${ACCOUNT_ID}/restore`, { reasonCode: "OWNER_REQUEST", restoreTrainer: false }],
             [`/api/admin/trainers/${ACCOUNT_ID}/revoke`, { reasonCode: "POLICY_VIOLATION" }],
-            ["/api/admin/trainer-applications/app-1/approve", { reasonCode: "OWNER_REQUEST" }],
             ["/api/admin/trainer-applications/app-1/reject", { reasonCode: "OTHER" }],
         ])
     })
@@ -209,7 +207,6 @@ describe("requests", () => {
 
     it("offers no way to assign an admin or to edit the audit log", () => {
         expect(Object.keys(setup(null).api).sort()).toEqual([
-            "approveApplication",
             "getAccess",
             "getAccount",
             "getMyApplication",

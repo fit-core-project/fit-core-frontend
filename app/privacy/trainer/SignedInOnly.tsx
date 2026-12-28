@@ -1,6 +1,6 @@
 "use client"
 
-import { Fragment, type ReactNode } from "react"
+import { Fragment, useEffect, type ReactNode } from "react"
 import { ButtonLink, EmptyState, Skeleton } from "@/components/ui"
 import { buildLoginUrl } from "@/lib/axios/authRedirect"
 import { useAuthStore } from "@/store/authStore"
@@ -13,6 +13,16 @@ import { isDemoMode } from "@/utils/demoMode"
 export default function SignedInOnly({ returnPath, children }: { returnPath: string; children: ReactNode }) {
     const token = useAuthStore((state) => state.token)
     const isLoading = useAuthStore((state) => state.isLoading)
+
+    // Requests read the token from localStorage. Without this, a login in another tab would record
+    // the consent shown here for the other account.
+    useEffect(() => {
+        const followOtherTabs = (event: StorageEvent) => {
+            if (event.key === "auth-storage") void useAuthStore.persist.rehydrate()
+        }
+        window.addEventListener("storage", followOtherTabs)
+        return () => window.removeEventListener("storage", followOtherTabs)
+    }, [])
 
     if (isLoading) return <Skeleton className="h-40 rounded-panel" />
     if (!token) {

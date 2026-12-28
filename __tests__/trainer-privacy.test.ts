@@ -3,6 +3,7 @@ import AxiosController from "@/lib/axios/AxiosController"
 import privacyApi, { type ConsentPurpose, type ConsentState } from "@/app/privacy/trainer/privacyApi"
 import {
     NOTICE_ROWS,
+    cardKey,
     consentErrorMessage,
     formatKst,
     grantStatus,
@@ -85,6 +86,17 @@ describe("consent choices", () => {
         const outdated = state("SERVICE", { reconsentRequired: true, grantedAt: "2026-12-28T00:00:00Z" })
         expect(statusLabel(outdated)).toBe("다시 동의 필요")
         expect(grantStatus(outdated, [outdated])).toBe("open")
+        expect(statusLabel({ ...outdated, available: false })).toBe("효력 없음")
+    })
+
+    it("starts with a new, unticked card when the notice, the choices or the consent change", () => {
+        const sensitive = state("SENSITIVE")
+        const key = cardKey(sensitive, [state("SERVICE", { granted: true }), sensitive])
+        expect(cardKey(sensitive, [state("SERVICE"), sensitive])).not.toBe(key)
+
+        const service = state("SERVICE")
+        expect(cardKey({ ...service, version: "v2" }, [service])).not.toBe(cardKey(service, [service]))
+        expect(cardKey({ ...service, reconsentRequired: true }, [service])).not.toBe(cardKey(service, [service]))
     })
 
     it("shows every part of the notice except the title, which is the heading", () => {

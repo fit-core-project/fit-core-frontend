@@ -3,9 +3,11 @@
 import ChatPrompts from "@/app/components/ChatPrompts"
 
 import { useState, useRef, useEffect } from "react"
+import { AiBudgetStatus, useAiBudget } from "@/app/ai-budget/AiBudgetStatus"
 import { useRouter } from "next/navigation"
 import { ChevronDown, ExternalLink, Loader2, Mic, Pill, RotateCcw, Send, SquarePen, StopCircle, X } from "lucide-react"
 import AxiosController from "@/lib/axios/AxiosController"
+import { aiBlock } from "@/lib/axios/paidAccess"
 import { isDemoMode } from "@/utils/demoMode"
 import { demoSupplementAnswer } from "@/utils/demoSupplementAi"
 import { Button, cx, Notice } from "@/components/ui"
@@ -248,6 +250,9 @@ function restoreMessages(): Message[] | null {
 
 export default function SupplementChatPage() {
     const router = useRouter()
+    const budget = useAiBudget()
+    const metered = budget.view.status !== "off" && !isDemoMode()
+    const allowed = !metered || budget.canUse("SUPPLEMENT")
     const [messages, setMessages] = useState<Message[]>([WELCOME_MESSAGE])
     const [hydrated, setHydrated] = useState(false)
     const [inputText, setInputText] = useState("")
@@ -298,7 +303,9 @@ export default function SupplementChatPage() {
     // ==========================================
     // 오디오 녹음 및 Whisper STT 전송 (QuickLog와 동일)
     // ==========================================
+    const voiceAllowed = !metered || budget.canUse("SUPPLEMENT", "WORKOUT")
     const startRecording = async () => {
+        if (!voiceAllowed) return
         if (isDemoMode()) {
             setVoiceError("테스트 모드에서는 음성을 녹음하지 않아요. 글로 적어 주세요.")
             return
@@ -352,6 +359,7 @@ export default function SupplementChatPage() {
                     const message = aiErrorMessage(err, "stt")
                     if (message) setVoiceError(message)
                 } finally {
+                    if (metered) budget.reload()
                     if (sttAbortRef.current === controller) sttAbortRef.current = null
                     setIsSttLoading(false)
                 }
@@ -386,7 +394,7 @@ export default function SupplementChatPage() {
         excludeFromHistory: readonly (string | undefined)[] = [],
     ) => {
         const question = textToSubmit.trim()
-        if (!question || isLoading) return
+        if (!allowed || !question || isLoading) return
 
         // Turns before this question; `messages` is the state this render saw, without the new bubble.
         const history = buildSupplementHistory(messages, excludeFromHistory)
@@ -430,10 +438,11 @@ export default function SupplementChatPage() {
             } else {
                 setMessages((prev) => [
                     ...prev,
-                    { id: newId(), role: "ai", content: message, isError: true, retryText: question, retryOfId: userMsgId },
+                    { id: newId(), role: "ai", content: message, isError: true, retryText: aiBlock(error) ? undefined : question, retryOfId: userMsgId },
                 ])
             }
         } finally {
+            if (metered) budget.reload()
             if (chatAbortRef.current === controller) {
                 chatAbortRef.current = null
                 setIsLoading(false)
@@ -446,7 +455,7 @@ export default function SupplementChatPage() {
     }
 
     const resend = (errorMsg: Message) => {
-        if (!errorMsg.retryText || isLoading) return
+        if (!allowed || !errorMsg.retryText || isLoading) return
         setMessages((prev) => prev.filter((m) => m.id !== errorMsg.id && m.id !== errorMsg.retryOfId))
         void handleSendMessage(errorMsg.retryText, false, [errorMsg.id, errorMsg.retryOfId])
     }
@@ -485,7 +494,7 @@ export default function SupplementChatPage() {
         })
     }
 
-    const canSend = !isLoading && inputText.trim().length > 0 && !isRecording && !isSttLoading
+    const canSend = allowed && !isLoading && inputText.trim().length > 0 && !isRecording && !isSttLoading
 
     return (
         <div className="work-area flex h-full min-h-0 flex-1 flex-col bg-ground">
@@ -524,7 +533,8 @@ export default function SupplementChatPage() {
 
             {/* 대화 기록 */}
             <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4" aria-live="polite">
-                {messages.length === 1 && messages[0].id === WELCOME_MESSAGE.id ? (
+                {metered && <AiBudgetStatus budget={budget} features={["SUPPLEMENT", "WORKOUT"]} />}
+                {messages.length === 1 && messages[0].id === WELCOME_MESSAGE.id ? allowed && (
                     <ChatPrompts image="supplements" title="무엇이 궁금하세요?" description={messages[0].content}
                         examples={SUGGESTED_QUESTIONS} onSelect={(q) => handleSendMessage(q, false)} />
                 ) : messages.map((msg) => (
@@ -550,7 +560,7 @@ export default function SupplementChatPage() {
                                     className="mt-2"
                                     icon={<RotateCcw className="size-4" aria-hidden />}
                                     onClick={() => resend(msg)}
-                                    disabled={isLoading}
+                                    disabled={!allowed || isLoading}
                                 >
                                     다시 보내기
                                 </Button>
@@ -597,7 +607,7 @@ export default function SupplementChatPage() {
                         <button
                             type="button"
                             onClick={isRecording ? stopRecording : startRecording}
-                            disabled={isSttLoading || isLoading}
+                            disabled={isSttLoading || isLoading || (!isRecording && !voiceAllowed)}
                             aria-label={isRecording ? "녹음 멈추기" : "음성으로 입력"}
                             aria-pressed={isRecording}
                             className={cx(
@@ -623,8 +633,8 @@ export default function SupplementChatPage() {
                                     }
                                 }
                             }}
-                            placeholder={isSttLoading ? "음성을 글자로 바꾸는 중" : "영양제에 대해 물어보세요"}
-                            disabled={isSttLoading || isLoading || isRecording}
+                            placeholder={!allowed ? "지금은 보낼 수 없어요" : isSttLoading ? "음성을 글자로 바꾸는 중" : "영양제에 대해 물어보세요"}
+                            disabled={!allowed || isSttLoading || isLoading || isRecording}
                             rows={1}
                             className="field-sizing-content min-h-11 max-h-32 min-w-0 flex-1 resize-none overflow-y-auto rounded-control border border-rail bg-ground px-3 py-2.5 text-body leading-6 text-ink [scrollbar-width:thin] placeholder:text-ink-2 hover:border-ink-3 focus:border-ink focus:outline-none disabled:bg-surface"
                         />

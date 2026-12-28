@@ -1,5 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react"
-import { isAccessFailure, toTrainerAdminError, type TrainerAccess, type TrainerAdminError } from "./trainerAdminApi"
+import {
+    isAccessFailure,
+    toTrainerAdminError,
+    type AccountDetail,
+    type AccountLink,
+    type AccountSummary,
+    type TrainerAccess,
+    type TrainerAdminError,
+} from "./trainerAdminApi"
 
 /** The server-verified role plus the ways to give it up. Kept in memory only. */
 export interface AccessSession {
@@ -60,6 +68,20 @@ export function useRemote<T>(load: (signal: AbortSignal) => Promise<T>): { remot
     const reload = useCallback(() => setAttempt((n) => n + 1), [])
     const isCurrent = settled !== null && settled.load === load && settled.attempt === attempt
     return { remote: isCurrent ? settled.remote : LOADING, reload }
+}
+
+/**
+ * What the detail screen may show and act on. The detail endpoint is not in V14, so without it the account that the
+ * list or the last decision confirmed is used and `links` is null. Null when nothing confirmed is left to show.
+ */
+export function shownAccount(
+    remote: Remote<AccountDetail>,
+    confirmed: AccountSummary | null,
+): { account: AccountSummary; links: AccountLink[] | null } | null {
+    if (remote.phase === "ready") return { account: remote.data, links: remote.data.links }
+    if (remote.phase === "loading" || !confirmed) return null
+    if (isAccessFailure(remote.error) || remote.error.kind === "not-found" || remote.error.code === "ACCOUNT_NOT_FOUND") return null
+    return { account: confirmed, links: null }
 }
 
 /** A ref and a function that focuses it after the next commit, once closing sheets have restored their own focus. */

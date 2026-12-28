@@ -6,6 +6,9 @@ import axios, {
 } from "axios"
 import qs from "qs"
 import { toast } from "sonner"
+import { decodeSession } from "@/app/trainer/session"
+import { isTrainerEnabled } from "@/app/trainer/flag"
+import { AiAccessError, requireAllowance } from "@/lib/axios/paidAccess"
 import { isDemoMode } from "@/utils/demoMode"
 import { isNotEmpty } from "@/lib/utill/DataUtil"
 import { useAuthStore } from "@/store/authStore"
@@ -15,6 +18,7 @@ import {
     isAiRequestUrl,
     isCanceledError,
     isWorkoutSaveRequest,
+    toApiPath,
     timeoutFor,
 } from "@/lib/axios/requestPolicy"
 
@@ -107,25 +111,34 @@ const AxiosController: IAxiosController = axios.create({
 })
 
 AxiosController.interceptors.request.use(
-    (config) => {
-        // Demo readers use local examples. Recheck at dispatch if the session changed in another tab.
-        if (config.method === "post" && isAiRequestUrl(config.url) && isDemoMode()) {
-            throw new Error("Demo AI requests must stay on device")
-        }
-        // 토큰 가져옴
+    async (config) => {
         const authStorage = typeof window !== "undefined" ? localStorage.getItem("auth-storage") : null
-
+        let token: string | null = null
         if (authStorage) {
             try {
-                const parsedStorage = JSON.parse(authStorage)
-                // 구조 확인: parsedStorage.state.token 입니다.
-                const token = parsedStorage.state?.token
-
-                if (token) {
-                    config.headers.Authorization = `Bearer ${token}`
-                }
+                const stored = JSON.parse(authStorage).state?.token
+                if (typeof stored === "string" && stored) token = stored
             } catch {
-                // Do not include the stored session in logs. The request stays unauthenticated.
+                // Never log a stored session.
+            }
+        }
+        if (token) config.headers.Authorization = `Bearer ${token}`
+
+        if (config.method === "post" && isAiRequestUrl(config.url)) {
+            const session = decodeSession(token)
+            if (isDemoMode() || session?.demo) throw new AiAccessError("approvalRequired")
+            if (isTrainerEnabled()) {
+                if (!session || token !== useAuthStore.getState().token) throw new AiAccessError("paidUnavailable")
+                // Only the access query leaves the device before approval. Never reuse an earlier decision.
+                const budget = await AxiosController.get<unknown>("/api/trainer/ai-budget/me", { signal: config.signal })
+                    .catch((error: unknown) => {
+                        if (isCanceledError(error)) throw error
+                        throw new AiAccessError("paidUnavailable")
+                    })
+                if (token !== useAuthStore.getState().token || authStorage !== localStorage.getItem("auth-storage") || isDemoMode()) {
+                    throw new AiAccessError("paidUnavailable")
+                }
+                requireAllowance(toApiPath(config.url).split(/[?#]/)[0].replace(/\/+$/, ""), budget)
             }
         }
 

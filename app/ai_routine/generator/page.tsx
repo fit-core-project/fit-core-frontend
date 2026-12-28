@@ -2,10 +2,12 @@
 
 import { useState, useEffect, useMemo, useRef } from "react"
 import Link from "next/link"
+import { AiBudgetStatus, useAiBudget } from "@/app/ai-budget/AiBudgetStatus"
 import { useRouter } from "next/navigation"
 import { ArrowLeft, RefreshCw } from "lucide-react"
 import AnatomyModel from "@/app/components/AnatomyModel"
 import { RoutineFormState, WEIGHTED_EQUIPMENT, assembleRoutineRequest } from "@/utils/requestAssembler"
+import { isTrainerEnabled } from "@/app/trainer/flag"
 import { isDemoMode } from "@/utils/demoMode"
 import { getUserPreferences } from "@/services/userDataService"
 import { generateRoutine } from "@/services/aiRoutineService"
@@ -72,6 +74,9 @@ const normalizeTimeAvailable = (value: unknown): number => {
 
 export default function RoutineGenerator() {
     const router = useRouter()
+    const budget = useAiBudget()
+    const metered = budget.view.status !== "off" && !isDemoMode()
+    const allowed = !metered || budget.canUse("ROUTINE")
     const [status, setStatus] = useState<GenerateState>("idle")
     const [isPrefsLoading, setIsPrefsLoading] = useState(true)
     const [isUsingDefaultEquipment, setIsUsingDefaultEquipment] = useState(false)
@@ -229,6 +234,7 @@ export default function RoutineGenerator() {
 
     // `confirmed` is true only from the overwrite sheet; click handlers pass an event here.
     const handleSubmit = async (confirmed?: unknown) => {
+        if (!allowed) return
         if (confirmed === true) overwriteConfirmedRef.current = true
         if (!overwriteConfirmedRef.current && needsOverwriteConfirm()) {
             setOverwriteConfirmOpen(true)
@@ -253,6 +259,8 @@ export default function RoutineGenerator() {
             if (cancelledRef.current) return
             setErrorKind(classifyGenerateError(err))
             setStatus("retryableFailed")
+        } finally {
+            if (metered) budget.reload()
         }
     }
 
@@ -279,6 +287,7 @@ export default function RoutineGenerator() {
 
             <div className="grid flex-1 content-start gap-6 py-5 min-[896px]:grid-cols-2 min-[896px]:gap-x-12">
                 <div className="flex min-w-0 flex-col gap-4">
+                    {metered && <AiBudgetStatus budget={budget} features={["ROUTINE"]} />}
                     {demo ? (
                         <Notice title="테스트 모드에서는 예시 루틴을 사용해요">
                             고른 부위와 가까운 예시를 열어요. 통증, 장비, 시간과 메모는 반영되지 않아요.
@@ -411,7 +420,7 @@ export default function RoutineGenerator() {
 
             <div className="sticky bottom-0 z-10 mx-auto mt-auto w-full max-w-xl border-t border-hairline bg-ground pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
                 {!hasTargets && <p className="mb-2 text-caption text-ink-2">운동할 부위를 하나 이상 고르세요.</p>}
-                <Button variant="primary" size="lg" block onClick={handleSubmit} disabled={!hasTargets} loading={status === "loading"}>
+                <Button variant="primary" size="lg" block onClick={handleSubmit} disabled={!hasTargets || !allowed} loading={status === "loading"}>
                     루틴 만들기
                 </Button>
             </div>
@@ -422,11 +431,23 @@ export default function RoutineGenerator() {
                 title={errorCopy.title}
                 description={errorCopy.description}
                 footer={
-                    errorCopy.retryable ? (
+                    errorKind === "approvalRequired" || errorKind === "dailyLimit" || errorKind === "paidUnavailable" ? (
+                        <div className="grid gap-2">
+                            {isTrainerEnabled() && errorKind === "approvalRequired" && (
+                                <Button variant="primary" size="lg" block onClick={() => router.push("/trainer/members")}>
+                                    회원 신청과 상태 보기
+                                </Button>
+                            )}
+                            <Button variant="secondary" size="lg" block onClick={() => router.push("/workout")}>
+                                내 운동으로 이동
+                            </Button>
+                        </div>
+                    ) : errorCopy.retryable ? (
                         <Button
                             variant="primary"
                             size="lg"
                             block
+                            disabled={!allowed}
                             onClick={handleSubmit}
                             icon={<RefreshCw className="size-4" aria-hidden />}
                         >

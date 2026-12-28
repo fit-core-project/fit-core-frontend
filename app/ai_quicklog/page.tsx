@@ -3,6 +3,7 @@
 import ChatPrompts from "@/app/components/ChatPrompts"
 
 import { useState, useEffect, useRef, useCallback } from "react"
+import { AiBudgetStatus, useAiBudget } from "@/app/ai-budget/AiBudgetStatus"
 import { useRouter } from "next/navigation"
 import { Loader2, Mic, NotebookPen, Pencil, Save, Send, StopCircle, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
@@ -77,6 +78,9 @@ function formatG(value: number | null): string {
 
 export default function QuickLogPage() {
     const router = useRouter()
+    const budget = useAiBudget()
+    const metered = budget.view.status !== "off" && !isDemoMode()
+    const allowed = !metered || budget.canUse("DIET")
     const today = getKstToday()
     const [inputText, setInputText] = useState("")
     const [isLoading, setIsLoading] = useState(false)
@@ -136,7 +140,9 @@ export default function QuickLogPage() {
         }
     }, [])
 
+    const voiceAllowed = !metered || budget.canUse("DIET", "WORKOUT")
     const startRecording = async () => {
+        if (!voiceAllowed) return
         if (isDemoMode()) {
             setVoiceError("테스트 모드에서는 음성을 녹음하지 않아요. 글로 적어 주세요.")
             return
@@ -188,6 +194,7 @@ export default function QuickLogPage() {
                     const message = aiErrorMessage(err, "stt")
                     if (message) setVoiceError(message)
                 } finally {
+                    if (metered) budget.reload()
                     if (sttAbortRef.current === controller) sttAbortRef.current = null
                     setIsSttLoading(false)
                 }
@@ -214,7 +221,7 @@ export default function QuickLogPage() {
 
     const handleParse = async () => {
         const text = inputText.trim()
-        if (!text || isLoading) return
+        if (!allowed || !text || isLoading) return
         const controller = new AbortController()
         parseAbortRef.current = controller
         setIsLoading(true)
@@ -246,6 +253,7 @@ export default function QuickLogPage() {
             const message = aiErrorMessage(err, "parse")
             if (message) setParseError(message)
         } finally {
+            if (metered) budget.reload()
             if (parseAbortRef.current === controller) parseAbortRef.current = null
             setIsLoading(false)
         }
@@ -340,7 +348,7 @@ export default function QuickLogPage() {
     const hasExcluded = items?.some((item) => !isDraftItemSaveable(item)) ?? false
     const saveButton = quicklogSaveLabel(logDate, today)
     const dateError = !logDate ? "날짜를 골라 주세요." : logDate > today ? "오늘이나 지난 날짜로 골라 주세요." : undefined
-    const canSend = !isLoading && inputText.trim().length > 0 && !isRecording && !isSttLoading
+    const canSend = allowed && !isLoading && inputText.trim().length > 0 && !isRecording && !isSttLoading
     const showExamples = !items && !isLoading && inputText.length === 0
 
     return (
@@ -378,13 +386,14 @@ export default function QuickLogPage() {
 
             {/* 콘텐츠 */}
             <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
+                {metered && <AiBudgetStatus budget={budget} features={["DIET", "WORKOUT"]} />}
                 {parseError && (
                     <Notice tone="danger" title="분석하지 못했어요">
                         {parseError}
                     </Notice>
                 )}
 
-                {!items && !isLoading && !parseError && (
+                {allowed && !items && !isLoading && !parseError && (
                     <ChatPrompts image="meal" title="오늘 어떤 음식을 드셨나요?"
                         description="끼니와 양을 함께 적으면 더 정확하게 나눠요."
                         examples={showExamples ? EXAMPLE_INPUTS : []}
@@ -572,7 +581,7 @@ export default function QuickLogPage() {
                     <button
                         type="button"
                         onClick={isRecording ? stopRecording : startRecording}
-                        disabled={isSttLoading || isLoading}
+                        disabled={isSttLoading || isLoading || (!isRecording && !voiceAllowed)}
                         aria-label={isRecording ? "녹음 멈추기" : "음성으로 입력"}
                         aria-pressed={isRecording}
                         className={cx(
@@ -596,8 +605,8 @@ export default function QuickLogPage() {
                                 if (canSend) handleParse()
                             }
                         }}
-                        placeholder={isSttLoading ? "음성을 글자로 바꾸는 중" : "먹은 음식을 적어 주세요"}
-                        disabled={isSttLoading || isLoading || isRecording}
+                        placeholder={!allowed ? "지금은 보낼 수 없어요" : isSttLoading ? "음성을 글자로 바꾸는 중" : "먹은 음식을 적어 주세요"}
+                        disabled={!allowed || isSttLoading || isLoading || isRecording}
                         rows={1}
                         className="field-sizing-content min-h-11 max-h-32 min-w-0 flex-1 resize-none overflow-y-auto rounded-control border border-rail bg-ground px-3 py-2.5 text-body leading-6 text-ink [scrollbar-width:thin] placeholder:text-ink-2 hover:border-ink-3 focus:border-ink focus:outline-none disabled:bg-surface"
                     />

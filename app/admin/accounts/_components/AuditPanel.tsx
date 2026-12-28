@@ -8,15 +8,16 @@ import { AUDIT_ACTION_LABEL, EMPTY_AUDIT_FILTER, buildAuditFilter, toOptions, ty
 import AuditLogList from "./AuditLogList"
 import { SelectField } from "./parts"
 
+/** No date fields: the backend ignores a date range, and a filter that does nothing would hide that entries are missing. */
 export default function AuditPanel() {
     const [draft, setDraft] = useState<AuditFilterDraft>(EMPTY_AUDIT_FILTER)
-    const [error, setError] = useState<{ field: "targetId" | "range"; error: string } | null>(null)
+    const [targetError, setTargetError] = useState<string>()
     const [applied, setApplied] = useState<{ id: number; filter: AuditFilter }>({ id: 0, filter: {} })
     const [resultsRef, focusResults] = useFocusTarget<HTMLHeadingElement>()
 
     const edit = (patch: Partial<AuditFilterDraft>) => {
         setDraft((previous) => ({ ...previous, ...patch }))
-        setError(null)
+        setTargetError(undefined)
     }
 
     const apply = (filter: AuditFilter) => setApplied((previous) => ({ id: previous.id + 1, filter }))
@@ -25,7 +26,7 @@ export default function AuditPanel() {
         event.preventDefault()
         const result = buildAuditFilter(draft)
         if ("error" in result) {
-            setError(result)
+            setTargetError(result.error)
             return
         }
         apply(result.filter)
@@ -45,11 +46,11 @@ export default function AuditPanel() {
                             onChange={(action) => edit({ action })}
                         />
                         <TextField
-                            label="대상 ID"
+                            label="대상 계정 ID"
                             optional
-                            hint="계정 ID 전체를 입력하세요."
+                            hint="계정 ID 전체를 입력하세요. 신청 승인과 거절도 신청한 계정 ID로 찾을 수 있어요."
                             value={draft.targetId}
-                            error={error?.field === "targetId" ? error.error : undefined}
+                            error={targetError}
                             maxLength={64}
                             autoComplete="off"
                             autoCapitalize="none"

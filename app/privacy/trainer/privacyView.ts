@@ -33,7 +33,13 @@ export function grantStatus(state: ConsentState, all: ConsentState[]): GrantStat
 
 export function statusLabel(state: ConsentState): string {
     if (state.granted) return "동의함"
-    return state.reconsentRequired ? "다시 동의 필요" : "동의 안 함"
+    if (state.reconsentRequired) return state.available ? "다시 동의 필요" : "효력 없음"
+    return "동의 안 함"
+}
+
+/** Changes whenever the notice or the choices change, so a box ticked for an earlier state never carries over. */
+export function cardKey(state: ConsentState, all: ConsentState[]): string {
+    return [state.purpose, state.version, grantStatus(state, all), state.reconsentRequired].join(":")
 }
 
 export function httpStatus(error: unknown): number | undefined {

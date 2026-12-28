@@ -1,3 +1,5 @@
+import { aiBlock, blockCopy } from "@/lib/axios/paidAccess"
+
 /** Per-request timeout for AI calls (parse-diet, supplement-chat). */
 export const AI_REQUEST_TIMEOUT_MS = 90_000
 /** Speech-to-text is shorter work; fail sooner. */
@@ -54,6 +56,11 @@ const MESSAGES: Record<AiTask, Record<Exclude<AiErrorKind, "canceled">, string>>
 
 /** Friendly Korean copy that never exposes raw axios/server text. Returns null when the user canceled. */
 export function aiErrorMessage(err: unknown, task: AiTask): string | null {
+    const blocked = aiBlock(err)
+    if (blocked) {
+        const manual = task === "parse" ? " 식단은 직접 기록할 수 있어요." : task === "stt" ? " 글로 입력해 주세요." : ""
+        return blockCopy[blocked] + manual
+    }
     const kind = classifyAiError(err)
     if (kind === "canceled") return null
     return MESSAGES[task][kind]

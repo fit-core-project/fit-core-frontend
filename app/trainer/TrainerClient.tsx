@@ -5,6 +5,7 @@ import { buildLoginUrl } from "@/lib/axios/authRedirect"
 import { useAuthStore } from "@/store/authStore"
 import { isDemoMode } from "@/utils/demoMode"
 import { Button, ButtonLink, EmptyState, Notice, Skeleton } from "@/components/ui"
+import { AiBudgetAdminEntry } from "@/app/admin/ai-budget/AiBudgetAdminEntry"
 import trainerApi from "./api"
 import type { TrainerMe } from "./contract"
 import { trainerErrorMessage } from "./errors"
@@ -133,10 +134,12 @@ function RoleGate({ accountId, onForbidden }: { accountId: string; onForbidden: 
                         <ButtonLink href="/coaching">코칭</ButtonLink>
                         {me.data.role === "MEMBER" && <ButtonLink href="/challenge">주간 챌린지</ButtonLink>}
                         <ButtonLink href="/privacy/trainer">동의 관리</ButtonLink>
+                        {me.data.role === "MEMBER" && <ButtonLink href="/ai-budget">AI 이용 횟수</ButtonLink>}
                         {me.data.role === "MEMBER" && <ButtonLink href="/trainer/apply">트레이너 신청</ButtonLink>}
                     </>}
                 </nav>
-                <RoleContent me={me.data} accountId={accountId} onForbidden={onForbidden} />
+                {admin && <AiBudgetAdminEntry />}
+                {!admin && <RoleContent me={me.data} accountId={accountId} onForbidden={onForbidden} />}
             </div>
         )
     }

@@ -19,7 +19,13 @@ export function useMembershipAction<T>(refresh: () => void, onForbidden: () => v
     const [outcome, setOutcome] = useState<Outcome | null>(null)
     const running = useRef(false)
 
-    const run = async <R,>(action: MembershipAction, request: () => Promise<R>, onDone: (value: R) => string | null): Promise<void> => {
+    /** `onGone` is for state the reload does not cover, such as a code on screen that no longer works. */
+    const run = async <R,>(
+        action: MembershipAction,
+        request: () => Promise<R>,
+        onDone: (value: R) => string | null,
+        onGone?: () => void,
+    ): Promise<void> => {
         if (running.current) return
         running.current = true
         setBusy(true)
@@ -36,6 +42,7 @@ export function useMembershipAction<T>(refresh: () => void, onForbidden: () => v
             const text = onDone(result.value)
             setOutcome(text === null ? null : { tone: "info", text })
         } else {
+            if (result.type === "gone") onGone?.()
             setOutcome({ tone: result.type === "gone" ? "info" : "danger", text: result.message })
         }
         if (result.type !== "failed" || result.refresh) refresh()

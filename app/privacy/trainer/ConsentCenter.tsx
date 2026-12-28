@@ -1,11 +1,13 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { toast } from "sonner"
 import { Button, Notice, Section, Sheet, Skeleton, Surface, Tag } from "@/components/ui"
 import privacyApi, { type ConsentOverview, type ConsentPurpose, type ConsentState } from "./privacyApi"
 import {
     NOTICE_ROWS,
     PURPOSE_LABEL,
+    cardKey,
     consentErrorMessage,
     formatKst,
     grantStatus,
@@ -14,12 +16,13 @@ import {
     type GrantStatus,
 } from "./privacyView"
 
+type Action = "grant" | "withdraw"
+
 export default function ConsentCenter() {
     const [overview, setOverview] = useState<ConsentOverview | null>(null)
     const [loadError, setLoadError] = useState(false)
     const [attempt, setAttempt] = useState(0)
-    const [busy, setBusy] = useState<ConsentPurpose | null>(null)
-    const [message, setMessage] = useState<{ tone: "info" | "danger"; text: string } | null>(null)
+    const [busy, setBusy] = useState<{ purpose: ConsentPurpose; action: Action } | null>(null)
     const [withdrawing, setWithdrawing] = useState<ConsentPurpose | null>(null)
 
     useEffect(() => {
@@ -39,15 +42,15 @@ export default function ConsentCenter() {
         }
     }, [attempt])
 
-    const change = async (purpose: ConsentPurpose, request: () => Promise<ConsentOverview>, done: string) => {
+    const change = async ({ purpose, version, notice }: ConsentState, action: Action) => {
         if (busy) return
-        setBusy(purpose)
-        setMessage(null)
+        setBusy({ purpose, action })
         try {
-            setOverview(await request())
-            setMessage({ tone: "info", text: done })
+            setOverview(await (action === "grant" ? privacyApi.grant(purpose, version) : privacyApi.withdraw(purpose)))
+            toast.success(action === "grant" ? `${notice.title}에 동의했어요.` : `${notice.title} 동의를 철회했어요.`)
         } catch (error) {
-            setMessage({ tone: "danger", text: consentErrorMessage(error) })
+            // A 401 already shows its own message and logs out (AxiosController).
+            if (httpStatus(error) !== 401) toast.error(consentErrorMessage(error))
             if (httpStatus(error) === 409) setAttempt((n) => n + 1)
         } finally {
             setBusy(null)
@@ -76,23 +79,14 @@ export default function ConsentCenter() {
 
     return (
         <div className="flex flex-col gap-6">
-            {message && <Notice tone={message.tone}>{message.text}</Notice>}
-
             {overview.consents.map((state) => (
                 <ConsentCard
-                    // A new notice or a changed status starts with an unchecked box.
-                    key={`${state.purpose}:${state.version}:${state.granted}`}
+                    key={cardKey(state, overview.consents)}
                     state={state}
                     status={grantStatus(state, overview.consents)}
-                    busy={busy === state.purpose}
+                    pending={busy?.purpose === state.purpose ? busy.action : null}
                     disabled={busy !== null}
-                    onGrant={() =>
-                        change(
-                            state.purpose,
-                            () => privacyApi.grant(state.purpose, state.version),
-                            `${state.notice.title}에 동의했어요.`,
-                        )
-                    }
+                    onGrant={() => void change(state, "grant")}
                     onWithdraw={() => setWithdrawing(state.purpose)}
                 />
             ))}
@@ -123,11 +117,7 @@ export default function ConsentCenter() {
                             onClick={() => {
                                 if (!target) return
                                 setWithdrawing(null)
-                                void change(
-                                    target.purpose,
-                                    () => privacyApi.withdraw(target.purpose),
-                                    `${target.notice.title} 동의를 철회했어요.`,
-                                )
+                                void change(target, "withdraw")
                             }}
                         >
                             철회하기
@@ -144,13 +134,13 @@ export default function ConsentCenter() {
 type ConsentCardProps = {
     state: ConsentState
     status: GrantStatus
-    busy: boolean
+    pending: Action | null
     disabled: boolean
     onGrant: () => void
     onWithdraw: () => void
 }
 
-function ConsentCard({ state, status, busy, disabled, onGrant, onWithdraw }: ConsentCardProps) {
+function ConsentCard({ state, status, pending, disabled, onGrant, onWithdraw }: ConsentCardProps) {
     const [checked, setChecked] = useState(false)
 
     return (
@@ -167,7 +157,8 @@ function ConsentCard({ state, status, busy, disabled, onGrant, onWithdraw }: Con
 
                 {state.reconsentRequired && (
                     <p className="text-body-sm text-ink">
-                        안내 내용이나 계정 상태가 바뀌어 예전 동의는 효력이 없어요. 계속 쓰려면 다시 동의해 주세요.
+                        안내 내용이나 계정 상태가 바뀌어 예전 동의는 효력이 없어요.
+                        {status !== "closed" && " 계속 쓰려면 다시 동의해 주세요."}
                     </p>
                 )}
                 {status === "blocked" && (
@@ -184,9 +175,15 @@ function ConsentCard({ state, status, busy, disabled, onGrant, onWithdraw }: Con
                                 checked={checked}
                                 onChange={(event) => setChecked(event.target.checked)}
                             />
-                            위 내용을 확인했고 동의해요.
+                            위 내용을 확인했고 {state.notice.title}에 동의해요.
                         </label>
-                        <Button variant="primary" block disabled={!checked || disabled} loading={busy} onClick={onGrant}>
+                        <Button
+                            variant="primary"
+                            block
+                            disabled={!checked || disabled}
+                            loading={pending === "grant"}
+                            onClick={onGrant}
+                        >
                             동의하기
                         </Button>
                     </>
@@ -195,11 +192,15 @@ function ConsentCard({ state, status, busy, disabled, onGrant, onWithdraw }: Con
                 {(state.granted || state.reconsentRequired) && (
                     <>
                         {state.grantedAt && (
-                            <p className="text-caption text-ink-2">
-                                {formatKst(state.grantedAt)}에 동의했어요.
-                            </p>
+                            <p className="text-caption text-ink-2">{formatKst(state.grantedAt)}에 동의했어요.</p>
                         )}
-                        <Button block disabled={disabled} loading={busy && status !== "open"} onClick={onWithdraw}>
+                        <Button
+                            block
+                            disabled={disabled}
+                            loading={pending === "withdraw"}
+                            aria-label={`${state.notice.title} 동의 철회`}
+                            onClick={onWithdraw}
+                        >
                             동의 철회
                         </Button>
                     </>

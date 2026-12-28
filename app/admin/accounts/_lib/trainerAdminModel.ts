@@ -1,13 +1,16 @@
 import {
+    CAPACITY_MAX,
+    CAPACITY_MIN,
     isIdentifier,
     isOutcomeUnknown,
     type AccountSearch,
+    type AccountState,
     type AccountStatus,
-    type AccountSummary,
+    type AdminApplication,
     type ApplicationStatus,
     type AuditAction,
     type AuditFilter,
-    type AuditTarget,
+    type Capacity,
     type FailureKind,
     type LinkStatus,
     type ReasonCode,
@@ -33,15 +36,14 @@ export const APPLICATION_STATUS_LABEL: Record<ApplicationStatus, string> = {
     REVOKED: "자격 취소",
 }
 export const LINK_STATUS_LABEL: Record<LinkStatus, string> = { ACTIVE: "연결 중", ENDED: "끝난 연결" }
-export const AUDIT_TARGET_LABEL: Record<AuditTarget, string> = { ACCOUNT: "계정", APPLICATION: "신청" }
 export const AUDIT_ACTION_LABEL: Record<AuditAction, string> = {
-    MASTER_BOOTSTRAPPED: "소유자 계정 설정",
-    MASTER_REPLACED: "소유자 계정 변경",
-    ACCOUNT_SUSPENDED: "계정 정지",
-    ACCOUNT_RESTORED: "계정 복구",
     APPLICATION_APPROVED: "신청 승인",
     APPLICATION_REJECTED: "신청 거절",
     TRAINER_REVOKED: "트레이너 자격 취소",
+    ACCOUNT_SUSPENDED: "계정 정지",
+    ACCOUNT_RESTORED: "계정 복구",
+    MASTER_BOOTSTRAPPED: "관리자 최초 지정",
+    MASTER_REPLACED: "관리자 교체",
 }
 export const REASON_LABEL: Record<ReasonCode, string> = {
     INCOMPLETE_APPLICATION: "신청 내용 부족",
@@ -74,14 +76,14 @@ export function applicantReason(reason: ReasonCode | Unknown | null): string {
 }
 
 const STATE_LABEL: Record<string, string> = {
+    ...ROLE_LABEL,
     ...ACCOUNT_STATUS_LABEL,
     ...TRAINER_STATUS_LABEL,
     PENDING: APPLICATION_STATUS_LABEL.PENDING,
     REJECTED: APPLICATION_STATUS_LABEL.REJECTED,
-    ...ROLE_LABEL,
 }
 
-/** Audit before/after token; a combined value such as "BANNED/SUSPENDED" is labelled part by part. */
+/** Audit before/after token; a combined value such as "TRAINER/ACTIVE" is labelled part by part. */
 export function stateLabel(state: string | null): string {
     if (!state) return "기록 없음"
     return state
@@ -128,6 +130,7 @@ export const DECISION: Record<DecisionKind, DecisionCopy> = {
         danger: false,
         effects: [
             "트레이너 기능을 쓸 수 있게 돼요.",
+            "회원이 자동으로 배정되지는 않아요. 회원이 신청하고 트레이너가 승인해야 연결돼요.",
             "회원으로 맺은 기존 연결과 공유는 끝나요.",
             "자격을 확인했다는 표시는 붙지 않아요.",
         ],
@@ -176,12 +179,77 @@ export const DECISION: Record<DecisionKind, DecisionCopy> = {
 }
 
 /** Actions the UI may offer. The owner's account and any unconfirmed role or status get none. */
-export function availableActions({ role, status, trainerStatus }: Pick<AccountSummary, "role" | "status" | "trainerStatus">): AccountAction[] {
+export function availableActions({ role, status, trainerStatus }: AccountState): AccountAction[] {
     if (role !== "MEMBER" && role !== "TRAINER") return []
     if (status === "BANNED") return ["restore"]
     if (status !== "ACTIVE") return []
     return trainerStatus === "APPROVED" ? ["revoke", "suspend"] : ["suspend"]
 }
+
+/**
+ * Why a pending application cannot be approved, or null when it can. The server decides again under a lock.
+ * The owner's own application is covered by the role check: an admin is never a MEMBER.
+ */
+export function approvalBlock({ applicant }: Pick<AdminApplication, "applicant">): string | null {
+    if (applicant === undefined) return null
+    if (applicant === null) return "신청한 뒤 탈퇴한 계정이라 승인할 수 없어요. 거절하면 대기 목록에서 정리돼요."
+    if (applicant.role !== "MEMBER") return "일반 회원 계정의 신청만 승인할 수 있어요."
+    if (applicant.status !== "ACTIVE") return "이용 중인 계정의 신청만 승인할 수 있어요."
+    return null
+}
+
+const PROVIDER_LABEL: Record<string, string> = { google: "Google", kakao: "카카오", naver: "네이버" }
+
+export const providerLabels = (providers: string[]): string =>
+    providers.map((provider) => PROVIDER_LABEL[provider.toLowerCase()] ?? "기타").join(", ") || "없음"
+
+/** An older login matched by email alone can belong to someone else, and approval would open the trainer role to it. */
+export const identityCaution = (providers: string[] = []): string | undefined =>
+    providers.length > 1
+        ? `로그인 계정이 ${providers.length}개 연결돼 있어요(${providerLabels(providers)}). 모두 신청자 본인의 것인지 확인한 뒤 승인하세요.`
+        : undefined
+
+/** What to say once the server has answered. `changed: false` means it did nothing, so nothing new was saved either. */
+export function decisionOutcome(kind: DecisionKind, changed: boolean, targetLabel: string): Message {
+    if (changed) return { title: DECISION[kind].done, body: targetLabel }
+    return {
+        title: "이미 처리된 상태예요",
+        body:
+            kind === "approve"
+                ? "이번에 입력한 정원은 저장되지 않았을 수 있어요. 계정 상세에서 정원을 확인하세요."
+                : "바뀐 내용이 없어 이력도 추가되지 않았어요.",
+    }
+}
+
+// ---- Capacity ----
+
+/** Only what the approval form starts with. It is never applied until the admin sends it. */
+export const DEFAULT_MAX_MEMBERS = 10
+
+/** Reads what the admin typed. `activeCount` is the lowest value allowed: existing members are never dropped. */
+export function readMaxMembers(text: string, activeCount = 0): { maxMembers: number } | { error: string } {
+    const digits = text.trim()
+    if (!digits) return { error: "최대 회원 수를 입력하세요." }
+    if (!/^\d+$/.test(digits)) return { error: "소수점, 쉼표, 기호 없이 숫자만 입력하세요." }
+    const maxMembers = Number(digits)
+    if (maxMembers < CAPACITY_MIN || maxMembers > CAPACITY_MAX) {
+        return { error: `${CAPACITY_MIN}명부터 ${CAPACITY_MAX}명까지 정할 수 있어요.` }
+    }
+    if (maxMembers < activeCount) return { error: `현재 회원이 ${activeCount}명이라 그보다 적게 정할 수 없어요.` }
+    return { maxMembers }
+}
+
+export const capacityLabel = ({ maxMembers, activeCount, remaining }: Capacity): string =>
+    maxMembers === null ? "정원 미설정" : `정원 ${activeCount}/${maxMembers}명, ${remaining}자리 남음`
+
+export function capacityNotice({ maxMembers, remaining }: Capacity): string | null {
+    if (maxMembers === null) return "정원을 저장하기 전에는 새 회원을 승인할 수 없어요."
+    return remaining === 0 ? "남은 자리가 없어 새 회원을 승인할 수 없어요." : null
+}
+
+/** Editing needs an active, approved trainer. Anything else shows the numbers only. */
+export const canEditCapacity = ({ role, status, trainerStatus }: AccountState): boolean =>
+    role === "TRAINER" && status === "ACTIVE" && trainerStatus === "APPROVED"
 
 // ---- Forms ----
 
@@ -241,7 +309,7 @@ export function buildAuditFilter(draft: AuditFilterDraft): { filter: AuditFilter
     }
 }
 
-/** Must equal the version the backend accepts for the notice shown in ApplicationForm. See adminui-wiring.md. */
+/** Names the notice shown in ApplicationForm. The backend stores it and refuses anything over 20 characters. */
 export const APPLICATION_NOTICE_VERSION = "trainer-apply-v1"
 
 export const DISPLAY_NAME_MAX = 30
@@ -289,6 +357,7 @@ const CODE_MESSAGE: Record<string, Message> = {
     APPLICATION_COOLDOWN: { title: "아직 다시 신청할 수 없어요", body: "거절된 뒤 일정 시간이 지나야 해요. 나중에 다시 신청하세요." },
     CONSENT_NOTICE_CHANGED: { title: "안내 내용이 바뀌었어요", body: "페이지를 새로고침해 바뀐 안내를 확인하세요." },
     CONSENT_NOTICE_INACTIVE: { title: "지금은 신청을 받지 않아요", body: "나중에 다시 확인하세요." },
+    TRAINER_APPLICATIONS_CLOSED: { title: "지금은 신청을 받지 않아요", body: "나중에 다시 확인하세요." },
 }
 
 const KIND_MESSAGE: Record<FailureKind, Message> = {
@@ -315,3 +384,14 @@ export const writeFailureMessage = (error: TrainerAdminError): Message =>
     isOutcomeUnknown(error)
         ? { title: "처리됐는지 확인하지 못했어요", body: "이미 반영됐을 수 있어요. 최신 상태를 확인한 뒤 다시 시도하세요." }
         : failureMessage(error)
+
+/** A refused capacity was valid when it was typed, so the member count or the trainer's status has moved since. */
+export function capacityFailureMessage(error: TrainerAdminError): Message {
+    if (error.kind === "invalid" || error.kind === "conflict") {
+        return { title: "정원을 저장하지 못했어요", body: "그사이 회원 수나 자격 상태가 바뀌었을 수 있어요. 현재 회원 수를 확인한 뒤 다시 저장하세요." }
+    }
+    if (error.kind === "not-found") {
+        return { title: "정원을 저장하지 못했어요", body: "이 계정의 정원을 찾을 수 없어요. 계정 목록에서 역할과 상태를 확인하세요." }
+    }
+    return writeFailureMessage(error)
+}

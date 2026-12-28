@@ -1,19 +1,37 @@
 "use client"
 
 import { useState } from "react"
-import { Button, Notice, Sheet } from "@/components/ui"
+import { Button, Notice, Sheet, TextField } from "@/components/ui"
 import { useAccess } from "../_lib/accessSession"
 import { isAccessFailure, toTrainerAdminError, type ActionResult, type ReasonCode, type TrainerAdminError } from "../_lib/trainerAdminApi"
-import { DECISION, REASON_LABEL, toOptions, writeFailureMessage, type DecisionKind } from "../_lib/trainerAdminModel"
+import {
+    DECISION,
+    DEFAULT_MAX_MEMBERS,
+    REASON_LABEL,
+    decisionOutcome,
+    readMaxMembers,
+    toOptions,
+    writeFailureMessage,
+    type DecisionKind,
+} from "../_lib/trainerAdminModel"
 import { CheckboxField, SelectField, type Outcome } from "./parts"
+
+export interface DecisionInput {
+    reasonCode: ReasonCode
+    restoreTrainer: boolean
+    /** The capacity on screen when an approval was sent. Null for every other decision. */
+    maxMembers: number | null
+}
 
 export interface Decision {
     kind: DecisionKind
     /** Who the decision is about, as shown in the list. */
     targetLabel: string
+    /** Something to check before deciding. */
+    caution?: string
     /** Offer to give the trainer status back. Only for restoring an account whose trainer status is SUSPENDED. */
     offerTrainerRestore?: boolean
-    submit: (input: { reasonCode: ReasonCode; restoreTrainer: boolean }) => Promise<ActionResult>
+    submit: (input: DecisionInput) => Promise<ActionResult>
 }
 
 type DecisionSheetProps = {
@@ -29,24 +47,25 @@ export function DecisionSheet({ decision, open, onClose, onSettled }: DecisionSh
     const [reasonCode, setReasonCode] = useState<ReasonCode | "">("")
     const [reasonMissing, setReasonMissing] = useState(false)
     const [restoreTrainer, setRestoreTrainer] = useState(false)
+    const [capacityText, setCapacityText] = useState(String(DEFAULT_MAX_MEMBERS))
     const [pending, setPending] = useState(false)
     const [failure, setFailure] = useState<TrainerAdminError | null>(null)
     const failureText = failure && writeFailureMessage(failure)
+    const capacity = decision.kind === "approve" ? readMaxMembers(capacityText) : null
+    const capacityError = capacity && "error" in capacity ? capacity.error : undefined
 
     const send = async () => {
-        if (!reasonCode) {
-            setReasonMissing(true)
-            return
-        }
+        if (!reasonCode) setReasonMissing(true)
+        if (!reasonCode || capacityError) return
         setPending(true)
         setFailure(null)
         try {
-            const { changed } = await decision.submit({ reasonCode, restoreTrainer })
-            onSettled(
-                changed
-                    ? { tone: "info", title: copy.done, body: decision.targetLabel }
-                    : { tone: "info", title: "이미 처리된 상태예요", body: "바뀐 내용이 없어 이력도 추가되지 않았어요." },
-            )
+            const { changed } = await decision.submit({
+                reasonCode,
+                restoreTrainer,
+                maxMembers: capacity && "maxMembers" in capacity ? capacity.maxMembers : null,
+            })
+            onSettled({ tone: "info", ...decisionOutcome(decision.kind, changed, decision.targetLabel) })
         } catch (cause) {
             const error = toTrainerAdminError(cause)
             // The request was refused as written, so it can be corrected and sent again from here.
@@ -84,11 +103,30 @@ export function DecisionSheet({ decision, open, onClose, onSettled }: DecisionSh
                         <p>{failureText.body}</p>
                     </Notice>
                 )}
+                {decision.caution && (
+                    <Notice tone="danger" title="본인 확인이 필요해요">
+                        <p>{decision.caution}</p>
+                    </Notice>
+                )}
                 <ul className="list-disc space-y-1 pl-5 text-body-sm text-ink">
                     {copy.effects.map((effect) => (
                         <li key={effect}>{effect}</li>
                     ))}
                 </ul>
+                {decision.kind === "approve" && (
+                    <TextField
+                        label="최대 회원 수"
+                        hint={`기본값은 ${DEFAULT_MAX_MEMBERS}명이에요. 승인하면 지금 보이는 값이 저장되고, 나중에 계정 상세에서 바꿀 수 있어요.`}
+                        value={capacityText}
+                        error={capacityError}
+                        suffix="명"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        required
+                        disabled={pending}
+                        onChange={(event) => setCapacityText(event.target.value)}
+                    />
+                )}
                 <SelectField
                     label="사유"
                     value={reasonCode}

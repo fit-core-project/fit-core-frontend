@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ArrowLeft } from "lucide-react"
-import { Button, Section, Surface } from "@/components/ui"
-import { useFocusTarget, useRemote } from "../_lib/accessSession"
-import type { AccountDetail as Account, AccountLink } from "../_lib/trainerAdminApi"
+import { Button, Notice, Section, Surface } from "@/components/ui"
+import { shownAccount, useFocusTarget, useRemote } from "../_lib/accessSession"
+import { toTrainerAdminError, type AccountLink, type AccountSummary, type ActionResult } from "../_lib/trainerAdminApi"
 import trainerAdminApi from "../_lib/trainerAdminClient"
 import {
     ACCOUNT_STATUS_LABEL,
@@ -15,28 +15,35 @@ import {
     UNCONFIRMED,
     accountName,
     availableActions,
+    canEditCapacity,
     countLabel,
     formatDateTime,
     labelOf,
     type AccountAction,
 } from "../_lib/trainerAdminModel"
 import AuditLogList from "./AuditLogList"
-import { useDecision } from "./DecisionSheet"
+import CapacitySection from "./CapacitySection"
+import { useDecision, type DecisionInput } from "./DecisionSheet"
 import { Facts, OutcomeNotice, RemoteSection, type Outcome } from "./parts"
 
 type AccountDetailProps = {
-    accountId: string
+    /** The account as the list showed it. */
+    summary: AccountSummary
     /** `changed` is true when a decision was sent, so the list behind may be out of date. */
     onBack: (changed: boolean) => void
 }
 
-export default function AccountDetail({ accountId, onBack }: AccountDetailProps) {
+export default function AccountDetail({ summary, onBack }: AccountDetailProps) {
+    const { accountId } = summary
     const load = useCallback((signal: AbortSignal) => trainerAdminApi.getAccount(accountId, signal), [accountId])
     const { remote, reload } = useRemote(load)
+    /** Stands in for the detail endpoint. Null after a decision whose result is unclear, so nothing stale is acted on. */
+    const [confirmed, setConfirmed] = useState<AccountSummary | null>(summary)
     const [outcome, setOutcome] = useState<Outcome | null>(null)
     const [decisions, setDecisions] = useState(0)
     const [outcomeRef, focusOutcome] = useFocusTarget<HTMLDivElement>()
     const headingRef = useRef<HTMLHeadingElement>(null)
+    const shown = shownAccount(remote, confirmed)
 
     useEffect(() => headingRef.current?.focus(), [])
 
@@ -47,15 +54,28 @@ export default function AccountDetail({ accountId, onBack }: AccountDetailProps)
         focusOutcome()
     })
 
-    const decide = (account: Account, kind: AccountAction) =>
+    const send = (kind: AccountAction, { reasonCode, restoreTrainer }: DecisionInput): Promise<ActionResult> => {
+        if (kind === "suspend") return trainerAdminApi.suspendAccount(accountId, reasonCode)
+        if (kind === "restore") return trainerAdminApi.restoreAccount(accountId, reasonCode, restoreTrainer)
+        return trainerAdminApi.revokeTrainer(accountId, reasonCode)
+    }
+
+    const decide = (account: AccountSummary, kind: AccountAction) =>
         ask({
             kind,
             targetLabel: `${accountName(account)} (${account.maskedEmail ?? "이메일 비공개"})`,
             offerTrainerRestore: kind === "restore" && account.trainerStatus === "SUSPENDED",
-            submit: ({ reasonCode, restoreTrainer }) => {
-                if (kind === "suspend") return trainerAdminApi.suspendAccount(accountId, reasonCode)
-                if (kind === "restore") return trainerAdminApi.restoreAccount(accountId, reasonCode, restoreTrainer)
-                return trainerAdminApi.revokeTrainer(accountId, reasonCode)
+            submit: async (input) => {
+                try {
+                    const result = await send(kind, input)
+                    // The decision ended links, so an earlier count no longer holds.
+                    setConfirmed(result.account ? { ...account, ...result.account, activeLinkCount: null } : null)
+                    return result
+                } catch (cause) {
+                    const { kind: failure } = toTrainerAdminError(cause)
+                    if (failure !== "invalid" && failure !== "rate-limited") setConfirmed(null)
+                    throw cause
+                }
             },
         })
 
@@ -79,32 +99,38 @@ export default function AccountDetail({ accountId, onBack }: AccountDetailProps)
                 <OutcomeNotice outcome={outcome} />
             </div>
 
-            <RemoteSection remote={remote} label="계정 상세" onRetry={reload}>
-                {(account) => (
-                    <>
-                        <Surface className="flex flex-col gap-5">
-                            <Facts
-                                items={[
-                                    ["닉네임", accountName(account)],
-                                    ["이메일", account.maskedEmail ?? "비공개"],
-                                    ["계정 상태", labelOf(ACCOUNT_STATUS_LABEL, account.status)],
-                                    ["역할", labelOf(ROLE_LABEL, account.role)],
-                                    ["트레이너 자격", labelOf(TRAINER_STATUS_LABEL, account.trainerStatus)],
-                                    ["활성 연결", countLabel(account.activeLinkCount, "개")],
-                                    ["가입 시각", formatDateTime(account.createdAt)],
-                                    ["계정 ID", account.accountId],
-                                ]}
-                            />
-                            <AccountActions account={account} onDecide={(kind) => decide(account, kind)} />
-                        </Surface>
+            {shown ? (
+                <>
+                    <Surface className="flex flex-col gap-5">
+                        <AccountFacts account={shown.account} />
+                        <AccountActions account={shown.account} onDecide={(kind) => decide(shown.account, kind)} />
+                    </Surface>
 
-                        <Section title="연결 현황">
-                            <p className="text-body-sm text-ink-2">공유는 개수만 보여요. 공유한 기록의 종류와 내용은 볼 수 없어요.</p>
-                            <LinkList links={account.links} />
-                        </Section>
-                    </>
-                )}
-            </RemoteSection>
+                    {shown.account.role === "TRAINER" && (
+                        <CapacitySection key={decisions} accountId={accountId} editable={canEditCapacity(shown.account)} />
+                    )}
+
+                    <Section title="연결 현황">
+                        {shown.links ? (
+                            <>
+                                <p className="text-body-sm text-ink-2">공유는 개수만 보여요. 공유한 기록의 종류와 내용은 볼 수 없어요.</p>
+                                <LinkList links={shown.links} />
+                            </>
+                        ) : (
+                            <Notice title="연결 현황을 불러오지 못했어요">
+                                <p>위 정보는 계정 목록이나 마지막 처리 결과에서 확인한 내용이에요.</p>
+                                <Button className="mt-2" onClick={reload}>
+                                    다시 시도
+                                </Button>
+                            </Notice>
+                        )}
+                    </Section>
+                </>
+            ) : (
+                <RemoteSection remote={remote} label="계정 상세" onRetry={reload}>
+                    {() => null}
+                </RemoteSection>
+            )}
 
             <AccountAudit accountId={accountId} version={decisions} />
             {sheet}
@@ -112,7 +138,26 @@ export default function AccountDetail({ accountId, onBack }: AccountDetailProps)
     )
 }
 
-export function AccountActions({ account, onDecide }: { account: Account; onDecide: (kind: AccountAction) => void }) {
+export function AccountFacts({ account }: { account: AccountSummary }) {
+    return (
+        <Facts
+            items={[
+                ["닉네임", accountName(account)],
+                ["이메일", account.maskedEmail ?? "비공개"],
+                ["계정 상태", labelOf(ACCOUNT_STATUS_LABEL, account.status)],
+                ["역할", labelOf(ROLE_LABEL, account.role)],
+                ["트레이너 자격", labelOf(TRAINER_STATUS_LABEL, account.trainerStatus)],
+                ...(account.activeLinkCount === null
+                    ? []
+                    : [["활성 연결", countLabel(account.activeLinkCount, "개")] as [string, string]]),
+                ["가입 시각", formatDateTime(account.createdAt)],
+                ["계정 ID", account.accountId],
+            ]}
+        />
+    )
+}
+
+export function AccountActions({ account, onDecide }: { account: AccountSummary; onDecide: (kind: AccountAction) => void }) {
     const actions = availableActions(account)
     if (actions.length === 0) {
         return (
@@ -166,10 +211,7 @@ function counterpartRole(accountIsTrainer: boolean | null): string {
     return accountIsTrainer ? "회원" : "트레이너"
 }
 
-/**
- * Loaded on request, and again when `version` changes after a decision.
- * Decisions on applications are filed under the application id, so they are not listed here.
- */
+/** Loaded on request, and again when `version` changes after a decision. */
 function AccountAudit({ accountId, version }: { accountId: string; version: number }) {
     const [open, setOpen] = useState(false)
     const filter = useMemo(() => ({ targetId: accountId }), [accountId])
@@ -182,7 +224,6 @@ function AccountAudit({ accountId, version }: { accountId: string; version: numb
                 </Button>
             }
         >
-            <p className="text-body-sm text-ink-2">신청 승인과 거절은 관리 이력 메뉴에서 확인할 수 있어요.</p>
             {open && <AuditLogList key={version} filter={filter} />}
         </Section>
     )

@@ -19,6 +19,7 @@ import {
     type AccountSearchDraft,
 } from "../_lib/trainerAdminModel"
 import AccountDetail from "./AccountDetail"
+import { CapacityTag } from "./CapacitySection"
 import { PagedList, RemoteSection, SelectField } from "./parts"
 
 const QUERY_TYPES: { value: AccountSearchDraft["queryType"]; label: string }[] = [
@@ -31,17 +32,17 @@ export default function AccountsPanel() {
     const [draft, setDraft] = useState<AccountSearchDraft>(EMPTY_SEARCH)
     const [queryError, setQueryError] = useState<string>()
     const [search, setSearch] = useState<AccountSearch>({ page: 0 })
-    const [openedId, setOpenedId] = useState<string | null>(null)
+    const [opened, setOpened] = useState<AccountSummary | null>(null)
     const load = useCallback((signal: AbortSignal) => trainerAdminApi.searchAccounts(search, signal), [search])
     const { remote, reload } = useRemote(load)
     const [resultsRef, focusResults] = useFocusTarget<HTMLHeadingElement>()
 
-    if (openedId) {
+    if (opened) {
         return (
             <AccountDetail
-                accountId={openedId}
+                summary={opened}
                 onBack={(changed) => {
-                    setOpenedId(null)
+                    setOpened(null)
                     if (changed) reload()
                     focusResults()
                 }}
@@ -123,7 +124,6 @@ export default function AccountsPanel() {
                 <h2 ref={resultsRef} tabIndex={-1} className="text-title-sm font-bold text-ink">
                     계정 목록
                 </h2>
-                <p className="text-body-sm text-ink-2">상세를 열면 관리 이력에 조회 기록이 남아요.</p>
                 <RemoteSection remote={remote} label="계정 목록" onRetry={reload}>
                     {(data) => (
                         <PagedList
@@ -137,7 +137,7 @@ export default function AccountsPanel() {
                                 focusResults()
                             }}
                         >
-                            {(account) => <AccountRow account={account} onOpen={() => setOpenedId(account.accountId)} />}
+                            {(account) => <AccountRow account={account} onOpen={() => setOpened(account)} />}
                         </PagedList>
                     )}
                 </RemoteSection>
@@ -146,7 +146,7 @@ export default function AccountsPanel() {
     )
 }
 
-function AccountRow({ account, onOpen }: { account: AccountSummary; onOpen: () => void }) {
+export function AccountRow({ account, onOpen }: { account: AccountSummary; onOpen: () => void }) {
     return (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <div className="flex min-w-0 flex-1 flex-col gap-2">
@@ -158,7 +158,8 @@ function AccountRow({ account, onOpen }: { account: AccountSummary; onOpen: () =
                     <Tag>{labelOf(ROLE_LABEL, account.role)}</Tag>
                     <Tag tone={account.status === "BANNED" ? "danger" : "neutral"}>계정 {labelOf(ACCOUNT_STATUS_LABEL, account.status)}</Tag>
                     {account.trainerStatus && <Tag>트레이너 {labelOf(TRAINER_STATUS_LABEL, account.trainerStatus)}</Tag>}
-                    <Tag>활성 연결 {countLabel(account.activeLinkCount, "개")}</Tag>
+                    {account.activeLinkCount !== null && <Tag>활성 연결 {countLabel(account.activeLinkCount, "개")}</Tag>}
+                    {account.role === "TRAINER" && <CapacityTag accountId={account.accountId} />}
                 </div>
                 <p className="text-caption text-ink-2">가입 {formatDateTime(account.createdAt)}</p>
             </div>

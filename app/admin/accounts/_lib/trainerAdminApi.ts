@@ -2,9 +2,11 @@ import { isCanceledError } from "@/lib/axios/requestPolicy"
 
 /**
  * Trainer-account API adapter: the only file that knows endpoint paths, DTO field names and enum values.
- * When the backend contract moves, change it here. Known mismatches are listed in adminui-wiring.md.
+ * When the backend contract moves, change it here. Known mismatches are listed in capacity-adminui-wiring.md.
  *
- * - AccountViews defines the server-side role, application and administrative response types.
+ * - The backend record AccountViews (V14) defines the account, application and audit DTOs.
+ * - trainer-capacity-contract.md (V20) defines approval with a capacity and the capacity endpoints.
+ * - GET /api/admin/accounts/{accountId} returns only active links and counts.
  * - Responses are copied field by field, so an unlisted field (real name, health record) never reaches the UI.
  * - /me is strict: an unknown role or status is a failure, never a default. In lists an unknown enum value
  *   becomes "UNKNOWN", which the UI labels as unconfirmed and offers no action for.
@@ -15,6 +17,7 @@ export const PAGE_SIZE = 20
 export const ROLES = ["ADMIN", "TRAINER", "MEMBER"] as const
 export const APPLICATION_STATES = ["NONE", "PENDING", "APPROVED", "REJECTED", "REVOKED"] as const
 export const ACCOUNT_STATUSES = ["ACTIVE", "SLEEP", "BANNED"] as const
+/** V14 sends APPROVED, SUSPENDED or null. REVOKED is from the draft and only keeps its label. */
 export const TRAINER_STATUSES = ["APPROVED", "SUSPENDED", "REVOKED"] as const
 export const APPLICATION_STATUSES = ["PENDING", "APPROVED", "REJECTED", "REVOKED"] as const
 export const REASON_CODES = [
@@ -25,17 +28,21 @@ export const REASON_CODES = [
     "OWNER_REQUEST",
     "OTHER",
 ] as const
+/** Also the filter choices: a value the backend enum does not have is refused with 400. */
 export const AUDIT_ACTIONS = [
-    "MASTER_BOOTSTRAPPED",
-    "MASTER_REPLACED",
-    "ACCOUNT_SUSPENDED",
-    "ACCOUNT_RESTORED",
     "APPLICATION_APPROVED",
     "APPLICATION_REJECTED",
     "TRAINER_REVOKED",
+    "ACCOUNT_SUSPENDED",
+    "ACCOUNT_RESTORED",
+    "MASTER_BOOTSTRAPPED",
+    "MASTER_REPLACED",
 ] as const
 const LINK_STATUSES = ["ACTIVE", "ENDED"] as const
-const AUDIT_TARGETS = ["ACCOUNT", "APPLICATION"] as const
+
+/** The range the server accepts for a trainer's maximum number of active members. */
+export const CAPACITY_MIN = 1
+export const CAPACITY_MAX = 10_000
 
 export type Role = (typeof ROLES)[number]
 /** core.md: the state in GET /api/trainer/me. Not the same set as ApplicationStatus. */
@@ -46,7 +53,6 @@ export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number]
 export type ReasonCode = (typeof REASON_CODES)[number]
 export type AuditAction = (typeof AUDIT_ACTIONS)[number]
 export type LinkStatus = (typeof LINK_STATUSES)[number]
-export type AuditTarget = (typeof AUDIT_TARGETS)[number]
 
 /** An enum value this build does not know. */
 export type Unknown = "UNKNOWN"
@@ -66,11 +72,14 @@ export interface MyApplication {
     decidedAt: string | null
 }
 
-/** The server supplies a minimal account alongside the application. */
 export interface AdminApplication extends MyApplication {
     accountId: string | null
     nickname: string | null
     maskedEmail: string | null
+    /** Null when the applicant has left since applying. Absent when the reply did not describe the applicant at all. */
+    applicant?: AccountSummary | null
+    /** Social logins on the account. With two or more, the owner must confirm who applied before approving. */
+    linkedProviders?: string[]
 }
 
 export interface AccountSummary {
@@ -80,9 +89,12 @@ export interface AccountSummary {
     status: AccountStatus | Unknown
     role: Role | Unknown
     trainerStatus: TrainerStatus | Unknown | null
+    /** Not in V14, so usually null. */
     activeLinkCount: number | null
     createdAt: string | null
 }
+
+export type AccountState = Pick<AccountSummary, "status" | "role" | "trainerStatus">
 
 export interface AccountLink {
     linkId: string
@@ -103,7 +115,9 @@ export interface AccountDetail extends AccountSummary {
 export interface AuditLog {
     auditId: string
     action: AuditAction | Unknown
-    targetType: AuditTarget | Unknown
+    /** The admin's account id. Null when the server configuration made the change or the account was deleted. */
+    actorId: string | null
+    /** Always an account id, also for decisions on applications. */
     targetId: string | null
     reasonCode: ReasonCode | Unknown | null
     beforeState: string | null
@@ -129,7 +143,7 @@ export interface AccountSearch {
 export interface AuditFilter {
     action?: AuditAction
     targetId?: string
-    /** UTC ISO-8601 instants. */
+    /** UTC ISO-8601 instants. V14 ignores both, so the screen must not offer them until the backend filters by them. */
     from?: string
     to?: string
 }
@@ -142,6 +156,23 @@ export interface ApplicationInput {
 
 export interface ActionResult {
     changed: boolean
+    /** The account after the decision, as the server reported it. */
+    account?: AccountState
+}
+
+export interface Capacity {
+    /** Null until an admin saves one. The trainer cannot approve new members before that. */
+    maxMembers: number | null
+    activeCount: number
+    remaining: number
+}
+
+export interface TrainerApproval {
+    applicationId: string
+    /** The applicant shown to the admin. When known, the reply must be about the same account. */
+    accountId: string | null
+    reasonCode: ReasonCode
+    maxMembers: number | null
 }
 
 export type FailureKind =
@@ -185,7 +216,8 @@ type Raw = Record<string, unknown>
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
 const CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/
-const STATE_PATTERN = /^[A-Z_]{1,32}(?:[/,:|][A-Z_]{1,32}){0,3}$/
+/** Fixed tokens such as "TRAINER/ACTIVE", or a bare number up to 5 digits for a capacity. */
+const STATE_PATTERN = /^(?:[A-Z_]{1,32}(?:[/,:|][A-Z_]{1,32}){0,3}|\d{1,5})$/
 
 const isRecord = (value: unknown): value is Raw => typeof value === "object" && value !== null && !Array.isArray(value)
 
@@ -253,16 +285,35 @@ function parseApplication(value: unknown): MyApplication {
     }
 }
 
+/** V14 nests {application, account, linkedProviders}. The flat draft shape is still read, without applicant details. */
 function parseAdminApplication(value: unknown): AdminApplication {
     const raw = readRecord(value)
-    const account = isRecord(raw.account) ? raw.account : raw
+    if (!("application" in raw)) {
+        return {
+            ...parseApplication(raw),
+            accountId: readOptionalId(raw.accountId),
+            nickname: readText(raw.nickname),
+            maskedEmail: readMaskedEmail(raw.maskedEmail),
+        }
+    }
+    // A missing account must not read as "the applicant left", nor missing providers as "only one login".
+    if (raw.account === undefined || !Array.isArray(raw.linkedProviders)) malformed()
+    const applicant = raw.account === null ? null : parseAccount(raw.account)
     return {
-        ...parseApplication(raw.application ?? raw),
-        accountId: readOptionalId(account.accountId),
-        nickname: readText(account.nickname),
-        maskedEmail: readMaskedEmail(account.maskedEmail),
+        ...parseApplication(raw.application),
+        accountId: applicant?.accountId ?? null,
+        nickname: applicant?.nickname ?? null,
+        maskedEmail: applicant?.maskedEmail ?? null,
+        applicant,
+        linkedProviders: raw.linkedProviders.map((provider) => readText(provider) ?? malformed()),
     }
 }
+
+const parseAccountState = (raw: Raw): AccountState => ({
+    status: readEnum(raw.status, ACCOUNT_STATUSES),
+    role: readEnum(raw.role, ROLES),
+    trainerStatus: readOptionalEnum(raw.trainerStatus, TRAINER_STATUSES),
+})
 
 function parseAccount(value: unknown): AccountSummary {
     const raw = readRecord(value)
@@ -270,9 +321,7 @@ function parseAccount(value: unknown): AccountSummary {
         accountId: readId(raw.accountId),
         nickname: readText(raw.nickname),
         maskedEmail: readMaskedEmail(raw.maskedEmail),
-        status: readEnum(raw.status, ACCOUNT_STATUSES),
-        role: readEnum(raw.role, ROLES),
-        trainerStatus: readOptionalEnum(raw.trainerStatus, TRAINER_STATUSES),
+        ...parseAccountState(raw),
         activeLinkCount: readCount(raw.activeLinkCount),
         createdAt: readInstant(raw.createdAt),
     }
@@ -307,7 +356,7 @@ function parseAudit(value: unknown): AuditLog {
     return {
         auditId: readId(raw.auditId),
         action: readEnum(raw.action, AUDIT_ACTIONS),
-        targetType: raw.targetType == null ? "ACCOUNT" : readEnum(raw.targetType, AUDIT_TARGETS),
+        actorId: readOptionalId(raw.actorId),
         targetId: readOptionalId(raw.targetId),
         reasonCode: readOptionalEnum(raw.reasonCode, REASON_CODES),
         beforeState: readState(raw.beforeState),
@@ -336,8 +385,35 @@ function parseAction(value: unknown): ActionResult {
 
 const parseAccountAction =
     (accountId: string) =>
-    (value: unknown): ActionResult =>
-        readRecord(value).accountId === accountId ? parseAction(value) : malformed()
+    (value: unknown): ActionResult => {
+        const raw = readRecord(value)
+        return raw.accountId === accountId ? { ...parseAction(raw), account: parseAccountState(raw) } : malformed()
+    }
+
+const isCapacityValue = (value: unknown): value is number =>
+    typeof value === "number" && Number.isInteger(value) && value >= CAPACITY_MIN && value <= CAPACITY_MAX
+
+/** All three numbers must be there and agree. A wrong "remaining" would tell the admin a seat is free when it is not. */
+function parseCapacity(value: unknown): Capacity {
+    const raw = readRecord(value)
+    const maxMembers = raw.maxMembers === null ? null : isCapacityValue(raw.maxMembers) ? raw.maxMembers : malformed()
+    const activeCount = readCount(raw.activeCount) ?? malformed()
+    const remaining = Math.max(0, (maxMembers ?? 0) - activeCount)
+    return raw.remaining === remaining ? { maxMembers, activeCount, remaining } : malformed()
+}
+
+const parseSavedCapacity =
+    (requested: number) =>
+    (value: unknown): Capacity => {
+        const capacity = parseCapacity(value)
+        return capacity.maxMembers === requested ? capacity : malformed()
+    }
+
+/** The last check before a capacity leaves the browser. The server checks again. */
+const requireCapacityValue = (value: unknown): number => {
+    if (!isCapacityValue(value)) throw new TrainerAdminError("invalid")
+    return value
+}
 
 function kindForStatus(status: unknown, code: string | null): FailureKind {
     switch (status) {
@@ -381,18 +457,20 @@ export interface TrainerAdminHttp {
     delete(url: string, config?: RequestConfig): Promise<unknown>
 }
 
-interface TrainerAdminApiOptions {
-    http: TrainerAdminHttp
+export type CapacityAdminHttp = Pick<TrainerAdminHttp, "get" | "post"> & {
+    put(url: string, data?: unknown, config?: RequestConfig): Promise<unknown>
+}
+
+interface ApiOptions<Http> {
+    http: Http
     enabled: boolean
     isDemo: () => boolean
 }
 
-const accountUrl = (accountId: string, action = "") => `/api/admin/accounts/${readId(accountId)}${action}`
-const applicationUrl = (applicationId: string, action: "/approve" | "/reject") =>
-    `/api/admin/trainer-applications/${readId(applicationId)}${action}`
-
-export function createTrainerAdminApi({ http, enabled, isDemo }: TrainerAdminApiOptions) {
-    async function call<T>(request: () => Promise<unknown>, parse: (value: unknown) => T): Promise<T> {
+/** Sends nothing while the flag is off or in demo mode, and turns every failure into a TrainerAdminError. */
+const createCall =
+    ({ enabled, isDemo }: Pick<ApiOptions<unknown>, "enabled" | "isDemo">) =>
+    async <T>(request: () => Promise<unknown>, parse: (value: unknown) => T): Promise<T> => {
         if (!enabled) throw new TrainerAdminError("disabled")
         if (isDemo()) throw new TrainerAdminError("demo")
         try {
@@ -401,6 +479,53 @@ export function createTrainerAdminApi({ http, enabled, isDemo }: TrainerAdminApi
             throw toTrainerAdminError(error)
         }
     }
+
+const accountUrl = (accountId: string, action = "") => `/api/admin/accounts/${readId(accountId)}${action}`
+const applicationUrl = (applicationId: string, action: "/approve" | "/reject") =>
+    `/api/admin/trainer-applications/${readId(applicationId)}${action}`
+const capacityUrl = (accountId: string) => `/api/admin/trainers/${readId(accountId)}/capacity`
+
+/** Everything that decides how many members a trainer may have. Kept apart so each call needs an explicit number. */
+export function createCapacityAdminApi({ http, enabled, isDemo }: ApiOptions<CapacityAdminHttp>) {
+    const call = createCall({ enabled, isDemo })
+
+    return {
+        /**
+         * Null when the server gives no capacity for this account: membership is switched off, the endpoint is not
+         * deployed, or the account is not a trainer. Only the capacity closes then, so the admin can still suspend the
+         * account. 401 still fails, and a write that gets 403 closes the screens as usual.
+         */
+        async getCapacity(accountId: string, signal?: AbortSignal): Promise<Capacity | null> {
+            try {
+                return await call(() => http.get(capacityUrl(accountId), { signal }), parseCapacity)
+            } catch (cause) {
+                const error = toTrainerAdminError(cause)
+                if (error.kind === "forbidden" || error.kind === "not-found" || error.code === "FEATURE_DISABLED") return null
+                throw error
+            }
+        },
+
+        setCapacity: (accountId: string, maxMembers: number): Promise<Capacity> =>
+            call(
+                () => http.put(capacityUrl(accountId), { maxMembers: requireCapacityValue(maxMembers) }),
+                parseSavedCapacity(maxMembers),
+            ),
+
+        /** One request: the server saves the capacity in the same transaction as the approval. */
+        approveTrainer: ({ applicationId, accountId, reasonCode, maxMembers }: TrainerApproval): Promise<ActionResult> =>
+            call(
+                () =>
+                    http.post(applicationUrl(applicationId, "/approve"), {
+                        reasonCode,
+                        maxMembers: requireCapacityValue(maxMembers),
+                    }),
+                accountId === null ? parseAction : parseAccountAction(accountId),
+            ),
+    }
+}
+
+export function createTrainerAdminApi({ http, enabled, isDemo }: ApiOptions<TrainerAdminHttp>) {
+    const call = createCall({ enabled, isDemo })
 
     return {
         /** A plain 404 means this backend does not have the feature yet. */
@@ -451,7 +576,7 @@ export function createTrainerAdminApi({ http, enabled, isDemo }: TrainerAdminApi
                 parsePage(parseAccount),
             ),
 
-        /** For servers with detailed connection summaries. Do not fetch any health records. */
+        /** Load details only for the account the admin opened. */
         getAccount: (accountId: string, signal?: AbortSignal): Promise<AccountDetail> =>
             call(() => http.get(accountUrl(accountId), { signal }), parseDetail(accountId)),
 
@@ -470,21 +595,15 @@ export function createTrainerAdminApi({ http, enabled, isDemo }: TrainerAdminApi
                 parseAccountAction(accountId),
             ),
 
+        /** The status is required: without one the backend answers with PENDING only, not with every application. */
         listApplications: (
-            { status, page }: { status?: ApplicationStatus; page: number },
+            { status, page }: { status: ApplicationStatus; page: number },
             signal?: AbortSignal,
         ): Promise<PageResult<AdminApplication>> =>
             call(
-                () =>
-                    http.get("/api/admin/trainer-applications", {
-                        signal,
-                        params: { ...(status ? { status } : {}), page, size: PAGE_SIZE },
-                    }),
+                () => http.get("/api/admin/trainer-applications", { signal, params: { status, page, size: PAGE_SIZE } }),
                 parsePage(parseAdminApplication),
             ),
-
-        approveApplication: (applicationId: string, reasonCode: ReasonCode): Promise<ActionResult> =>
-            call(() => http.post(applicationUrl(applicationId, "/approve"), { reasonCode }), parseAction),
 
         rejectApplication: (applicationId: string, reasonCode: ReasonCode): Promise<ActionResult> =>
             call(() => http.post(applicationUrl(applicationId, "/reject"), { reasonCode }), parseAction),

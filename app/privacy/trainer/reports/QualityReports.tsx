@@ -128,7 +128,7 @@ export default function QualityReports() {
 
 function FeatureNumbers({ feature, minCohort }: { feature: FeatureQuality; minCohort: number }) {
     if (feature.suppressed) {
-        return <p className="text-ink-2">이용자가 {minCohort}명보다 적어 표시하지 않아요.</p>
+        return <p className="text-ink-2">하루 이용자 {minCohort}명 이상이 확인되지 않아 표시하지 않아요.</p>
     }
     const latency = (bucket: LatencyBucket | null) => (bucket ? LATENCY_LABEL[bucket] : "측정 안 됨")
     return (

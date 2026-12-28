@@ -316,6 +316,11 @@ describe("rows", () => {
         expect(memberRow("PENDING")).toMatch(/aria-label="하늘, [^"]*28일[^"]* 신청, 승인"/)
     })
 
+    it("states the sharing rule for an approved member, not a sharing state it cannot know", () => {
+        expect(applicationRow("ACTIVE")).toContain("승인만으로 기록이 공유되지는 않아요")
+        expect(applicationRow("ACTIVE")).not.toContain("공유되지 않은 상태")
+    })
+
     it("escapes a nickname chosen by someone else", () => {
         const member = membership("PENDING", { partnerAlias: "<img src=x onerror=alert(1)>" })
         expect(html(<MemberRow member={member} busy={false} approvable capacityId="cap" onDecide={noop} />)).not.toContain("<img")

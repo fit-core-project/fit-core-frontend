@@ -3,14 +3,35 @@
 import { useCallback, useState } from "react"
 import { Button, Tag } from "@/components/ui"
 import { useFocusTarget, useRemote } from "../_lib/accessSession"
-import { APPLICATION_STATUSES, type AdminApplication, type ApplicationStatus } from "../_lib/trainerAdminApi"
-import trainerAdminApi from "../_lib/trainerAdminClient"
-import { APPLICATION_STATUS_LABEL, REASON_LABEL, formatDateTime, labelOf, toOptions } from "../_lib/trainerAdminModel"
-import { useDecision } from "./DecisionSheet"
+import { APPLICATION_STATUSES, type ActionResult, type AdminApplication, type ApplicationStatus } from "../_lib/trainerAdminApi"
+import trainerAdminApi, { capacityAdminApi } from "../_lib/trainerAdminClient"
+import {
+    ACCOUNT_STATUS_LABEL,
+    APPLICATION_STATUS_LABEL,
+    REASON_LABEL,
+    approvalBlock,
+    formatDateTime,
+    identityCaution,
+    labelOf,
+    providerLabels,
+    toOptions,
+} from "../_lib/trainerAdminModel"
+import { useDecision, type DecisionInput } from "./DecisionSheet"
 import { Facts, OutcomeNotice, PagedList, RemoteSection, SelectField, type Outcome } from "./parts"
 
+/** Approval always carries the capacity from the sheet. The adapter refuses to send it without one. */
+export function sendApplicationDecision(
+    { applicationId, accountId }: Pick<AdminApplication, "applicationId" | "accountId">,
+    kind: "approve" | "reject",
+    { reasonCode, maxMembers }: Pick<DecisionInput, "reasonCode" | "maxMembers">,
+): Promise<ActionResult> {
+    return kind === "approve"
+        ? capacityAdminApi.approveTrainer({ applicationId, accountId, reasonCode, maxMembers })
+        : trainerAdminApi.rejectApplication(applicationId, reasonCode)
+}
+
 export default function ApplicationsPanel() {
-    const [query, setQuery] = useState<{ status?: ApplicationStatus; page: number }>({ status: "PENDING", page: 0 })
+    const [query, setQuery] = useState<{ status: ApplicationStatus; page: number }>({ status: "PENDING", page: 0 })
     const load = useCallback((signal: AbortSignal) => trainerAdminApi.listApplications(query, signal), [query])
     const { remote, reload } = useRemote(load)
     const [outcome, setOutcome] = useState<Outcome | null>(null)
@@ -23,14 +44,14 @@ export default function ApplicationsPanel() {
         focusOutcome()
     })
 
-    const decide = ({ applicationId, displayName, maskedEmail }: AdminApplication, kind: "approve" | "reject") =>
+    const decide = (application: AdminApplication, kind: "approve" | "reject") =>
         ask({
             kind,
-            targetLabel: [displayName ?? "활동명 없음", maskedEmail && `(${maskedEmail})`].filter(Boolean).join(" "),
-            submit: ({ reasonCode }) =>
-                kind === "approve"
-                    ? trainerAdminApi.approveApplication(applicationId, reasonCode)
-                    : trainerAdminApi.rejectApplication(applicationId, reasonCode),
+            targetLabel: [application.displayName ?? "활동명 없음", application.maskedEmail && `(${application.maskedEmail})`]
+                .filter(Boolean)
+                .join(" "),
+            caution: kind === "approve" ? identityCaution(application.linkedProviders) : undefined,
+            submit: (input) => sendApplicationDecision(application, kind, input),
         })
 
     return (
@@ -44,10 +65,10 @@ export default function ApplicationsPanel() {
             <div className="sm:max-w-xs">
                 <SelectField
                     label="신청 상태"
-                    value={query.status ?? ""}
+                    value={query.status}
                     options={toOptions(APPLICATION_STATUSES, APPLICATION_STATUS_LABEL)}
                     onChange={(status) => {
-                        setQuery({ status: status || undefined, page: 0 })
+                        setQuery({ status: status || "PENDING", page: 0 })
                         setOutcome(null)
                     }}
                 />
@@ -81,7 +102,9 @@ type ApplicationCardProps = {
 
 export function ApplicationCard({ application, onDecide }: ApplicationCardProps) {
     const { displayName, introduction, nickname, maskedEmail, accountId, status, reasonCode, submittedAt, decidedAt } = application
+    const { applicant, linkedProviders } = application
     const name = displayName ?? "활동명 없음"
+    const blocked = approvalBlock(application)
     return (
         <div className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center gap-2">
@@ -95,6 +118,12 @@ export function ApplicationCard({ application, onDecide }: ApplicationCardProps)
                     ["닉네임", nickname ?? "정보 없음"],
                     ["이메일", maskedEmail ?? "정보 없음"],
                     ["계정 ID", accountId ?? "정보 없음"],
+                    ...(applicant === undefined
+                        ? []
+                        : ([
+                              ["계정 상태", applicant ? labelOf(ACCOUNT_STATUS_LABEL, applicant.status) : "탈퇴"],
+                              ["연결된 로그인", providerLabels(linkedProviders ?? [])],
+                          ] as [string, string][])),
                     ...(status === "PENDING"
                         ? []
                         : ([
@@ -104,14 +133,19 @@ export function ApplicationCard({ application, onDecide }: ApplicationCardProps)
                 ]}
             />
             {status === "PENDING" && (
-                <div className="flex flex-wrap gap-2">
-                    <Button variant="primary" aria-label={`${name} 신청 승인`} onClick={() => onDecide("approve")}>
-                        승인
-                    </Button>
-                    <Button variant="danger-ghost" aria-label={`${name} 신청 거절`} onClick={() => onDecide("reject")}>
-                        거절
-                    </Button>
-                </div>
+                <>
+                    {blocked && <p className="text-body-sm font-bold text-danger-ink">{blocked}</p>}
+                    <div className="flex flex-wrap gap-2">
+                        {!blocked && (
+                            <Button variant="primary" aria-label={`${name} 신청 승인`} onClick={() => onDecide("approve")}>
+                                승인
+                            </Button>
+                        )}
+                        <Button variant="danger-ghost" aria-label={`${name} 신청 거절`} onClick={() => onDecide("reject")}>
+                            거절
+                        </Button>
+                    </div>
+                </>
             )}
         </div>
     )

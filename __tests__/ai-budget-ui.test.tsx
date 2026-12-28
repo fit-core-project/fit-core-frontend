@@ -1,0 +1,206 @@
+import type { ReactElement, ReactNode } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { AdminBudgetView } from "@/app/admin/ai-budget/AdminBudgetOverview"
+import { AdminEntryView, AiBudgetAdminEntry } from "@/app/admin/ai-budget/AiBudgetAdminEntry"
+import AdminAiBudgetPage from "@/app/admin/ai-budget/page"
+import { AiBudgetCard, MemberBudgetView } from "@/app/ai-budget/AiBudgetCard"
+import { AiBudgetStatus, useAiBudget } from "@/app/ai-budget/AiBudgetStatus"
+import { parseAdminBudget, parseMemberBudget, type BudgetFeature } from "@/app/ai-budget/contract"
+import AiBudgetPage from "@/app/ai-budget/page"
+import type { BudgetView } from "@/app/ai-budget/useBudget"
+import AxiosController from "@/lib/axios/AxiosController"
+import { adminAnswer, memberAnswer, NOW, pool } from "./ai-budget-fixtures"
+
+const auth = vi.hoisted(() => ({ token: null as string | null, isLoading: false }))
+
+vi.mock("@/store/authStore", () => ({ useAuthStore: (selector: (state: typeof auth) => unknown) => selector(auth) }))
+vi.mock("@/utils/demoMode", () => ({ isDemoMode: () => false }))
+vi.mock("@/lib/axios/AxiosController", () => ({ default: { get: vi.fn() } }))
+vi.mock("next/navigation", () => ({
+    notFound: () => {
+        throw new Error("NOT_FOUND")
+    },
+}))
+vi.mock("next/link", () => ({
+    default: function MockLink({ href, children }: { href: string; children: ReactNode }) {
+        return <a href={href}>{children}</a>
+    },
+}))
+
+const html = (element: ReactElement) => renderToStaticMarkup(element)
+const noop = () => {}
+const ready = <T,>(budget: T): BudgetView<T> => ({ status: "ready", budget, checkedAt: NOW })
+const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url")
+const token = (claims: object) => `${encode({ alg: "none" })}.${encode(claims)}.sig`
+
+beforeEach(() => {
+    auth.token = null
+    auth.isLoading = false
+    vi.stubEnv("NEXT_PUBLIC_TRAINER_ENABLED", "true")
+})
+afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.clearAllMocks()
+})
+
+/** Effects do not run in a server render, so these cover what is on screen before and without an answer. */
+describe("access", () => {
+    it.each(["", "1", "TRUE"])("has no pages and no card with the flag set to %j", (flag) => {
+        vi.stubEnv("NEXT_PUBLIC_TRAINER_ENABLED", flag)
+        expect(() => AiBudgetPage()).toThrow("NOT_FOUND")
+        expect(() => AdminAiBudgetPage()).toThrow("NOT_FOUND")
+        expect(html(<AiBudgetCard />)).toBe("")
+        expect(html(<AiBudgetAdminEntry />)).toBe("")
+    })
+
+    it("sends a signed-out visitor to login and back", () => {
+        expect(html(<AiBudgetPage />)).toContain('href="/login?next=%2Fai-budget"')
+        expect(html(<AdminAiBudgetPage />)).toContain('href="/login?next=%2Fadmin%2Fai-budget"')
+        expect(AxiosController.get).not.toHaveBeenCalled()
+    })
+
+    it("shows no numbers while auth is loading", () => {
+        auth.isLoading = true
+        auth.token = token({ sub: "a@example.invalid", auth: "ROLE_ADMIN" })
+        const page = html(<AdminAiBudgetPage />)
+        expect(page).toContain("AI 이용 상태를 확인하고 있어요")
+        expect(page).not.toMatch(/\$|role="meter"/)
+    })
+})
+
+describe("paid screens", () => {
+    function Screen({ features }: { features: BudgetFeature[] }) {
+        const budget = useAiBudget()
+        return (
+            <>
+                <AiBudgetStatus budget={budget} features={features} />
+                <button disabled={!budget.canUse(...features)}>보내기</button>
+            </>
+        )
+    }
+    const status = (view: BudgetView<ReturnType<typeof parseMemberBudget>>, features: BudgetFeature[] = ["DIET"]) =>
+        html(<AiBudgetStatus budget={{ view, reload: noop }} features={features} />)
+
+    it("lock AI and point to manual recording while the flag is off", () => {
+        vi.stubEnv("NEXT_PUBLIC_TRAINER_ENABLED", "")
+        const markup = html(<Screen features={["DIET"]} />)
+        expect(markup).toContain("disabled")
+        expect(markup).toContain('href="/nutrition"')
+    })
+
+    it("stay locked in demo mode, and say so only where the demo has no built-in answer", () => {
+        auth.token = token({ sub: "demo@example.invalid", demo: true })
+        expect(html(<Screen features={["DIET"]} />)).toBe('<button disabled="">보내기</button>')
+        const routine = html(<Screen features={["ROUTINE"]} />)
+        expect(routine).toContain("테스트 모드에서는 쓸 수 없어요: AI 루틴 만들기")
+        expect(routine).toContain('<button disabled="">')
+    })
+
+    it("show what is left, and name what ran out", () => {
+        const budget = parseMemberBudget(memberAnswer())
+        expect(status(ready(budget))).toContain("식단 분석 9회")
+        const both = status(ready(budget), ["DIET", "WORKOUT"])
+        expect(both).toContain("오늘은 더 쓸 수 없어요: 운동 추출·음성 입력")
+        expect(both).toContain("음성 대신 글로 입력할 수 있어요")
+        expect(both).toContain("식단 분석 9회")
+    })
+
+    it("explain a lock without showing the server's reason to a member", () => {
+        const paused = status(ready(parseMemberBudget(memberAnswer({ blockReason: "BUDGET_STOP" }))))
+        expect(paused).toContain("지금은 AI를 쓸 수 없어요")
+        expect(paused).toContain('href="/nutrition"')
+        expect(paused).not.toMatch(/BUDGET_STOP|9회/)
+    })
+
+    it("offer a retry after a failure", () => {
+        const failed = status({ status: "failed", error: "unavailable" })
+        expect(failed).toContain('role="alert"')
+        expect(failed).toContain("다시 확인")
+        expect(failed).toContain('href="/nutrition"')
+    })
+})
+
+describe("member overview", () => {
+    const view = (patch: object = {}) => html(<MemberBudgetView view={ready(parseMemberBudget(memberAnswer(patch)))} />)
+
+    it("shows daily requests, never money", () => {
+        const markup = view()
+        for (const text of ["3회 남음", "하루 5회 중 2회 사용", "오늘은 다 썼어요", "12월 29일 기준", "한국 시간 자정"]) expect(markup).toContain(text)
+        expect(markup).not.toMatch(/\$|USD|결제/)
+    })
+
+    it.each([
+        [{ approved: false }, "승인을 받으면 AI를 쓸 수 있어요"],
+        [{ enabled: false }, "지금은 AI를 쓸 수 없어요"],
+    ])("locks the counts for %j and keeps manual recording", (patch, title) => {
+        const markup = view(patch)
+        expect(markup).toContain(title)
+        expect(markup).not.toContain("회 남음")
+        expect(markup).toContain('href="/workout"')
+        expect(markup).toContain('href="/nutrition"')
+    })
+
+    it("keeps manual recording when the check fails, and shows nothing to another role", () => {
+        expect(html(<MemberBudgetView view={{ status: "failed", error: "notFound" }} />)).toContain('href="/workout"')
+        const other = html(<MemberBudgetView view={{ status: "wrongRole" }} />)
+        expect(other).toContain("이 계정으로는 볼 수 없어요")
+        expect(other).not.toContain("회 남음")
+    })
+})
+
+describe("owner overview", () => {
+    const view = (patch: object = {}) => html(<AdminBudgetView budget={parseAdminBudget(adminAnswer(patch))} checkedAt={NOW} />)
+
+    it("separates the app's estimate from the free credit left at OpenAI", () => {
+        const markup = view()
+        for (const text of ["앱이 계산한 추정액(USD)", "실제로 청구한 금액이 아니에요", "현재 남은 무료 크레딧", "이 화면에서 알 수 없음"]) {
+            expect(markup).toContain(text)
+        }
+        for (const text of ["$20.01", "$50.49", "39.6%", "2027년 1월 27일"]) expect(markup).toContain(text)
+    })
+
+    it("has nothing to pay with or to change", () => {
+        expect(view()).not.toMatch(/<(form|input|select|button|a) /)
+    })
+
+    it.each([{ cycleId: null }, { expiresAt: null }, { expiresAt: "2026-12-01T00:00:00Z" }])("shows nothing as spendable for %j", (patch) => {
+        const markup = view(patch)
+        expect(markup).toContain("AI 호출이 막혀 있어요")
+        expect(markup).toContain("쓸 수 없음")
+        expect(markup).not.toMatch(/\$50\.49|\$40\.49|role="meter"|정상/)
+    })
+
+    it("alerts at 95% and stops offering the rest", () => {
+        const markup = view({ usedPercent: 95, state: "STOP", blockReason: "BUDGET_STOP" })
+        expect(markup).toContain('role="alert"')
+        expect(markup).toContain("전체 예산이 95% 차단 단계예요")
+        expect(markup).toContain("BUDGET_STOP")
+        expect(markup).not.toContain("$50.49")
+    })
+
+    it("closes only the pool that is full", () => {
+        const markup = view({ pools: [pool("MEMBER"), pool("TRAINER", { committedUsd: "9.6", remainingUsd: "0.4" })] })
+        expect(markup).toContain("트레이너 예산이 95% 차단 단계예요")
+        expect(markup).toContain("$40.49")
+        expect(markup).not.toContain("$0.40")
+    })
+})
+
+describe("dashboard entry", () => {
+    const entry = (patch: object) => html(<AdminEntryView view={ready(parseAdminBudget(adminAnswer(patch)))} />)
+
+    it("warns from 70% and links to the overview", () => {
+        expect(entry({ usedPercent: 69 })).not.toContain('role="alert"')
+        const warning = entry({ usedPercent: 70 })
+        expect(warning).toContain('role="alert"')
+        expect(warning).toContain("70% 경고")
+        expect(warning).toContain('href="/admin/ai-budget"')
+    })
+
+    it("says so when the state is unknown, and is hidden from anyone but the owner", () => {
+        expect(html(<AdminEntryView view={{ status: "failed", error: "unavailable" }} />)).toContain("확인하지 못했어요")
+        expect(html(<AdminEntryView view={{ status: "wrongRole" }} />)).toBe("")
+        expect(html(<AdminEntryView view={{ status: "session", gate: "switched" }} />)).toBe("")
+    })
+})

@@ -85,7 +85,7 @@ describe("isProtectedPath", () => {
             expect(isProtectedPath("/trainer")).toBe(true)
             expect(isProtectedPath("/trainer/apply")).toBe(true)
             expect(isProtectedPath("/trainerx")).toBe(false)
-            for (const path of ["/privacy/trainer", "/privacy/trainer/reports", "/coaching", "/challenge", "/trainer/shares"]) {
+            for (const path of ["/privacy/trainer", "/privacy/trainer/reports", "/coaching", "/challenge", "/trainer/shares", "/ai-budget", "/admin/ai-budget", "/trainer/members"]) {
                 expect(isProtectedPath(path)).toBe(true)
                 expect(isPublicPath(path)).toBe(false)
             }

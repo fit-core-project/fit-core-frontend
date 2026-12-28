@@ -6,7 +6,6 @@ import type { AuditFilter } from "../_lib/trainerAdminApi"
 import trainerAdminApi from "../_lib/trainerAdminClient"
 import {
     AUDIT_ACTION_LABEL,
-    AUDIT_TARGET_LABEL,
     REASON_LABEL,
     formatDateTime,
     labelOf,
@@ -29,7 +28,7 @@ export default function AuditLogList({ filter }: { filter: AuditFilter }) {
                         data={data}
                         label="관리 이력"
                         emptyTitle="관리 이력이 없어요"
-                        emptyBody="조건을 바꾸거나 기간을 넓혀 보세요."
+                        emptyBody="조건을 바꿔 보세요."
                         itemKey={(log) => log.auditId}
                         onPage={(next) => {
                             setPage(next)
@@ -42,7 +41,8 @@ export default function AuditLogList({ filter }: { filter: AuditFilter }) {
                                 <Facts
                                     items={[
                                         ["시각", formatDateTime(log.createdAt)],
-                                        ["대상", `${labelOf(AUDIT_TARGET_LABEL, log.targetType)} ${log.targetId ?? "(탈퇴 또는 삭제됨)"}`],
+                                        ["대상 계정 ID", log.targetId ?? "탈퇴 또는 삭제됨"],
+                                        ["처리한 관리자 ID", log.actorId ?? "시스템 또는 삭제된 계정"],
                                         ["변경", `${stateLabel(log.beforeState)} → ${stateLabel(log.afterState)}`],
                                         ["사유", labelOf(REASON_LABEL, log.reasonCode)],
                                     ]}

@@ -64,6 +64,7 @@ export function TrainerMembers({ accountId, onForbidden }: { accountId: string; 
     const [filter, setFilter] = useState<MemberFilter>("PENDING")
     const [query, setQuery] = useState("")
     const capacityId = useId()
+    const codeSection = useRef<HTMLElement>(null)
     const copy = DECISION_COPY[action.target?.kind ?? "approve"]
 
     const issueCode = () =>
@@ -84,7 +85,14 @@ export function TrainerMembers({ accountId, onForbidden }: { accountId: string; 
                 setIssued(null)
                 return "참여 코드를 철회했어요. 이미 들어온 신청은 그대로 남아요."
             },
+            () => setIssued(null),
         )
+
+    /** The focused button leaves with the card, so focus moves to the section that stays. */
+    const closeCode = () => {
+        codeSection.current?.focus()
+        setIssued(null)
+    }
 
     const decide = () => {
         if (!action.target) return
@@ -195,12 +203,12 @@ export function TrainerMembers({ accountId, onForbidden }: { accountId: string; 
             </div>
 
             <div className="page-stack">
-                <Section title="회원 참여 코드">
+                <Section ref={codeSection} tabIndex={-1} className="outline-none" title="회원 참여 코드">
                     {issued ? (
                         <ParticipationCodeCard
                             issued={issued}
                             busy={action.busy && !action.target}
-                            onClose={() => setIssued(null)}
+                            onClose={closeCode}
                             onRevoke={revokeCode}
                         />
                     ) : (

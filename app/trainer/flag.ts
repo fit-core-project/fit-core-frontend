@@ -1,11 +1,12 @@
 export const TRAINER_PATH = "/trainer"
 
 export function isAccountManagement(path: string) {
-    return isTrainerEnabled() && (path === "/admin/accounts" || path.startsWith("/admin/accounts/"))
+    return isTrainerEnabled() && (path === "/admin/accounts" || path.startsWith("/admin/accounts/") ||
+        path === "/admin/ai-budget" || path === "/admin/ai-budget/")
 }
 
 export function isTrainerArea(path: string) {
-    return isTrainerEnabled() && [TRAINER_PATH, "/challenge", "/coaching", "/privacy/trainer", "/admin/accounts"]
+    return isTrainerEnabled() && [TRAINER_PATH, "/challenge", "/coaching", "/privacy/trainer", "/admin/accounts", "/ai-budget", "/admin/ai-budget"]
         .some((prefix) => path === prefix || path.startsWith(prefix + "/"))
 }
 

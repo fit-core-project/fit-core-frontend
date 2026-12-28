@@ -29,7 +29,8 @@ export interface ConsentState {
 export interface ConsentHistory {
     purpose: ConsentPurpose
     action: "GRANTED" | "WITHDRAWN"
-    reason: "USER" | "SERVICE_WITHDRAWN" | "ACCOUNT"
+    /** LAPSED: the notice or account status had changed before the member consented again. */
+    reason: "USER" | "SERVICE_WITHDRAWN" | "ACCOUNT" | "LAPSED"
     version: string
     occurredAt: string
 }
