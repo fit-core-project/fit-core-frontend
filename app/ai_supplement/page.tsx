@@ -251,7 +251,7 @@ function restoreMessages(): Message[] | null {
 export default function SupplementChatPage() {
     const router = useRouter()
     const budget = useAiBudget()
-    const metered = budget.view.status !== "off" && !isDemoMode()
+    const metered = !isDemoMode()
     const allowed = !metered || budget.canUse("SUPPLEMENT")
     const [messages, setMessages] = useState<Message[]>([WELCOME_MESSAGE])
     const [hydrated, setHydrated] = useState(false)

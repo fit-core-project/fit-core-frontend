@@ -1,6 +1,7 @@
 import React, { useRef, useState } from "react"
 import { BodyComposition } from "@/types/project"
 import { useSettingsStore } from "@/store/settingsStore"
+import { isDemoMode } from "@/utils/demoMode"
 import ReportPhoto from "./ReportPhoto"
 import { duplicateMeasurement } from "./bodyCompositionList"
 import { NUMERIC_RANGES, validateNumericRange, toDisplayBound } from "@/utils/numericValidation"
@@ -30,6 +31,7 @@ type props = {
 
 export const BodyCompositionEditPage = ({ onCancel, onSave, initialValue, records, editingIndex }: props) => {
     const { weightUnit } = useSettingsStore()
+    const scoreEnabled = isDemoMode() || process.env.NEXT_PUBLIC_INBODY_SCORE_ENABLED === "true"
     const [initialDisplay] = useState<Partial<BodyComposition>>(() =>
         initialValue ? toDisplayValues(initialValue, weightUnit) : { measuredAt: getKstTodayDateString() }
     )
@@ -74,10 +76,10 @@ export const BodyCompositionEditPage = ({ onCancel, onSave, initialValue, record
         <form noValidate autoComplete="off" onSubmit={handleSubmit} className="w-full min-w-0">
             <fieldset disabled={saving} className="flex min-w-0 flex-col gap-6">
                 <Section title={initialValue ? "체성분 기록 수정" : "체성분 기록"}>
-                    <ReportPhoto score={formData.inBodyScore}
+                    {scoreEnabled && <ReportPhoto score={formData.inBodyScore}
                         onPhotoChange={(loaded) => { setHasPhoto(loaded); setConfirmed(false) }}
                         onApply={(inBodyScore) => { setFormData((prev) => ({ ...prev, inBodyScore })); setConfirmed(false) }}
-                    />
+                    />}
                     <div className="grid grid-cols-2 gap-x-3 gap-y-4">
                         <div className="col-span-2">
                             <TextField
@@ -92,13 +94,13 @@ export const BodyCompositionEditPage = ({ onCancel, onSave, initialValue, record
                             />
                         </div>
 
-                        <div className="col-span-2">
+                        {scoreEnabled && <div className="col-span-2">
                             <TextField label="인바디 점수" optional suffix="점" name="inBodyScore"
                                 type="number" inputMode="numeric" min={BODY_COMPOSITION_RANGES.inBodyScore.min}
                                 max={BODY_COMPOSITION_RANGES.inBodyScore.max} step={1} value={formData.inBodyScore ?? ""}
                                 onChange={handleChange} error={formErrors.inBodyScore}
                                 hint="결과지에 있는 점수만 입력하세요. 점수가 없으면 비워 두세요." />
-                        </div>
+                        </div>}
                         {duplicate && <p role="alert" className="col-span-2 text-body-sm text-danger-ink">{duplicate}</p>}
                         <div className="col-span-2">
                             <TextField

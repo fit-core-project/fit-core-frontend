@@ -127,19 +127,18 @@ AxiosController.interceptors.request.use(
         if (config.method === "post" && isAiRequestUrl(config.url)) {
             const session = decodeSession(token)
             if (isDemoMode() || session?.demo) throw new AiAccessError("approvalRequired")
-            if (isTrainerEnabled()) {
-                if (!session || token !== useAuthStore.getState().token) throw new AiAccessError("paidUnavailable")
-                // Only the access query leaves the device before approval. Never reuse an earlier decision.
-                const budget = await AxiosController.get<unknown>("/api/trainer/ai-budget/me", { signal: config.signal })
-                    .catch((error: unknown) => {
-                        if (isCanceledError(error)) throw error
-                        throw new AiAccessError("paidUnavailable")
-                    })
-                if (token !== useAuthStore.getState().token || authStorage !== localStorage.getItem("auth-storage") || isDemoMode()) {
+            if (!isTrainerEnabled()) throw new AiAccessError("paidUnavailable")
+            if (!session || token !== useAuthStore.getState().token) throw new AiAccessError("paidUnavailable")
+            // Only the access query leaves the device before approval. Never reuse an earlier decision.
+            const budget = await AxiosController.get<unknown>("/api/trainer/ai-budget/me", { signal: config.signal })
+                .catch((error: unknown) => {
+                    if (isCanceledError(error)) throw error
                     throw new AiAccessError("paidUnavailable")
-                }
-                requireAllowance(toApiPath(config.url).split(/[?#]/)[0].replace(/\/+$/, ""), budget)
+                })
+            if (token !== useAuthStore.getState().token || authStorage !== localStorage.getItem("auth-storage") || isDemoMode()) {
+                throw new AiAccessError("paidUnavailable")
             }
+            requireAllowance(toApiPath(config.url).split(/[?#]/)[0].replace(/\/+$/, ""), budget)
         }
 
         config.timeout = timeoutFor(config.url, config.timeout)

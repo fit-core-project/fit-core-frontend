@@ -79,7 +79,7 @@ function formatG(value: number | null): string {
 export default function QuickLogPage() {
     const router = useRouter()
     const budget = useAiBudget()
-    const metered = budget.view.status !== "off" && !isDemoMode()
+    const metered = !isDemoMode()
     const allowed = !metered || budget.canUse("DIET")
     const today = getKstToday()
     const [inputText, setInputText] = useState("")

@@ -1,5 +1,8 @@
 "use client"
 
+import { isTrainerEnabled } from "@/app/trainer/flag"
+import { isDemoMode } from "@/utils/demoMode"
+
 import { useCallback, useEffect, useMemo, useState } from "react"
 import TrainingPhoto from "./TrainingPhoto"
 import { useRouter } from "next/navigation"
@@ -77,6 +80,7 @@ function weekDates(today: string): string[] {
 }
 
 export default function TodayWorkoutCard() {
+    const showGeneration = isTrainerEnabled() || isDemoMode()
     const router = useRouter()
     const today = getKstToday()
     const token = useAuthStore((s) => s.token)
@@ -224,9 +228,9 @@ export default function TodayWorkoutCard() {
     }
 
     const createButtons = (
-        <div className="grid grid-cols-2 gap-2">
+        <div className={showGeneration ? "grid grid-cols-2 gap-2" : "grid"}>
             <Button
-                variant="secondary"
+                variant={showGeneration ? "secondary" : "primary"}
                 loading={isCreatingManualRoutine}
                 icon={<PenLine className="size-4" aria-hidden />}
                 onClick={() => {
@@ -236,7 +240,7 @@ export default function TodayWorkoutCard() {
             >
                 직접 만들기
             </Button>
-            <Button
+            {showGeneration && <Button
                 variant="primary"
                 icon={<Dumbbell className="size-4" aria-hidden />}
                 onClick={() => {
@@ -245,7 +249,7 @@ export default function TodayWorkoutCard() {
                 }}
             >
                 AI 루틴 만들기
-            </Button>
+            </Button>}
         </div>
     )
 
@@ -448,11 +452,13 @@ export default function TodayWorkoutCard() {
                 <div className="training-cover">
                     <TrainingPhoto dumbbell />
                     <h2 className="training-title">첫 루틴을 만들어 보세요</h2>
-                    <p className="max-w-[19ch] text-body-sm font-medium">오늘의 컨디션과 장비에 맞춰 운동을 추천해요.</p>
-                    <ButtonLink href="/ai_routine" variant="primary" className="training-action">AI 루틴 만들기</ButtonLink>
+                    <p className="max-w-[19ch] text-body-sm font-medium">
+                        {showGeneration ? "오늘의 컨디션과 장비에 맞춰 운동을 추천해요." : "할 운동과 세트 수를 직접 정할 수 있어요."}
+                    </p>
+                    {showGeneration && <ButtonLink href="/ai_routine" variant="primary" className="training-action">AI 루틴 만들기</ButtonLink>}
                 </div>
                 <div className="grid gap-3 p-4">
-                    <RouteStrip muted line="mixed" label="루틴을 만드는 순서" stops={GUIDE_STOPS} />
+                    <RouteStrip muted line="mixed" label="루틴을 만드는 순서" stops={showGeneration ? GUIDE_STOPS : ["운동 선택", "세트 설정", "운동 시작"]} />
                     <Button variant="secondary" loading={isCreatingManualRoutine} icon={<PenLine size={16} aria-hidden />}
                         onClick={() => guardStart(handleCreateManualRoutine)}>직접 만들기</Button>
                 </div>
@@ -497,7 +503,7 @@ export default function TodayWorkoutCard() {
                 </Section>
             )}
 
-            <Sheet open={optionsOpen} onClose={() => setOptionsOpen(false)} title="새 루틴 만들기" description="AI에게 맡기거나 직접 운동을 고를 수 있어요.">
+            <Sheet open={optionsOpen} onClose={() => setOptionsOpen(false)} title="새 루틴 만들기" description={showGeneration ? "AI에게 맡기거나 직접 운동을 고를 수 있어요." : "운동과 세트 수를 직접 정할 수 있어요."}>
                 {createButtons}
             </Sheet>
 

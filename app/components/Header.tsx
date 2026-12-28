@@ -8,6 +8,7 @@ import Wordmark from "./Wordmark"
 import BottomNav from "./BottomNav"
 import { User } from "lucide-react"
 import { useAuthStore } from "@/store/authStore"
+import { isTrainerEnabled } from "@/app/trainer/flag"
 import AiStatusIndicator from "@/components/AiStatusIndicator"
 
 function shouldHideHeader(pathname: string): boolean {
@@ -38,7 +39,7 @@ export default function Header() {
                     <BottomNav desktop />
                 </Suspense>
                 <div className="flex items-center gap-2">
-                    <AiStatusIndicator />
+                    {isTrainerEnabled() && <AiStatusIndicator />}
                     <Link
                         href={user ? "/my" : "/login"}
                         aria-label={user ? "마이 페이지" : "로그인"}

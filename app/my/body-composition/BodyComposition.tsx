@@ -193,7 +193,7 @@ export default function BodyCompositionPage({ profile, onSave, onUpdate, onDelet
                     <EmptyState
                         icon={<Scale aria-hidden />}
                         title="아직 체성분 기록이 없어요"
-                        body="측정일과 결과지의 점수나 체중을 입력해 보세요."
+                        body="측정일과 체중 등 측정한 값을 입력해 보세요."
                         action={
                             <Button variant="primary" icon={<Plus className="size-4" aria-hidden />} disabled={!profileLoaded} onClick={() => setEditTarget({ mode: "add" })}>
                                 첫 기록 남기기

@@ -75,7 +75,7 @@ const normalizeTimeAvailable = (value: unknown): number => {
 export default function RoutineGenerator() {
     const router = useRouter()
     const budget = useAiBudget()
-    const metered = budget.view.status !== "off" && !isDemoMode()
+    const metered = !isDemoMode()
     const allowed = !metered || budget.canUse("ROUTINE")
     const [status, setStatus] = useState<GenerateState>("idle")
     const [isPrefsLoading, setIsPrefsLoading] = useState(true)
