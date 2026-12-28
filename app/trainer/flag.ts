@@ -6,8 +6,11 @@ export function isAccountManagement(path: string) {
 }
 
 export function isTrainerArea(path: string) {
-    return isTrainerEnabled() && [TRAINER_PATH, "/challenge", "/coaching", "/privacy/trainer", "/admin/accounts", "/ai-budget", "/admin/ai-budget"]
-        .some((prefix) => path === prefix || path.startsWith(prefix + "/"))
+    const areas = [TRAINER_PATH, "/challenge", "/coaching", "/privacy/trainer", "/admin/accounts", "/ai-budget", "/admin/ai-budget"]
+    // Same condition as isPtCalendarEnabled, which imports this file. While PT is off the route stays a plain 404:
+    // a login redirect would tell a visitor that it exists.
+    if (process.env.NEXT_PUBLIC_TRAINER_PT_ENABLED === "true") areas.push("/pt-calendar")
+    return isTrainerEnabled() && areas.some((prefix) => path === prefix || path.startsWith(prefix + "/"))
 }
 
 /** NEXT_PUBLIC_TRAINER_ENABLED: the trainer screen exists only when this is exactly "true". Off by default. */

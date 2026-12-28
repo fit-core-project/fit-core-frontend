@@ -46,10 +46,20 @@ function LivePanel({ revision, ...panel }: PanelProps) {
     return <PtSessionPanel {...panel} revision={revision === undefined ? undefined : `${round}:${revision}`} />
 }
 
-/** PT calendar: the link on screen. The trainer manages it, the member reads their own. */
-export function LinkSessions({ accountId, ...panel }: Omit<PanelProps, "actorKey"> & { accountId: string }) {
+/**
+ * PT calendar: the link on screen. The trainer manages it, the member reads their own. While the calendar is covered,
+ * nothing on the page says whose lessons these are, so the panel is out of sight too. It stays mounted, because it may
+ * hold an unanswered write.
+ */
+export function LinkSessions({ accountId, covered, ...panel }: Omit<PanelProps, "actorKey"> & { accountId: string; covered: boolean }) {
     const actor = useActor(accountId)
-    return actor && <LivePanel actorKey={actor} {...panel} />
+    return (
+        actor && (
+            <div hidden={covered}>
+                <LivePanel actorKey={actor} {...panel} />
+            </div>
+        )
+    )
 }
 
 /** Member list: closed until the trainer opens this member, so the list itself reads nobody's lessons. */

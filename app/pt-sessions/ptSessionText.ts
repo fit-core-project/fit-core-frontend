@@ -1,7 +1,6 @@
 /** Korean copy and small rules of the PT session screens. No React and no network. */
 import { dateLabel } from "@/app/coaching/coachingLogic"
-import { trainerErrorMessage } from "@/app/trainer/errors"
-import type { MembershipErrorKind } from "@/app/trainer/members/membersModel"
+import { BUSY_MESSAGE, loadErrorMessage, type PtErrorKind } from "@/app/pt-calendar/errors"
 import type { Appointment, ReversalReason, SessionEvent, SessionWrite, Summary } from "./ptSessionContract"
 import type { Confirmation } from "./ptSessionStore"
 
@@ -128,17 +127,17 @@ export const doneMessage = (write: SessionWrite): string => `${describeWrite(wri
 
 export const CHANGED_WHILE_CONFIRMING = "확인하는 동안 내역이 바뀌어 보내지 않았어요. 최신 내용을 보고 다시 진행해 주세요."
 
-/** The write may or may not have been applied. A 401 or 429 on the check is an answer, but not about the write. */
-export function unsettledMessage(kind: MembershipErrorKind): string {
-    if (kind === "rateLimited" || kind === "unauthorized") {
-        return `${trainerErrorMessage("load", kind)} 앞서 보낸 요청의 결과는 아직 확인하지 못했어요.`
+/** The write may or may not have been applied. A 401, 429 or busy server is an answer to the check, but not about the write. */
+export function unsettledMessage(kind: PtErrorKind): string {
+    if (kind === "rateLimited" || kind === "unauthorized" || kind === "busy") {
+        return `${loadErrorMessage(kind)} 앞서 보낸 요청의 결과는 아직 확인하지 못했어요.`
     }
     return "응답을 받지 못했어요. 이미 처리됐을 수 있으니 아래에서 결과를 먼저 확인해 주세요."
 }
 
 /** A refused replay does not prove that the first, unanswered attempt failed. */
-export function refusedMessage(kind: MembershipErrorKind, replay: boolean): string {
+export function refusedMessage(kind: PtErrorKind, replay: boolean): string {
     if (replay) return "같은 요청이 받아들여지지 않았어요. 이미 처리됐는지 최신 횟수와 수업 기록에서 먼저 확인해 주세요."
     if (kind === "conflict") return "그 사이 상태가 바뀌었거나 잔여 횟수가 부족해 처리하지 않았어요. 최신 횟수와 기록을 확인해 주세요."
-    return trainerErrorMessage("load", kind)
+    return kind === "busy" ? BUSY_MESSAGE : loadErrorMessage(kind)
 }

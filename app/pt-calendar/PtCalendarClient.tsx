@@ -15,14 +15,43 @@ import type { PtRole } from "./contract"
 import { lostMessage } from "./errors"
 import { PT_CALENDAR_PATH } from "./flag"
 import { PtCalendar } from "./PtCalendar"
-import ptApi from "./ptApi"
+import ptApi, { type PtAccount } from "./ptApi"
+
+/** A frozen tab can miss that the login changed and come back without focus, so becoming visible counts as well. */
+function subscribeLogin(onChange: () => void): () => void {
+    const unsubscribe = subscribeAccount(onChange)
+    document.addEventListener("visibilitychange", onChange)
+    return () => {
+        unsubscribe()
+        document.removeEventListener("visibilitychange", onChange)
+    }
+}
+
+/** Raised whenever the tab is left or entered. */
+let turn = 0
+const readTurn = () => turn
+
+function subscribeTurn(onChange: () => void): () => void {
+    const onTurn = () => {
+        turn += 1
+        onChange()
+    }
+    document.addEventListener("visibilitychange", onTurn)
+    return () => document.removeEventListener("visibilitychange", onTurn)
+}
+
+/** `turn` is when it was asked for. Whatever was asked before the tab was left or entered needs a new answer first. */
+async function loadAccount(accountId: string): Promise<PtAccount & { turn: number }> {
+    const asked = turn
+    return { ...(await ptApi.account(accountId)), turn: asked }
+}
 
 export default function PtCalendarClient() {
     const token = useAuthStore((s) => s.token)
     const isLoading = useAuthStore((s) => s.isLoading)
     const session = useMemo(() => decodeSession(token), [token])
-    const requestAccountId = useSyncExternalStore(subscribeAccount, readRequestAccountId, () => null)
-    const demoMode = useSyncExternalStore(subscribeAccount, isDemoMode, () => false)
+    const requestAccountId = useSyncExternalStore(subscribeLogin, readRequestAccountId, () => null)
+    const demoMode = useSyncExternalStore(subscribeLogin, isDemoMode, () => false)
     const [visit, setVisit] = useState(0)
 
     // The back/forward cache would bring an old calendar back. Remounting on the way in drops all of it.
@@ -85,10 +114,12 @@ function PtHome({ accountId }: { accountId: string }) {
 
 function PtAccountGate({ accountId, onLost }: { accountId: string; onLost: (message: string) => void }) {
     const onForbidden = useCallback(() => onLost(lostMessage("forbidden")), [onLost])
-    const account = useAccountResource(accountId, ptApi.account, onForbidden)
-    const { data, error, reload } = account
+    const { data, error, loading, reload } = useAccountResource(accountId, loadAccount, onForbidden)
+    const latestTurn = useSyncExternalStore(subscribeTurn, readTurn, () => 0)
+    /** Also after a failed check, which leaves the old answer in place. */
+    const covered = data !== null && data.turn !== latestTurn
 
-    // A link that ended while the tab was in the background must not stay on screen.
+    // The link may have ended while the tab was in the background. Nothing of it returns before this was answered.
     useEffect(() => {
         const onVisible = () => {
             if (document.visibilityState === "visible") reload()
@@ -114,7 +145,7 @@ function PtAccountGate({ accountId, onLost }: { accountId: string; onLost: (mess
             ) : data.role === "ADMIN" ? (
                 <EmptyState title="관리자 계정이에요" body="PT 일정은 연결된 트레이너와 회원만 볼 수 있어요." />
             ) : (
-                <PtLinks key={data.role} accountId={accountId} role={data.role} links={data.links} onLost={onLost} />
+                <PtLinks key={data.role} accountId={accountId} role={data.role} links={data.links} covered={covered} loading={loading} onLost={onLost} />
             )}
         </div>
     )
@@ -139,11 +170,16 @@ function PtLinks({
     accountId,
     role,
     links,
+    covered,
+    loading,
     onLost,
 }: {
     accountId: string
     role: PtRole
     links: TrainerLink[]
+    /** `links` are from before the tab was left, so no name may be shown. */
+    covered: boolean
+    loading: boolean
     onLost: (message: string) => void
 }) {
     // Only a single link is opened without asking, and only on arrival: the calendar never jumps to another person.
@@ -157,7 +193,7 @@ function PtLinks({
 
     return (
         <>
-            {links.length > 0 && (
+            {links.length > 0 && !covered && (
                 <div role="group" aria-label={`${partner} 고르기`} className="flex flex-wrap gap-2">
                     {links.map((item) => (
                         <ToggleChip key={item.linkId} pressed={item.linkId === linkId} onClick={() => setLinkId(item.linkId)}>
@@ -167,7 +203,17 @@ function PtLinks({
                 </div>
             )}
             {linkId !== null && label !== undefined ? (
-                <PtCalendar key={`${linkId}:${since}`} accountId={accountId} linkId={linkId} role={role} partnerName={`${label} ${partner}`} onLost={onLost} />
+                <PtCalendar
+                    key={`${linkId}:${since}`}
+                    accountId={accountId}
+                    linkId={linkId}
+                    role={role}
+                    partnerName={covered ? "PT 일정" : `${label} ${partner}`}
+                    covered={covered}
+                    onLost={onLost}
+                />
+            ) : covered ? (
+                loading && <GateMessage gate="loading" />
             ) : linkId !== null ? (
                 <EmptyState
                     title="이 연결은 끝났어요"

@@ -6,6 +6,7 @@
  *   quietly taking the newer version.
  * - A write is sent once. After a lost answer or a conflict nothing more can be sent until the list was read again.
  * - Lost access and leaving the screen drop everything, and late answers find nothing to change.
+ * - A hidden tab keeps no appointments and reads none. A form, a question or a sent request waits for the next read.
  */
 import type { Outcome } from "@/app/trainer/members/useMembershipAction"
 import {
@@ -108,6 +109,8 @@ export function createPtCalendarStore({ accountId, linkId, role, onLost }: PtCal
     let reading: AbortController | null = null
     /** Changes whenever everything is dropped. A write that answers later compares it and gives up. */
     let visit = 0
+    /** From hide() to show(). */
+    let hidden = false
 
     const set = (patch: Partial<CalendarState>) => {
         state = { ...state, ...patch }
@@ -153,6 +156,7 @@ export function createPtCalendarStore({ accountId, linkId, role, onLost }: PtCal
 
     const read = async () => {
         cancelRead()
+        if (hidden) return
         const controller = new AbortController()
         reading = controller
         set({ clock: kstClock(), reading: true, loadError: null, phase: state.phase === "error" ? "loading" : state.phase })
@@ -221,6 +225,18 @@ export function createPtCalendarStore({ accountId, linkId, role, onLost }: PtCal
 
         /** A write reads the list again when it ends, so a refresh during one has nothing to add. */
         refresh: () => {
+            if (!state.busy) void read()
+        },
+
+        /** Also drops a result that was already on screen. One that arrives while hidden stays, to be told on return. */
+        hide: () => {
+            hidden = true
+            cancelRead()
+            set({ phase: "loading", reading: false, appointments: [], outcome: null })
+        },
+        show: () => {
+            if (!hidden) return
+            hidden = false
             if (!state.busy) void read()
         },
 
@@ -293,7 +309,7 @@ export function createPtCalendarStore({ accountId, linkId, role, onLost }: PtCal
                     busy: false,
                     command: null,
                     draft: fromDraft || state.draft?.target?.id === saved.id ? null : state.draft,
-                    appointments: inWindow(saved.date) ? [...others, saved] : others,
+                    appointments: inWindow(saved.date) && !hidden ? [...others, saved] : others,
                     outcome: { tone: "info", text: `${slotLabel(saved)} · ${DONE[saved.status]}` },
                 })
             } catch (cause) {
@@ -304,14 +320,16 @@ export function createPtCalendarStore({ accountId, linkId, role, onLost }: PtCal
                     return
                 }
                 const unknown = isOutcomeUnknown(kind)
+                // Not done, and another request changed something or is about to.
+                const overtaken = kind === "conflict" || kind === "busy"
                 // The page that is read next does not contain the appointment, so its new version would stay unknown.
-                const outOfSight = kind === "conflict" && command.kind === "reschedule" && !inWindow(command.target.date)
+                const outOfSight = overtaken && command.kind === "reschedule" && !inWindow(command.target.date)
                 set({
                     busy: false,
                     command: null,
                     // A form that is still filled in after an unknown outcome is one tap away from a second request.
                     draft: fromDraft && (unknown || outOfSight) ? null : state.draft,
-                    mustRead: unknown || kind === "conflict",
+                    mustRead: unknown || overtaken,
                     outcome: { tone: "danger", text: writeErrorMessage(command.kind, kind) },
                 })
             }

@@ -4,8 +4,7 @@
  * Memory only: nothing is written to browser storage or logged.
  */
 import { newRequestId } from "@/app/coaching/coachingLogic"
-import { classifyTrainerError, trainerErrorMessage } from "@/app/trainer/errors"
-import { classifyMembershipError, type MembershipErrorKind } from "@/app/trainer/members/membersModel"
+import { classifyPtError, loadErrorMessage, type PtErrorKind } from "@/app/pt-calendar/errors"
 import { readRequestAccountId, subscribeAccount } from "@/app/trainer/session"
 import ptSessionApi from "./ptSessionApi"
 import type { Appointment, LessonOutcome, ReversalReason, SessionEvent, SessionWrite, Summary } from "./ptSessionContract"
@@ -82,9 +81,12 @@ function isAllowed(intent: Intent, summary: Summary, events: readonly SessionEve
     return events.some(({ id }) => id === intent.event.id) && reversalBlock(intent.event, events, summary.remaining) === null
 }
 
-/** Refused before anything was stored. After a lost answer, 401 and 429 say nothing about the first attempt. */
-function isRefused(kind: MembershipErrorKind, replay: boolean): boolean {
-    return kind === "conflict" || kind === "badRequest" || (!replay && (kind === "unauthorized" || kind === "rateLimited"))
+/**
+ * Refused before anything was stored. After a lost answer, 401, 429 and a busy server say nothing about the first
+ * attempt, which may be the very request the server is busy with.
+ */
+function isRefused(kind: PtErrorKind, replay: boolean): boolean {
+    return kind === "conflict" || kind === "badRequest" || (!replay && (kind === "busy" || kind === "unauthorized" || kind === "rateLimited"))
 }
 
 export function createPtSessionStore(linkId: string, role: PtRole) {
@@ -117,7 +119,7 @@ export function createPtSessionStore(linkId: string, role: PtRole) {
     }
 
     /** True when the failure ended access, in which case everything on screen is already gone. */
-    const closedBy = (kind: MembershipErrorKind): boolean => {
+    const closedBy = (kind: PtErrorKind): boolean => {
         if (kind === "session") close("switched")
         else if (kind === "forbidden" || kind === "notFound") close("lost")
         else return false
@@ -140,8 +142,8 @@ export function createPtSessionStore(linkId: string, role: PtRole) {
             },
             (cause: unknown) => {
                 if (controller.signal.aborted) return
-                const kind = classifyTrainerError(cause)
-                if (!closedBy(kind)) set({ history: { ...history, loading: false, error: trainerErrorMessage("load", kind) } })
+                const kind = classifyPtError(cause)
+                if (!closedBy(kind)) set({ history: { ...history, loading: false, error: loadErrorMessage(kind) } })
             },
         )
     }
@@ -177,11 +179,11 @@ export function createPtSessionStore(linkId: string, role: PtRole) {
             },
             (cause: unknown) => {
                 if (controller.signal.aborted) return
-                const kind = classifyTrainerError(cause)
+                const kind = classifyPtError(cause)
                 if (closedBy(kind)) return
                 historyRead?.abort()
                 // `unresolved` stays: a lost connection usually fails the write and this reload alike.
-                set({ status: "error", summary: null, history: null, confirm: null, refreshing: false, loadError: trainerErrorMessage("load", kind) })
+                set({ status: "error", summary: null, history: null, confirm: null, refreshing: false, loadError: loadErrorMessage(kind) })
             },
         )
     }
@@ -219,7 +221,7 @@ export function createPtSessionStore(linkId: string, role: PtRole) {
             if (readAfterWrite) reload()
         } catch (cause) {
             if (run !== started) return
-            const kind = classifyMembershipError(cause)
+            const kind = classifyPtError(cause)
             if (closedBy(kind)) return
             const refused = isRefused(kind, replay)
             set({

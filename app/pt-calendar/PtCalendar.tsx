@@ -25,7 +25,7 @@ import {
     upcoming,
     WINDOW_DAYS,
 } from "./calendar"
-import { type Command, createPtCalendarStore, type Draft, isLocked, type PtCalendarOptions } from "./calendarStore"
+import { type CalendarState, type Command, createPtCalendarStore, type Draft, isLocked, type PtCalendarOptions } from "./calendarStore"
 import type { Appointment, PtRole } from "./contract"
 import { ConfirmedMark, DateGrid, PendingMark } from "./DateGrid"
 import { ENDED_MESSAGE } from "./errors"
@@ -76,23 +76,38 @@ const PROBLEM_TEXT: Record<SlotProblem, string> = {
     ended: "이미 끝난 일정이라 시간을 바꿀 수 없어요.",
 }
 
-/** Mount with a key per link and role: nothing from one person's calendar may carry over to another's. */
-export function PtCalendar({ partnerName, ...options }: PtCalendarOptions & { partnerName: string }) {
+/** Leaves only the empty frame of the calendar, so the page does not jump when it is filled again. */
+const COVERED: Pick<CalendarState, "phase" | "appointments" | "command" | "draft" | "outcome"> = {
+    phase: "loading",
+    appointments: [],
+    command: null,
+    draft: null,
+    outcome: null,
+}
+
+/**
+ * Mount with a key per link and role: nothing from one person's calendar may carry over to another's.
+ * `covered`: the tab is hidden, or the link was not confirmed since. It stays mounted, because an unanswered write of
+ * the session panel must not be forgotten.
+ */
+export function PtCalendar({ partnerName, covered, ...options }: PtCalendarOptions & { partnerName: string; covered: boolean }) {
     const { role } = options
     const [store] = useState(() => createPtCalendarStore(options))
-    const state = useSyncExternalStore(store.subscribe, store.getState, store.getState)
+    const current = useSyncExternalStore(store.subscribe, store.getState, store.getState)
+    // Decided while rendering: the effect below runs only after this was painted once more.
+    const state = covered ? { ...current, ...COVERED } : current
     const agenda = useRef<HTMLElement>(null)
 
     useEffect(() => {
+        if (covered) store.hide()
+        else store.show()
+    }, [store, covered])
+
+    useEffect(() => {
         store.start()
-        const onVisible = () => {
-            if (document.visibilityState === "visible") store.refresh()
-        }
-        document.addEventListener("visibilitychange", onVisible)
         const timer = setInterval(store.tick, TICK_MS)
         return () => {
             clearInterval(timer)
-            document.removeEventListener("visibilitychange", onVisible)
             store.stop()
         }
     }, [store])
@@ -120,7 +135,8 @@ export function PtCalendar({ partnerName, ...options }: PtCalendarOptions & { pa
                 description={command ? `${partnerName} · ${slotLabel("slot" in command ? command.slot : command.target)}` : ""}
                 confirmLabel={copy.confirmLabel}
                 danger={command?.kind === "decline" || command?.kind === "cancel"}
-                busy={state.busy}
+                // Also while the appointment in question is read again.
+                busy={locked}
                 onConfirm={() => void store.confirm()}
                 onClose={store.close}
             >
@@ -146,7 +162,10 @@ export function PtCalendar({ partnerName, ...options }: PtCalendarOptions & { pa
             <div className="page-stack">
                 <OutcomeNotice outcome={state.outcome} />
 
-                <Section title={partnerName} action={<RefreshButton resource={{ loading: state.reading, reload: store.refresh }} label="PT 일정" />}>
+                <Section
+                    title={partnerName}
+                    action={!covered && <RefreshButton resource={{ loading: state.reading, reload: store.refresh }} label="PT 일정" />}
+                >
                     <div className="flex items-center justify-between gap-2">
                         <Button variant="ghost" aria-label="이전 6주" onClick={() => store.select(addDays(selected, -WINDOW_DAYS))}>
                             <ChevronLeft className="size-5" aria-hidden />
@@ -180,7 +199,7 @@ export function PtCalendar({ partnerName, ...options }: PtCalendarOptions & { pa
 
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <p role="status" className="text-body-sm text-ink-2 tabular-nums">
-                            {phase === "loading" && "일정을 불러오는 중…"}
+                            {phase === "loading" && !covered && "일정을 불러오는 중…"}
                             {phase === "ready" && `확정 ${countOf(appointments, "CONFIRMED")}건 · 수락 대기 ${countOf(appointments, "PENDING")}건`}
                         </p>
                         <Button variant="ghost" onClick={() => store.select(kstClock().date)}>
@@ -243,7 +262,14 @@ export function PtCalendar({ partnerName, ...options }: PtCalendarOptions & { pa
                 </Section>
 
                 {/* Always mounted: an unanswered write must outlive a reload of the calendar. */}
-                <LinkSessions accountId={options.accountId} linkId={options.linkId} role={role} revision={revision} onAccessLost={store.refresh} />
+                <LinkSessions
+                    accountId={options.accountId}
+                    linkId={options.linkId}
+                    role={role}
+                    covered={covered}
+                    revision={revision}
+                    onAccessLost={store.refresh}
+                />
 
                 {phase === "ready" && (
                     <Section title="예정된 일정">
