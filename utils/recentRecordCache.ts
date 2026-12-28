@@ -1,8 +1,9 @@
 import { getRecentRecord } from "@/services/exerciseService"
 import type { RecentRecord } from "@/services/mockDataFactory"
+import { useAuthStore } from "@/store/authStore"
 import { isDemoMode } from "@/utils/demoMode"
 
-const cache = new Map<string, Promise<RecentRecord | null>>()
+let cache = new WeakMap<object, Map<string, Promise<RecentRecord | null>>>()
 
 /**
  * Last recorded set for an exercise, fetched once per exercise per page load.
@@ -11,13 +12,22 @@ const cache = new Map<string, Promise<RecentRecord | null>>()
  */
 export function getCachedRecentRecord(exerciseId: string): Promise<RecentRecord | null> {
     if (!exerciseId || isDemoMode()) return Promise.resolve(null)
-    const hit = cache.get(exerciseId)
+    const owner = useAuthStore.getState().user
+    if (!owner) return Promise.resolve(null)
+    let requests = cache.get(owner)
+    if (!requests) {
+        requests = new Map()
+        cache.set(owner, requests)
+    }
+    const hit = requests.get(exerciseId)
     if (hit) return hit
-    const request = getRecentRecord(exerciseId).catch(() => null)
-    cache.set(exerciseId, request)
+    const request = getRecentRecord(exerciseId)
+        .then((record) => useAuthStore.getState().user === owner && record?.exerciseId === exerciseId ? record : null)
+        .catch(() => null)
+    requests.set(exerciseId, request)
     return request
 }
 
 export function clearRecentRecordCache(): void {
-    cache.clear()
+    cache = new WeakMap()
 }

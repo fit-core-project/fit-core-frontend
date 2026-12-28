@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import {
     buildLoginUrl,
     buildRoleCookie,
@@ -77,6 +77,18 @@ describe("isUnsavedWorkPath", () => {
 })
 
 describe("isProtectedPath", () => {
+    it("protects the trainer route only while its rollout is enabled", () => {
+        try {
+            vi.stubEnv("NEXT_PUBLIC_TRAINER_ENABLED", "false")
+            expect(isProtectedPath("/trainer")).toBe(false)
+            vi.stubEnv("NEXT_PUBLIC_TRAINER_ENABLED", "true")
+            expect(isProtectedPath("/trainer")).toBe(true)
+            expect(isProtectedPath("/trainer/apply")).toBe(true)
+            expect(isProtectedPath("/trainerx")).toBe(false)
+        } finally {
+            vi.unstubAllEnvs()
+        }
+    })
     it.each(["/my", "/my/settings", "/workout", "/workout/programs/1", "/ai_routine/player", "/nutrition", "/routine/draft", "/onboarding", "/admin"])(
         "%s requires login",
         (p) => {

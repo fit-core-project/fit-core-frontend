@@ -650,9 +650,9 @@ export default function WorkoutPlayer() {
                             {restRunning ? "다음 " : ""}세트 {currentSetIndex + 1}
                             <span className="font-normal text-ink-2"> / {block.prescription.length}</span>
                         </p>
-                        {record && (
+                        {record && Number.isInteger(record.defaultReps) && record.defaultReps > 0 && (
                             <p className="text-body-sm text-ink-2 tabular-nums">
-                                지난번 {formatWeight(record.defaultWeight, weightUnit, block.equipmentType === "BODYWEIGHT")} × {record.defaultReps}
+                                지난번 {formatWeight(record.defaultWeight > 0 ? record.defaultWeight : null, weightUnit, block.equipmentType === "BODYWEIGHT")} × {record.defaultReps}회
                             </p>
                         )}
                     </div>

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import workoutApiClient from "@/lib/api/workout/workoutApiClient"
+import TrainerEntry from "@/app/components/TrainerEntry"
 import TodayWorkoutCard from "@/app/components/TodayWorkoutCard"
 import type { AttendanceWeekResponse, WorkoutSessionResponse } from "@/types/project"
 import WorkoutList from "@/app/my/workout/WorkoutList"
@@ -222,6 +223,7 @@ export default function WorkoutPage() {
                         <ChevronRight className="size-5 shrink-0 text-ink-3" aria-hidden />
                     </Link>
 
+                    <TrainerEntry />
                     <Section id="saved" title="저장 루틴">
                         <Routine />
                     </Section>

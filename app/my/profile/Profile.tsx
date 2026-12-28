@@ -4,6 +4,7 @@ import Image from "next/image"
 import { useRouter } from "next/navigation"
 import { UserResponse } from "@/types/project"
 import { Edit3, ShieldCheck, User } from "lucide-react"
+import TrainerEntry from "@/app/components/TrainerEntry"
 import SocialButton from "@/app/components/SocialButton"
 import profileApiClient from "@/lib/api/profile/profileApiClient"
 import { hasAdminRole } from "@/utils/roleHint"
@@ -118,6 +119,7 @@ export default function Profile({ profile, logout, onEdit }: ProfileProps) {
                 </Section>
 
                 <div className="flex flex-col gap-2 border-t border-hairline pt-6">
+                    <TrainerEntry />
                     {isAdmin && (
                         <Button
                             variant="secondary"
