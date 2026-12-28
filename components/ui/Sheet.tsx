@@ -1,7 +1,7 @@
 "use client"
 
 import { X } from "lucide-react"
-import { useEffect, useId, useRef, type ReactNode } from "react"
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react"
 import { cx } from "./cx"
 
 type SheetProps = {
@@ -19,11 +19,12 @@ export function Sheet({ open, onClose, title, description, children, footer }: S
     const titleId = useId()
     const descId = useId()
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         const dialog = ref.current
-        if (!dialog) return
-        if (open && !dialog.open) dialog.showModal()
-        if (!open && dialog.open) dialog.close()
+        if (!dialog || !open) return
+        dialog.showModal()
+        // A conditionally mounted sheet must restore focus before its dialog leaves the DOM.
+        return () => dialog.close()
     }, [open])
 
     useEffect(() => {

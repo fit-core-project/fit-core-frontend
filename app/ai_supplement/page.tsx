@@ -475,6 +475,7 @@ export default function SupplementChatPage() {
         setIsRecording(false)
         clearSupplementChat()
         setMessages([WELCOME_MESSAGE])
+        requestAnimationFrame(() => document.getElementById("supplement-input")?.focus())
         setExpandedSourceMessageIds(new Set())
         setInputText("")
         setVoiceError(null)
@@ -497,7 +498,7 @@ export default function SupplementChatPage() {
     const canSend = allowed && !isLoading && inputText.trim().length > 0 && !isRecording && !isSttLoading
 
     return (
-        <div className="work-area flex h-full min-h-0 flex-1 flex-col bg-ground">
+        <main className="work-area flex h-full min-h-0 flex-1 flex-col bg-ground">
             {/* 헤더 */}
             <header className="flex shrink-0 items-center justify-between gap-3 border-b border-hairline px-4 py-3">
                 <div className="flex min-w-0 items-center gap-3">
@@ -532,7 +533,13 @@ export default function SupplementChatPage() {
             </header>
 
             {/* 대화 기록 */}
-            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4" aria-live="polite">
+            <div
+                role="log"
+                aria-label="영양제 대화 기록"
+                tabIndex={messages.length > 1 ? 0 : undefined}
+                className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4 focus-visible:-outline-offset-4"
+                aria-live="polite"
+            >
                 {metered && <AiBudgetStatus budget={budget} features={["SUPPLEMENT", "WORKOUT"]} />}
                 {messages.length === 1 && messages[0].id === WELCOME_MESSAGE.id ? allowed && (
                     <ChatPrompts image="supplements" title="무엇이 궁금하세요?" description={messages[0].content}
@@ -665,6 +672,6 @@ export default function SupplementChatPage() {
                     <p className="mt-2 text-center text-caption text-ink-2">{MEDICAL_DISCLAIMER}.</p>
                 </div>
             </div>
-        </div>
+        </main>
     )
 }

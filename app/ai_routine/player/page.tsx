@@ -808,8 +808,8 @@ export default function WorkoutPlayer() {
             </div>
 
             <footer className="mx-auto w-full max-w-xl shrink-0 border-t border-hairline bg-ground pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
-                {restRunning ? (
-                    <div className="grid grid-cols-[auto_1fr] gap-2">
+                <div className={restRunning ? "grid grid-cols-[auto_1fr] gap-2" : undefined}>
+                    {restRunning && (
                         <Button
                             variant="secondary"
                             size="lg"
@@ -818,17 +818,23 @@ export default function WorkoutPlayer() {
                         >
                             {isPaused ? "재개" : "일시정지"}
                         </Button>
-                        <Button variant="primary" size="lg" block onClick={() => endRest(false)}>
-                            휴식 끝내기
-                        </Button>
-                    </div>
-                ) : (
-                    <Button variant="primary" size="lg" block className="min-h-16 text-[1.125rem]" icon={<Check size={22} aria-hidden />} onClick={completeCurrentSet} disabled={!currentSet}>
-                        {currentSet && currentActual
-                            ? `세트 ${currentSetIndex + 1} 완료 · ${formatWeight(currentActual.weightKg, weightUnit, isBodyweightSet(blocks[currentBlockIndex], currentSetIndex))} × ${currentActual.reps}`
-                            : "완료"}
+                    )}
+                    <Button
+                        variant="primary"
+                        size="lg"
+                        block
+                        className={restRunning ? undefined : "min-h-16 text-[1.125rem]"}
+                        icon={restRunning ? undefined : <Check size={22} aria-hidden />}
+                        onClick={restRunning ? () => endRest(false) : completeCurrentSet}
+                        disabled={!restRunning && !currentSet}
+                    >
+                        {restRunning
+                            ? "휴식 끝내기"
+                            : currentSet && currentActual
+                              ? `세트 ${currentSetIndex + 1} 완료 · ${formatWeight(currentActual.weightKg, weightUnit, isBodyweightSet(blocks[currentBlockIndex], currentSetIndex))} × ${currentActual.reps}`
+                              : "완료"}
                     </Button>
-                )}
+                </div>
             </footer>
 
             <Sheet

@@ -219,6 +219,13 @@ export default function QuickLogPage() {
         sttAbortRef.current?.abort()
     }
 
+    // A response replaces the loading controls. Move to the new results once, never on subsequent edits.
+    const focusResults = useCallback((node: HTMLDivElement | null) => {
+        if (node && (document.activeElement === document.body || document.activeElement?.id === "quicklog-input")) {
+            node.focus()
+        }
+    }, [])
+
     const handleParse = async () => {
         const text = inputText.trim()
         if (!allowed || !text || isLoading) return
@@ -352,7 +359,7 @@ export default function QuickLogPage() {
     const showExamples = !items && !isLoading && inputText.length === 0
 
     return (
-        <div className="work-area flex h-full min-h-0 flex-1 flex-col bg-ground">
+        <main className="work-area flex h-full min-h-0 flex-1 flex-col bg-ground">
             {editingItem && (
                 <QuicklogItemSheet
                     key={editingItem.key}
@@ -417,7 +424,7 @@ export default function QuickLogPage() {
                 )}
 
                 {items && (
-                    <div className="flex flex-col gap-4 pb-2">
+                    <div ref={focusResults} tabIndex={-1} role="region" aria-label="식단 분석 결과" className="flex flex-col gap-4 pb-2">
                         {demoNotice && <Notice>{demoNotice}</Notice>}
                         {parsedStatus === "fallback" && (
                             <Notice title="AI 서버에 연결하지 못해 간단 분석으로 정리했어요">
@@ -635,6 +642,6 @@ export default function QuickLogPage() {
                     </div>
                 )}
             </div>
-        </div>
+        </main>
     )
 }

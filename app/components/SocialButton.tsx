@@ -11,7 +11,7 @@ interface SocialButtonProps {
 // Brand colours follow each provider's login button guide; they are the one place outside the token palette.
 const PROVIDER = {
     kakao: { name: "카카오", className: "border-transparent bg-[#FEE500] text-[#191919] hover:bg-[#F4DC00]", icon: "size-9" },
-    naver: { name: "네이버", className: "border-transparent bg-[#03C75A] text-white hover:bg-[#02B350]", icon: "size-7" },
+    naver: { name: "네이버", className: "border-transparent bg-[#03C75A] text-[#082316] hover:bg-[#02B350]", icon: "size-7" },
     google: { name: "구글", className: "border-rail bg-ground text-ink hover:bg-surface", icon: "size-7" },
 } as const
 
