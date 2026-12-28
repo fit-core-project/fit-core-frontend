@@ -113,39 +113,54 @@ function wordsExpired(before: HelpState, now: HelpState): boolean {
     return now.turns !== before.turns && now.turns.length === before.turns.length && now.turns.every((turn, i) => turn.reply === before.turns[i].reply)
 }
 
-/** The browser may keep form history or send text to a spelling service, so both are switched off here. */
+/**
+ * The browser may keep form history or send text to a spelling service, so both are switched off here. Its undo history
+ * and an open IME composition cannot be switched off or emptied. They belong to the input element, so expired words
+ * only go for good when the element goes: `box` numbers the elements, and nothing else may change it.
+ */
 function Composer({ state, session }: Props) {
-    const [draft, setDraft] = useState("")
+    const [draft, setDraft] = useState({ box: 0, words: "", focused: false })
     const [seen, setSeen] = useState(state)
+    const [form, setForm] = useState<HTMLFormElement | null>(null)
     // While rendering, not in an effect: the old words never reach the screen next to the new names.
     if (seen !== state) {
         setSeen(state)
-        if (wordsExpired(seen, state)) setDraft("")
+        // Also when the box is empty: words that were sent or deleted are still in its undo history.
+        if (wordsExpired(seen, state)) {
+            const active = document.activeElement
+            setDraft({ box: draft.box + 1, words: "", focused: active?.tagName !== "BUTTON" && Boolean(form?.contains(active)) })
+        }
     }
+    /** A late event of a box that is gone changes nothing. */
+    const write = (words: string) => setDraft((now) => (now.box === draft.box ? { ...now, words } : now))
     const disabled = state.guides === null
     return (
         <form
+            ref={setForm}
             className="flex flex-col gap-3"
             autoComplete="off"
             onSubmit={(event) => {
                 event.preventDefault()
-                if (disabled || !draft.trim()) return
-                session.ask(draft)
-                setDraft("")
+                if (disabled || !draft.words.trim()) return
+                session.ask(draft.words)
+                write("")
             }}
         >
             <TextField
+                key={draft.box}
+                // Only for a box that replaces the one being typed in. React reads it once, when the element is made.
+                autoFocus={draft.focused}
                 label="질문"
                 hint="입력한 문장은 이 기기에서 주제를 찾는 데만 써요. 보내거나 저장하지 않아요."
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
+                value={draft.words}
+                onChange={(event) => write(event.target.value)}
                 maxLength={MAX_QUESTION_LENGTH}
                 autoComplete="off"
                 autoCorrect="off"
                 spellCheck={false}
                 enterKeyHint="send"
             />
-            <Button type="submit" variant="primary" size="lg" block disabled={disabled || !draft.trim()} icon={<Send className="size-4" aria-hidden />}>
+            <Button type="submit" variant="primary" size="lg" block disabled={disabled || !draft.words.trim()} icon={<Send className="size-4" aria-hidden />}>
                 질문하기
             </Button>
         </form>

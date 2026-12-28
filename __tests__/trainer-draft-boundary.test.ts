@@ -163,8 +163,8 @@ describe("an unsent question leaves the box", () => {
         server.links = links
         await wait(POLL_MS)
         expect(onPage()).not.toContain(DRAFT)
-        // Emptied, not replaced: a trainer who is typing keeps the focus.
-        expect([box().value, box() === input, page.activeElement === input]).toEqual(["", true, true])
+        // Discard the old input and its undo history while keeping focus on the replacement.
+        expect([box().value, page.contains(input), page.activeElement === box()]).toEqual(["", false, true])
         expect(button("질문하기").disabled).toBe(true)
     })
 
