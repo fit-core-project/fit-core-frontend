@@ -59,7 +59,7 @@ export default function WorkoutDetailModal({ workout, onClose }: WorkoutDetailMo
     const description = [dateStr, workout.durationMin ? `${workout.durationMin}분` : null, `${totalSets}세트`].filter(Boolean).join(" · ")
 
     const formatWeight = (set: WorkoutSetResponse) =>
-        set.weightKg > 0 ? `${weightUnit === "lbs" ? Math.round(set.weightKg * 2.20462) : set.weightKg}${weightUnit}` : "맨몸"
+        set.weightKg > 0 ? `${weightUnit === "lbs" ? Math.round(set.weightKg * 2.20462) : set.weightKg}${weightUnit}` : "중량 미기록"
 
     return (
         <Sheet open onClose={onClose} title={title} description={description}>

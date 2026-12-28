@@ -30,6 +30,7 @@ import { NUMERIC_RANGES, toDisplayBound } from "@/utils/numericValidation"
 import { equipmentLabel, fallbackReasonLabel, muscleLabel, routineOriginLabel } from "@/utils/displayLabels"
 import { lineForRoutine, ROUTE_LINE_COLOR_VAR, type RouteLine } from "@/utils/routeLine"
 import { Button, ButtonLink, cx, EmptyState, LineBadge, Notice, RouteStrip, Sheet, Skeleton, StationRow, Tag } from "@/components/ui"
+import { isBodyweightSet } from "@/utils/workoutSets"
 import { DRAFT_INVALID_MESSAGE, DRAFT_WEIGHT_MAX_KG, draftInvalidReason, formatWeight, kgToDisplay, parseSetInput, type SetField, type WeightUnit } from "./draftEditing"
 
 // Korean search words → SSOT muscle slugs, matched with includes() against the catalog primaryMuscle.
@@ -769,7 +770,7 @@ function blockSummary(block: RoutineBlock, unit: WeightUnit): string {
     const weights = block.prescription.map((s) => s.targetWeightKg).filter((kg): kg is number => kg !== null && kg > 0).map(toUnit)
     const reps = block.prescription.map((s) => s.targetReps)
     const weightText =
-        weights.length === 0 ? "맨몸" : Math.min(...weights) === Math.max(...weights) ? `${weights[0]}${unit}` : `${Math.min(...weights)}–${Math.max(...weights)}${unit}`
+        weights.length === 0 ? (block.prescription.every((_, i) => isBodyweightSet(block, i)) ? "맨몸" : "중량 미지정") : Math.min(...weights) === Math.max(...weights) ? `${weights[0]}${unit}` : `${Math.min(...weights)}–${Math.max(...weights)}${unit}`
     const repsText = reps.length === 0 ? "" : Math.min(...reps) === Math.max(...reps) ? `${reps[0]}회` : `${Math.min(...reps)}–${Math.max(...reps)}회`
     return [`${block.prescription.length}세트`, weightText, repsText].filter(Boolean).join(" · ")
 }
@@ -847,6 +848,7 @@ function SortableStation({ block, line, isLast, expanded, onToggle, displayUnit,
                                     <ol className="flex flex-col divide-y divide-hairline">
                                         {block.prescription.map((set, arrayIndex) => (
                                             <SetRow
+                                                bodyweight={isBodyweightSet(block, arrayIndex)}
                                                 key={arrayIndex}
                                                 set={set}
                                                 arrayIndex={arrayIndex}
@@ -886,6 +888,7 @@ function SortableStation({ block, line, isLast, expanded, onToggle, displayUnit,
 }
 
 interface SetRowProps {
+    bodyweight: boolean
     set: SetPrescription
     arrayIndex: number
     blockId: string
@@ -900,7 +903,7 @@ const SET_INPUT_BASE =
     "min-h-11 min-w-0 rounded-control border border-rail bg-ground px-1 text-center text-body font-bold tabular-nums text-ink hover:border-ink-3 aria-[invalid=true]:border-danger"
 const SET_INPUT = `${SET_INPUT_BASE} w-full`
 
-function SetRow({ set, arrayIndex, blockId, displayUnit, onUpdate, onUpdateRest, onDelete, isOnly }: SetRowProps) {
+function SetRow({ bodyweight, set, arrayIndex, blockId, displayUnit, onUpdate, onUpdateRest, onDelete, isOnly }: SetRowProps) {
     // Text is held only while a field is focused, so the user can clear it mid-typing. Outside focus the
     // field always shows the stored value (kg in the model; only the view converts).
     const [editing, setEditing] = useState<{ field: SetField; text: string } | null>(null)
@@ -967,7 +970,7 @@ function SetRow({ set, arrayIndex, blockId, displayUnit, onUpdate, onUpdateRest,
                     max={toDisplayBound(DRAFT_WEIGHT_MAX_KG, displayUnit)}
                     step={displayUnit === "lbs" ? 1 : 0.1}
                     {...fieldProps("weight")}
-                    placeholder="맨몸"
+                    placeholder={bodyweight ? "맨몸" : "미지정"}
                     className={SET_INPUT}
                 />
                 <input

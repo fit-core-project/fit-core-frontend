@@ -57,7 +57,9 @@ describe("weight units", () => {
     it("formats weights in the user's unit", () => {
         expect(formatWeight(60, "kg")).toBe("60kg")
         expect(formatWeight(60, "lbs")).toBe("132.3lb")
-        expect(formatWeight(null, "kg")).toBe("맨몸")
+        expect(formatWeight(null, "kg", true)).toBe("맨몸")
+        expect(formatWeight(undefined, "kg")).toBe("중량 미지정")
+        expect(formatWeight(null, "kg")).toBe("중량 미지정")
         expect(formatWeight(0, "lbs")).toBe("맨몸")
     })
 

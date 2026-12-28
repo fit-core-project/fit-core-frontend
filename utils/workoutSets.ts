@@ -25,9 +25,19 @@ export function toDisplayWeight(kg: number, unit: WeightUnit): number {
 
 export const unitLabel = (unit: WeightUnit) => (unit === "kg" ? "kg" : "lb")
 
-/** "60kg", "132.3lb", or "맨몸" for null/0. */
-export function formatWeight(kg: number | null, unit: WeightUnit): string {
-    if (kg === null || kg <= 0) return "맨몸"
+// Shared routines intentionally omit weight history. Only a bodyweight exercise or an
+// explicit zero in the editor means bodyweight. The API still accepts null in either case.
+export function isBodyweightSet(block: RoutineBlock, index: number): boolean {
+    return block.equipmentType === "BODYWEIGHT" || block.prescription[index]?.targetWeightKg === 0
+}
+
+export function prescribedWeight(kg: number | null | undefined): number | null {
+    return kg != null && Number.isFinite(kg) && kg >= 0 && kg <= MAX_WEIGHT_KG ? kg : null
+}
+
+export function formatWeight(kg: number | null | undefined, unit: WeightUnit, bodyweight = false): string {
+    if (kg == null || !Number.isFinite(kg) || kg < 0) return bodyweight ? "맨몸" : "중량 미지정"
+    if (kg === 0) return "맨몸"
     return `${toDisplayWeight(kg, unit)}${unitLabel(unit)}`
 }
 
@@ -68,7 +78,7 @@ export function effortToRpe(score: number): number {
 /** Default (target) values for a set the user hasn't adjusted. */
 export function targetActual(block: RoutineBlock, setArrayIndex: number): ActualSet {
     const set = block.prescription[setArrayIndex]
-    return { weightKg: set?.targetWeightKg ?? null, reps: clampReps(set?.targetReps ?? MIN_REPS) }
+    return { weightKg: prescribedWeight(set?.targetWeightKg), reps: clampReps(set?.targetReps ?? MIN_REPS) }
 }
 
 export function actualFor(actuals: Record<string, ActualSet>, block: RoutineBlock, blockIndex: number, setArrayIndex: number): ActualSet {

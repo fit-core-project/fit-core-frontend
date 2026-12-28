@@ -1,4 +1,5 @@
 import type { RoutineDraft, RoutineFinalResponse } from "@/types/routine"
+import { prescribedWeight } from "@/utils/workoutSets"
 import { clearProgramContext } from "@/utils/programContext"
 import { needsOverwriteConfirm, OVERWRITE_CONFIRM_COPY, writeActiveRoutine } from "@/utils/activeWorkout"
 
@@ -16,7 +17,13 @@ export function finalRoutineToDraft(routine: RoutineFinalResponse): RoutineDraft
         summaryTitle: payload.summaryTitle,
         rationaleSummary: payload.rationaleSummary ?? [],
         warnings: payload.warnings ?? [],
-        routineBlocks: payload.routineBlocks,
+        routineBlocks: payload.routineBlocks.map((block) => ({
+            ...block,
+            prescription: block.prescription.map((set) => ({
+                ...set,
+                targetWeightKg: prescribedWeight(set.targetWeightKg),
+            })),
+        })),
     }
 }
 

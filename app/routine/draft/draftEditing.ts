@@ -22,7 +22,7 @@ export function kgToDisplay(kg: number, unit: WeightUnit): number {
 
 /** Bodyweight (null or 0) shows as an empty field so the "맨몸" placeholder appears. */
 export function formatWeight(kg: number | null, unit: WeightUnit): string {
-    return kg === null || kg <= 0 ? "" : String(kgToDisplay(kg, unit))
+    return kg == null || !Number.isFinite(kg) || kg <= 0 ? "" : String(kgToDisplay(kg, unit))
 }
 
 export type SetField = "weight" | "reps" | "rest"

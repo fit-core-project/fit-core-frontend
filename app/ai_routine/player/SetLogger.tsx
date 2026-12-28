@@ -39,6 +39,7 @@ function Stepper({ label, value, unit, decLabel, incLabel, onDec, onInc, decDisa
 }
 
 type SetLoggerProps = {
+    bodyweight: boolean
     actual: ActualSet
     unit: WeightUnit
     line: RouteLine
@@ -46,24 +47,24 @@ type SetLoggerProps = {
 }
 
 /** Weight and reps for the set about to be marked done. Defaults to the prescription; values are kept in kg. */
-export function SetLogger({ actual, unit, line, onChange }: SetLoggerProps) {
+export function SetLogger({ bodyweight, actual, unit, line, onChange }: SetLoggerProps) {
     const step = WEIGHT_STEP[unit]
     const u = unitLabel(unit)
-    const isBodyweight = actual.weightKg === null || actual.weightKg <= 0
-    const weightValue = isBodyweight ? "맨몸" : `${toDisplayWeight(actual.weightKg as number, unit)}`
+    const unweighted = actual.weightKg == null || !Number.isFinite(actual.weightKg) || actual.weightKg <= 0
+    const weightValue = unweighted ? (bodyweight ? "맨몸" : "미지정") : `${toDisplayWeight(actual.weightKg as number, unit)}`
 
     return (
         <div className="flex flex-col gap-3">
             <Stepper
                 label="무게"
                 value={weightValue}
-                unit={isBodyweight ? undefined : u}
+                unit={unweighted ? undefined : u}
                 decLabel={`무게 ${step}${u} 줄이기`}
                 incLabel={`무게 ${step}${u} 늘리기`}
                 onDec={() => onChange({ ...actual, weightKg: stepWeight(actual.weightKg, unit, -1) })}
                 onInc={() => onChange({ ...actual, weightKg: stepWeight(actual.weightKg, unit, 1) })}
-                decDisabled={isBodyweight}
-                incDisabled={!isBodyweight && (actual.weightKg as number) >= MAX_WEIGHT_KG}
+                decDisabled={unweighted}
+                incDisabled={!unweighted && (actual.weightKg as number) >= MAX_WEIGHT_KG}
             />
             <Stepper
                 label="횟수"

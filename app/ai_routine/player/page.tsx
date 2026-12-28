@@ -38,6 +38,7 @@ import {
     computeDurationMin,
     effortToRpe,
     formatWeight,
+    isBodyweightSet,
     restRemainingSec,
     setKey,
     toDisplayWeight,
@@ -488,6 +489,7 @@ export default function WorkoutPlayer() {
         return (
             <WorkoutSummaryScreen
                 summary={summary}
+                blocks={blocks}
                 title={pendingPayload.current?.splitLabel || routine.summaryTitle || "오늘의 루틴"}
                 line={line}
                 weightUnit={weightUnit}
@@ -609,12 +611,12 @@ export default function WorkoutPlayer() {
     const stations: StationData[] = blocks.map((block, bi) => {
         const blockDone = block.prescription.filter((_, si) => checkedSets.has(setKey(bi, si))).length
         const status = bi < currentBlockIndex ? "done" : bi === currentBlockIndex ? "current" : "upcoming"
-        const weights = block.prescription.map((set) => set.targetWeightKg).filter((kg): kg is number => kg !== null && kg > 0)
+        const weights = block.prescription.map((set) => set.targetWeightKg).filter((kg): kg is number => Number.isFinite(kg) && kg !== null && kg > 0)
         const minW = Math.min(...weights)
         const maxW = Math.max(...weights)
         const weightRange =
             weights.length === 0
-                ? "맨몸"
+                ? formatWeight(null, weightUnit, block.prescription.every((_, si) => isBodyweightSet(block, si)))
                 : minW === maxW
                   ? formatWeight(minW, weightUnit)
                   : `${toDisplayWeight(minW, weightUnit)}–${toDisplayWeight(maxW, weightUnit)}${u}`
@@ -632,6 +634,7 @@ export default function WorkoutPlayer() {
         }
 
         const set = block.prescription[currentSetIndex]
+        const bodyweight = isBodyweightSet(block, currentSetIndex)
         const actual = actualFor(actuals, block, bi, currentSetIndex)
         const record = recentRecords[block.exerciseId]
         const setActual = (next: ActualSet) => setActuals((prev) => ({ ...prev, [setKey(bi, currentSetIndex)]: next }))
@@ -649,7 +652,7 @@ export default function WorkoutPlayer() {
                         </p>
                         {record && (
                             <p className="text-body-sm text-ink-2 tabular-nums">
-                                지난번 {formatWeight(record.defaultWeight, weightUnit)} × {record.defaultReps}
+                                지난번 {formatWeight(record.defaultWeight, weightUnit, block.equipmentType === "BODYWEIGHT")} × {record.defaultReps}
                             </p>
                         )}
                     </div>
@@ -685,16 +688,17 @@ export default function WorkoutPlayer() {
                             <p className="mt-4 flex items-baseline justify-center gap-1.5 tabular-nums text-ink">
                                 <span className="text-body-sm text-ink-2">다음</span>
                                 <span className="text-title font-bold">
-                                    {formatWeight(actual.weightKg, weightUnit)} × {actual.reps}회
+                                    {formatWeight(actual.weightKg, weightUnit, bodyweight)} × {actual.reps}회
                                 </span>
                             </p>
                         </div>
                     ) : (
                         <div className="flex flex-col gap-3">
-                            <SetLogger actual={actual} unit={weightUnit} line={line} onChange={setActual} />
+                            <SetLogger bodyweight={bodyweight} actual={actual} unit={weightUnit} line={line} onChange={setActual} />
                             <p className="text-center text-body-sm text-ink-2 tabular-nums">
-                                목표 {formatWeight(set.targetWeightKg, weightUnit)} × {set.targetReps}회 · 여유 {set.targetRir}회 남기기 · 끝나면 휴식{" "}
-                                {formatTime(set.targetRestSec)}
+                                목표 {formatWeight(set.targetWeightKg, weightUnit, bodyweight)} × {set.targetReps}회
+                                {Number.isFinite(set.targetRir) && ` · 여유 ${set.targetRir}회 남기기`}
+                                {Number.isFinite(set.targetRestSec) && ` · 끝나면 휴식 ${formatTime(set.targetRestSec)}`}
                             </p>
                         </div>
                     )}
@@ -709,7 +713,7 @@ export default function WorkoutPlayer() {
                                         type="button"
                                         onClick={() => toggleSet(bi, si, s.targetRestSec)}
                                         aria-pressed={done}
-                                        aria-label={`${si + 1}세트 ${formatWeight(chipActual.weightKg, weightUnit)} ${chipActual.reps}회 ${done ? "완료 취소" : "완료"}`}
+                                        aria-label={`${si + 1}세트 ${formatWeight(chipActual.weightKg, weightUnit, isBodyweightSet(block, si))} ${chipActual.reps}회 ${done ? "완료 취소" : "완료"}`}
                                         className="flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-full border-2 px-2.5 text-body-sm font-bold tabular-nums transition-colors duration-150"
                                         style={{
                                             borderColor: done || isNext ? ROUTE_LINE_COLOR_VAR[line] : "var(--color-rail)",
@@ -821,7 +825,7 @@ export default function WorkoutPlayer() {
                 ) : (
                     <Button variant="primary" size="lg" block className="min-h-16 text-[1.125rem]" icon={<Check size={22} aria-hidden />} onClick={completeCurrentSet} disabled={!currentSet}>
                         {currentSet && currentActual
-                            ? `세트 ${currentSetIndex + 1} 완료 · ${formatWeight(currentActual.weightKg, weightUnit)} × ${currentActual.reps}`
+                            ? `세트 ${currentSetIndex + 1} 완료 · ${formatWeight(currentActual.weightKg, weightUnit, isBodyweightSet(blocks[currentBlockIndex], currentSetIndex))} × ${currentActual.reps}`
                             : "완료"}
                     </Button>
                 )}
