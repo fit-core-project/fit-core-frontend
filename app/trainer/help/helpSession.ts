@@ -151,6 +151,16 @@ export function createHelpSession(accountId: string): HelpSession {
         if (state.access === "ready") set({ links: null, accessError, turns: withoutInsights(state.turns) })
     }
 
+    /**
+     * Something was refused, so the link, a consent or the feature may have ended. The other answers leave the screen
+     * first and are asked for again once the link is confirmed. This cannot loop: refresh skips answers with an error.
+     */
+    const reconfirm = () => {
+        cut("insight:")
+        set({ turns: withoutInsights(state.turns) })
+        refresh()
+    }
+
     const setInsight = (topic: InsightTopic, result: { insight: Insight | null; error: TrainerErrorKind | null }) =>
         set({
             turns: state.turns.map((turn) =>
@@ -166,9 +176,7 @@ export function createHelpSession(accountId: string): HelpSession {
             (error) => {
                 if (closedBy(error)) return
                 setInsight(topic, { insight: null, error })
-                // The link, a consent or the feature may have ended, so the other answers need a new check too.
-                // This cannot loop: refresh asks only for answers without an error.
-                if (error === "forbidden" || error === "notFound") refresh()
+                if (error === "forbidden" || error === "notFound") reconfirm()
             },
         )
 
@@ -304,7 +312,8 @@ export function createHelpSession(accountId: string): HelpSession {
         start,
         recheck: () => {
             if (state.access !== "ready") set({ access: "checking", accessError: null })
-            refresh()
+            // Also what the PT summary card calls when it was refused.
+            reconfirm()
             if (state.access === "ready") loadGuides()
         },
         ask: (text) => {

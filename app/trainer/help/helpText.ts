@@ -38,7 +38,8 @@ export function insightErrorText(error: TrainerErrorKind): string {
 
 /**
  * Nicknames repeat, so the connection time is always part of the name. Two in the same minute get the seconds: a
- * number would move to the next member when the first one leaves. It is only for links made in the same second.
+ * number would move to the next member when the first one leaves. It is only for links made in the same second, and it
+ * follows the link id, because the server may list the same two in another order next time.
  */
 export function memberLabels(links: readonly TrainerLink[]): Map<string, string> {
     const minute = (link: TrainerLink) => `${link.partnerAlias} · ${formatKstDateTime(link.createdAt)}`
@@ -47,7 +48,7 @@ export function memberLabels(links: readonly TrainerLink[]): Map<string, string>
     return new Map(
         links.map((link) => {
             if (same(link, minute).length === 1) return [link.linkId, `${minute(link)} 연결`]
-            const twins = same(link, second)
+            const twins = same(link, second).sort((a, b) => (a.linkId < b.linkId ? -1 : 1))
             return [link.linkId, `${second(link)} 연결${twins.length > 1 ? ` (${twins.indexOf(link) + 1})` : ""}`]
         }),
     )
@@ -81,6 +82,8 @@ export interface InsightView {
 /** The server's reason is for people when it is Korean text. A code is not shown. */
 const readable = (reason: string | null): string => (reason && /[가-힣]/.test(reason) && reason.length <= 200 ? reason : "이유는 전달받지 못했어요.")
 
+const NO_DATES = "근거 날짜는 전달받지 못했어요."
+
 export function describeInsight(insight: Insight): InsightView {
     if (!insight.available) {
         const verb = insight.topic === "ENERGY_DEFICIT" ? "계산할 수 없어요" : "확인할 수 없어요"
@@ -113,6 +116,12 @@ export function describeInsight(insight: Insight): InsightView {
                 ],
                 notes: [
                     "대기는 회원이 아직 수락하지 않은 제안이에요. 확정에 더하지 않았어요.",
+                    // Without its dates a number of days cannot be checked, so it is not repeated here.
+                    ...(insight.dates.length > 0
+                        ? [`일정이 있는 날은 ${insight.evidenceDays}일이에요. 같은 날 여러 건은 하루로 셌어요.`]
+                        : insight.confirmed + insight.pending > 0
+                          ? [NO_DATES]
+                          : []),
                     // The server sends one list for both, so a pending day would otherwise look confirmed.
                     ...(insight.dates.length > 0 && insight.pending > 0
                         ? [
@@ -126,12 +135,16 @@ export function describeInsight(insight: Insight): InsightView {
         case "ENERGY_DEFICIT": {
             const amount = Math.round(insight.deficitKcal)
             const value = `${Math.abs(amount).toLocaleString("ko-KR")}kcal`
+            const days = rangeDays(insight.from, insight.to)
+            const left = days - insight.evidenceDays
             return {
                 unavailable: false,
                 figures: [{ label: amount < 0 ? "소모보다 더 먹은 양" : "에너지 적자", value }],
                 notes: [
                     ...(amount < 0 ? ["적자가 아니라 섭취가 소모 추정치보다 많았어요."] : []),
-                    `${rangeDays(insight.from, insight.to)}일 중 ${insight.evidenceDays}일만 계산했어요. 하루 섭취량 전체가 공유되고 총소모 추정치도 있는 날이에요.`,
+                    `${days}일 중 ${insight.evidenceDays}일${left > 0 ? "만" : "을 모두"} 계산했어요. 하루 섭취량 전체가 공유되고 총소모 추정치도 있는 날이에요.`,
+                    ...(left > 0 ? [`나머지 ${left}일은 근거가 부족해서 뺐어요. 0으로 채우지 않았어요.`] : []),
+                    ...(insight.dates.length === 0 ? [NO_DATES] : []),
                     "총소모는 추정치예요. 목표 섭취량과의 차이가 아니에요.",
                 ],
             }

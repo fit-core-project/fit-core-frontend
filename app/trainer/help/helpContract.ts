@@ -103,21 +103,26 @@ function topicRange(topic: InsightTopic, today: string): { from: string; to: str
 
 export const rangeDays = (from: string, to: string): number => (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1
 
-/** `today` is the date in Korea. A day either side is accepted for midnight and for a device clock that is a little off. */
-export function parseInsight(data: unknown, topic: InsightTopic, today: string): Insight {
+/**
+ * `today` is the date in Korea. Within its month or week, an answer may reach a day less or more. Another month or week
+ * is accepted only for a day in `alsoToday`: the dates it can also be right now, just before or after midnight.
+ */
+export function parseInsight(data: unknown, topic: InsightTopic, today: string, alsoToday: readonly string[] = []): Insight {
     const d = record(data, "insight")
     const { from, to, source, evidenceDays } = d
     // The heading on screen says "this month" or "next week", so an answer about another period must not appear under it.
     if (d.topic !== topic) throw new ContractError("topic")
     if (!isDate(from) || !isDate(to)) throw new ContractError("range")
+    const asked = topicRange(topic, today)
     const current = [-1, 0, 1].some((shift) => {
-        const expected = topicRange(topic, addDays(today, shift))
-        return expected.from === from && expected.to === to
+        const day = addDays(today, shift)
+        const expected = topicRange(topic, day)
+        return expected.from === from && expected.to === to && (from === asked.from || alsoToday.includes(day))
     })
     if (!current) throw new ContractError("range")
     if (!isText(source)) throw new ContractError("source")
     if (!Array.isArray(d.dates) || !d.dates.every((date) => isDate(date) && date >= from && date <= to)) throw new ContractError("dates")
-    // The contract does not say what evidenceDays counts for appointments, and nothing shows it for them.
+    // Distinct days in every topic. For appointments it is checked below, together with the counts.
     if (!isCount(evidenceDays) || (topic !== "PT_NEXT_WEEK" && evidenceDays > rangeDays(from, to))) throw new ContractError("evidenceDays")
     const dates = [...new Set(d.dates as string[])].sort()
     const base = { from, to, source: source.trim(), evidenceDays, dates }
@@ -136,6 +141,8 @@ export function parseInsight(data: unknown, topic: InsightTopic, today: string):
         case "PT_NEXT_WEEK":
             if (!isCount(d.confirmed)) throw new ContractError("confirmed")
             if (!isCount(d.pending)) throw new ContractError("pending")
+            // Days that have a lesson of either kind: never more than lessons, and as many as the dates, if those came.
+            if (evidenceDays > d.confirmed + d.pending || (dates.length > 0 && dates.length !== evidenceDays)) throw new ContractError("evidenceDays")
             return { ...base, topic, available: true, confirmed: d.confirmed, pending: d.pending }
         case "ENERGY_DEFICIT":
             if (typeof d.deficitKcal !== "number" || !Number.isFinite(d.deficitKcal)) throw new ContractError("deficitKcal")
