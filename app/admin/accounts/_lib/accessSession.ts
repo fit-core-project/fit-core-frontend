@@ -1,0 +1,76 @@
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react"
+import { isAccessFailure, toTrainerAdminError, type TrainerAccess, type TrainerAdminError } from "./trainerAdminApi"
+
+/** The server-verified role plus the ways to give it up. Kept in memory only. */
+export interface AccessSession {
+    access: TrainerAccess
+    /** Hides everything behind the gate until the user asks to check again. */
+    lock: (error: TrainerAdminError) => void
+    /** Clears the screen and asks the server for the role again. */
+    recheck: () => void
+}
+
+export const AccessContext = createContext<AccessSession | null>(null)
+
+export function useAccess(): AccessSession {
+    const session = useContext(AccessContext)
+    if (!session) throw new Error("useAccess must be used inside AccessGate")
+    return session
+}
+
+export type Remote<T> =
+    | { phase: "loading" }
+    | { phase: "failed"; error: TrainerAdminError }
+    | { phase: "ready"; data: T }
+
+const LOADING = { phase: "loading" } as const
+
+/**
+ * Loads data into component state. Not React Query on purpose: its cache outlives logout and account switches.
+ * `load` must be stable (useCallback); a new `load` or a reload drops the previous data at once, and a late
+ * response is ignored. A 401/403 locks the gate instead of retrying, so a disagreeing backend cannot cause a loop.
+ */
+export function useRemote<T>(load: (signal: AbortSignal) => Promise<T>): { remote: Remote<T>; reload: () => void } {
+    const lock = useContext(AccessContext)?.lock
+    const [attempt, setAttempt] = useState(0)
+    const [settled, setSettled] = useState<{ load: typeof load; attempt: number; remote: Remote<T> } | null>(null)
+
+    useEffect(() => {
+        const controller = new AbortController()
+        // One tick later, so StrictMode's mount-unmount-mount sends one request (account views are audited).
+        const timer = window.setTimeout(() => {
+            load(controller.signal).then(
+                (data) => {
+                    if (!controller.signal.aborted) setSettled({ load, attempt, remote: { phase: "ready", data } })
+                },
+                (cause: unknown) => {
+                    if (controller.signal.aborted) return
+                    const error = toTrainerAdminError(cause)
+                    setSettled({ load, attempt, remote: { phase: "failed", error } })
+                    if (isAccessFailure(error)) lock?.(error)
+                },
+            )
+        }, 0)
+        return () => {
+            window.clearTimeout(timer)
+            controller.abort()
+        }
+    }, [load, attempt, lock])
+
+    const reload = useCallback(() => setAttempt((n) => n + 1), [])
+    const isCurrent = settled !== null && settled.load === load && settled.attempt === attempt
+    return { remote: isCurrent ? settled.remote : LOADING, reload }
+}
+
+/** A ref and a function that focuses it after the next commit, once closing sheets have restored their own focus. */
+export function useFocusTarget<T extends HTMLElement>() {
+    const ref = useRef<T>(null)
+    const [requests, setRequests] = useState(0)
+
+    useEffect(() => {
+        if (requests > 0) ref.current?.focus()
+    }, [requests])
+
+    const focus = useCallback(() => setRequests((n) => n + 1), [])
+    return [ref, focus] as const
+}

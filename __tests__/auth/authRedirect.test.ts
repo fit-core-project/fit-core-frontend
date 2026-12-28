@@ -85,6 +85,12 @@ describe("isProtectedPath", () => {
             expect(isProtectedPath("/trainer")).toBe(true)
             expect(isProtectedPath("/trainer/apply")).toBe(true)
             expect(isProtectedPath("/trainerx")).toBe(false)
+            for (const path of ["/privacy/trainer", "/privacy/trainer/reports", "/coaching", "/challenge", "/trainer/shares"]) {
+                expect(isProtectedPath(path)).toBe(true)
+                expect(isPublicPath(path)).toBe(false)
+            }
+            expect(isPublicPath("/privacy")).toBe(true)
+            expect(isPublicPath("/privacy/trainerx")).toBe(true)
         } finally {
             vi.unstubAllEnvs()
         }

@@ -1,9 +1,13 @@
+import { isAccountManagement } from "@/app/trainer/flag"
 import { hasAdminRole } from "@/utils/roleHint"
 import { NextResponse } from "next/server"
 import type { NextRequest } from "next/server"
 
 export function proxy(request: NextRequest) {
     const role = request.cookies.get("fit-core-role")?.value ?? ""
+    // The new account area has a separate server role. Its layout checks /api/trainer/me
+    // before mounting any account UI. The legacy exercise admin still requires its own role.
+    if (isAccountManagement(request.nextUrl.pathname)) return NextResponse.next()
     if (hasAdminRole(role)) return NextResponse.next()
 
     // No role cookie (e.g. browser restart): send through /login with a return path.

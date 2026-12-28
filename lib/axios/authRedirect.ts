@@ -2,7 +2,7 @@
  * Pure helpers for auth routing: which paths are public, where to return after login,
  * and how the role cookie is written. Kept free of React so they are unit-testable.
  */
-import { isTrainerEnabled, TRAINER_PATH } from "@/app/trainer/flag"
+import { isTrainerArea } from "@/app/trainer/flag"
 import { setAsideAccountDataForDemo } from "@/utils/accountScopedStorage"
 
 export const RETURN_PATH_STORAGE_KEY = "fitcore_auth_return_to"
@@ -16,6 +16,7 @@ const PUBLIC_PREFIXES = ["/oauth2", "/terms", "/privacy"]
 /** Routes that render without a token. Everything else requires login. */
 export function isPublicPath(pathname: string | null | undefined): boolean {
     if (!pathname) return true
+    if (isTrainerArea(pathname)) return false
     if (PUBLIC_EXACT.has(pathname)) return true
     return PUBLIC_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(prefix + "/"))
 }
@@ -39,7 +40,7 @@ const matchesPrefix = (pathname: string, prefix: string) => pathname === prefix 
 /** Routes that redirect to /login without a token. Public and unknown paths (404) do not. */
 export function isProtectedPath(pathname: string | null | undefined): boolean {
     if (!pathname || isPublicPath(pathname)) return false
-    if (isTrainerEnabled() && matchesPrefix(pathname, TRAINER_PATH)) return true
+    if (isTrainerArea(pathname)) return true
     return PROTECTED_PREFIXES.some((prefix) => matchesPrefix(pathname, prefix))
 }
 

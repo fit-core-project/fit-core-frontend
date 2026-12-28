@@ -3,11 +3,11 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { RoutineFinalResponse } from "@/types/routine"
 import AxiosController from "@/lib/axios/AxiosController"
-import { type InviteSummary, parsePreview, type TrainerRole } from "@/app/trainer/contract"
-import { AcceptTerms, InvitePreviewCard } from "@/app/trainer/MemberPanel"
+import { type InviteSummary, parseAccepted, parsePreview, type TrainerRole } from "@/app/trainer/contract"
+import { AcceptTerms, InvitePreviewCard, SavedRoutineCard } from "@/app/trainer/MemberPanel"
 import TrainerPage from "@/app/trainer/page"
 import TrainerClient, { GateMessage, RoleContent } from "@/app/trainer/TrainerClient"
-import { IssuedCode, mergeRoutines, usableInvite } from "@/app/trainer/TrainerPanel"
+import { IssuedCode, mergeRoutines, usableInvite, wasUsedBeforeCancel } from "@/app/trainer/TrainerPanel"
 
 const auth = vi.hoisted(() => ({ token: null as string | null, isLoading: false }))
 
@@ -46,7 +46,7 @@ afterEach(() => {
 
 describe("/trainer page", () => {
     it("is a 404 unless the flag is exactly true", () => {
-        vi.stubEnv("NEXT_PUBLIC_TRAINER_ENABLED", undefined)
+        delete process.env.NEXT_PUBLIC_TRAINER_ENABLED
         expect(() => TrainerPage()).toThrow("NOT_FOUND")
         vi.stubEnv("NEXT_PUBLIC_TRAINER_ENABLED", "1")
         expect(() => TrainerPage()).toThrow("NOT_FOUND")
@@ -67,10 +67,17 @@ describe("/trainer page", () => {
         const demo = html(<TrainerClient />)
 
         expect(demo).toContain("테스트 모드에서는 쓸 수 없어요")
-        for (const markup of [loading, demo, html(<GateMessage gate="switched" />)]) {
+        for (const markup of [loading, demo, html(<GateMessage gate="switched" />), html(<GateMessage gate="signedOut" />)]) {
             expect(markup).not.toMatch(/초대 코드 입력|보낼 루틴 고르기/)
         }
         expect(AxiosController.get).not.toHaveBeenCalled()
+    })
+
+    it("does not call a logout in another tab an account switch, nor link to a login page that would bounce", () => {
+        const markup = html(<GateMessage gate="signedOut" />)
+        expect(markup).toContain("로그아웃됐어요")
+        expect(markup).not.toContain("계정이 바뀌")
+        expect(markup).not.toContain("/login")
     })
 })
 
@@ -119,8 +126,44 @@ describe("member preview", () => {
         expect(card("<img src=x onerror=alert(1)>")).not.toContain("<img")
     })
 
-    it("says before confirming that no records are shared", () => {
-        expect(html(<AcceptTerms />)).toContain("운동·식단 기록은 공유되지 않아요")
+    it("says before confirming that no records are shared and no weights are included", () => {
+        const markup = html(<AcceptTerms />)
+        expect(markup).toContain("운동·식단 기록은 공유되지 않아요")
+        expect(markup).toContain("무게는 들어 있지 않아요")
+    })
+})
+
+describe("saved copy", () => {
+    const routine = (targetWeightKg?: number) =>
+        parseAccepted({
+            linkId: "link-1",
+            routine: {
+                routineFinalId: "final-new",
+                routineDraftId: "draft-new",
+                finalRoutinePayload: {
+                    routineBlocks: [
+                        {
+                            exerciseId: "30",
+                            exerciseName: "벤치프레스",
+                            prescription: [{ setIndex: 1, setType: "working", targetReps: 10, targetRestSec: 90, targetWeightKg }],
+                        },
+                    ],
+                },
+            },
+        }).routine
+    const card = (starting: "edit" | null, targetWeightKg?: number) =>
+        html(<SavedRoutineCard routine={routine(targetWeightKg)} starting={starting} error={null} onStart={noop} onReset={noop} />)
+
+    it("identifies a missing weight as unspecified", () => {
+        expect(card(null)).toContain("미지정 상태예요")
+        expect(card(null, 40)).not.toContain("미지정 상태예요")
+    })
+
+    it("cannot be left while a start is pending, or that start would replace the active routine later", () => {
+        const count = (markup: string, pattern: RegExp) => markup.match(pattern)?.length ?? 0
+        expect(count(card(null), /<button/g)).toBe(3)
+        expect(count(card(null), / disabled=""/g)).toBe(0)
+        expect(count(card("edit"), / disabled=""/g)).toBe(3)
     })
 })
 
@@ -140,9 +183,19 @@ describe("issued code", () => {
         for (const status of ["USED", "EXPIRED", "REVOKED"] as const) expect(usableInvite(issued, [row(status)])).toBeNull()
         expect(usableInvite(null, [row("ACTIVE")])).toBeNull()
     })
+
+    it("tells the trainer when a member used the invite before it was cancelled", () => {
+        expect(wasUsedBeforeCancel("inv-1", [row("USED")])).toBe(true)
+        expect(wasUsedBeforeCancel("inv-1", [row("REVOKED")])).toBe(false)
+        expect(wasUsedBeforeCancel(null, [row("USED")])).toBe(false)
+        expect(wasUsedBeforeCancel("inv-1", null)).toBe(false)
+    })
 })
 
 it("keeps one row per routine when pages overlap", () => {
     const routine = (routineFinalId: string) => ({ routineFinalId }) as RoutineFinalResponse
-    expect(mergeRoutines([routine("a"), routine("b")], [routine("b"), routine("c")]).map((r) => r.routineFinalId)).toEqual(["a", "b", "c"])
+    const ids = (current: string[], next: string[]) => mergeRoutines(current.map(routine), next.map(routine)).map((r) => r.routineFinalId)
+    expect(ids(["a", "b"], ["b", "c"])).toEqual(["a", "b", "c"])
+    // Pages 2 and 3 arrive together in `next` and can overlap each other too.
+    expect(ids(["a"], ["b", "c", "c", "d"])).toEqual(["a", "b", "c", "d"])
 })

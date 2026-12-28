@@ -1,0 +1,29 @@
+import type { Metadata } from "next"
+import { notFound } from "next/navigation"
+import ConsentCenter from "./ConsentCenter"
+import SignedInOnly from "./SignedInOnly"
+import { isTrainerEnabled } from "./privacyView"
+
+export const metadata: Metadata = { title: "트레이너 기능 개인정보 동의 | Fit Core", robots: { index: false } }
+
+export default function TrainerPrivacyPage() {
+    if (!isTrainerEnabled()) notFound()
+    return (
+        <main className="page-width page-body">
+            <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+                <header className="flex flex-col gap-2">
+                    <h1 className="page-title">트레이너 기능 개인정보 동의</h1>
+                    <p className="text-body text-ink-2">
+                        하나씩 따로 고를 수 있고, 처음에는 모두 꺼져 있어요. 동의하지 않아도 운동, 식단, AI 루틴은 그대로 쓸 수 있어요.
+                    </p>
+                    <p className="text-body-sm text-ink-2">
+                        여기서 동의해도 기록이 바로 공유되지는 않아요. 누구에게 무엇을 보여 줄지는 공유할 때 항목마다 따로 물어봐요.
+                    </p>
+                </header>
+                <SignedInOnly returnPath="/privacy/trainer">
+                    <ConsentCenter />
+                </SignedInOnly>
+            </div>
+        </main>
+    )
+}

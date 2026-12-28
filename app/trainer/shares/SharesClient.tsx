@@ -1,0 +1,123 @@
+"use client"
+
+import { useEffect, useState, useSyncExternalStore } from "react"
+import { Button, ButtonLink, EmptyState, Notice, Skeleton, ToggleChip } from "@/components/ui"
+import { buildLoginUrl } from "@/lib/axios/authRedirect"
+import { useAuthStore } from "@/store/authStore"
+import { isDemoMode } from "@/utils/demoMode"
+import MemberShares from "./MemberShares"
+import ReceivedShares from "./ReceivedShares"
+import { sharesApi, type TrainerLink, type TrainerMe } from "./sharesApi"
+import { shareErrorText } from "./shareText"
+
+const subscribeNever = () => () => {}
+
+export default function SharesClient() {
+    const token = useAuthStore((state) => state.token)
+    // Token and demo flag live in localStorage, so the first render must match the server's.
+    const mounted = useSyncExternalStore(subscribeNever, () => true, () => false)
+
+    return (
+        <main className="page-width page-body">
+            <div className="work-area page-stack">
+                <header>
+                    <h1 className="page-title">트레이너와 기록 공유</h1>
+                    <p className="mt-1 text-body-sm text-ink-2">처음에는 아무 기록도 공유하지 않아요. 직접 고른 항목만 보여요.</p>
+                </header>
+                {!mounted ? (
+                    <Skeleton className="h-40 rounded-panel" />
+                ) : !token ? (
+                    <EmptyState
+                        title="로그인이 필요해요"
+                        action={<ButtonLink href={buildLoginUrl("/trainer/shares")}>로그인하기</ButtonLink>}
+                    />
+                ) : isDemoMode() ? (
+                    <EmptyState title="테스트 모드에서는 공유할 수 없어요" body="실제 계정으로 로그인한 뒤 이용하세요." />
+                ) : (
+                    // A different account starts from a clean screen.
+                    <AccountShares key={token} />
+                )}
+            </div>
+        </main>
+    )
+}
+
+type Account = { role: TrainerMe["role"]; links: TrainerLink[] }
+
+function AccountShares() {
+    const [account, setAccount] = useState<Account | null>(null)
+    const [error, setError] = useState<string | null>(null)
+    const [attempt, setAttempt] = useState(0)
+    const [linkId, setLinkId] = useState<string | null>(null)
+
+    useEffect(() => {
+        let cancelled = false
+        sharesApi
+            .me()
+            .then(async ({ role }) => ({ role, links: role === "ADMIN" ? [] : await sharesApi.links() }))
+            .then((loaded) => {
+                if (cancelled) return
+                setAccount(loaded)
+                setError(null)
+            })
+            .catch((cause) => {
+                if (!cancelled) setError(shareErrorText(cause))
+            })
+        return () => {
+            cancelled = true
+        }
+    }, [attempt])
+
+    if (error) {
+        return (
+            <Notice tone="danger" title="연결을 불러오지 못했어요">
+                <p>{error}</p>
+                <Button
+                    className="mt-2"
+                    onClick={() => {
+                        setError(null)
+                        setAccount(null)
+                        setAttempt((n) => n + 1)
+                    }}
+                >
+                    다시 불러오기
+                </Button>
+            </Notice>
+        )
+    }
+    if (!account) return <Skeleton className="h-40 rounded-panel" />
+    if (account.role !== "MEMBER" && account.role !== "TRAINER") {
+        return <EmptyState title="이 계정으로는 볼 수 없어요" body="공유한 회원과 그 트레이너만 볼 수 있어요." />
+    }
+
+    const isTrainer = account.role === "TRAINER"
+    const link = account.links.find((item) => item.linkId === linkId)
+    if (account.links.length === 0) {
+        return isTrainer ? (
+            <EmptyState title="연결된 회원이 없어요" body="회원이 초대를 수락하면 여기에 보여요." />
+        ) : (
+            <EmptyState title="연결된 트레이너가 없어요" body="트레이너의 초대를 수락한 뒤 기록을 공유할 수 있어요." />
+        )
+    }
+    return (
+        <>
+            {/* The choice stays in memory: no link id in the page address. */}
+            <div className="flex flex-wrap gap-2" role="group" aria-label={isTrainer ? "회원 고르기" : "트레이너 고르기"}>
+                {account.links.map((item) => (
+                    <ToggleChip key={item.linkId} pressed={item.linkId === linkId} onClick={() => setLinkId(item.linkId)}>
+                        {item.partnerAlias}
+                    </ToggleChip>
+                ))}
+            </div>
+            {!link ? (
+                <p className="text-body-sm text-ink-2">
+                    {isTrainer ? "기록을 볼 회원을 고르세요." : "기록을 공유할 트레이너를 고르세요."}
+                </p>
+            ) : isTrainer ? (
+                <ReceivedShares key={link.linkId} link={link} />
+            ) : (
+                <MemberShares key={link.linkId} link={link} />
+            )}
+        </>
+    )
+}

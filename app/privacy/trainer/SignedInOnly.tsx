@@ -1,0 +1,33 @@
+"use client"
+
+import { Fragment, type ReactNode } from "react"
+import { ButtonLink, EmptyState, Skeleton } from "@/components/ui"
+import { buildLoginUrl } from "@/lib/axios/authRedirect"
+import { useAuthStore } from "@/store/authStore"
+import { isDemoMode } from "@/utils/demoMode"
+
+/**
+ * /privacy/** is a public route, so these pages ask for login themselves.
+ * Keyed by token: switching accounts drops everything loaded for the previous one.
+ */
+export default function SignedInOnly({ returnPath, children }: { returnPath: string; children: ReactNode }) {
+    const token = useAuthStore((state) => state.token)
+    const isLoading = useAuthStore((state) => state.isLoading)
+
+    if (isLoading) return <Skeleton className="h-40 rounded-panel" />
+    if (!token) {
+        return (
+            <EmptyState
+                title="로그인이 필요해요"
+                body="내 계정의 내용만 볼 수 있어요."
+                action={
+                    <ButtonLink href={buildLoginUrl(returnPath)} variant="primary">
+                        로그인하기
+                    </ButtonLink>
+                }
+            />
+        )
+    }
+    if (isDemoMode()) return <EmptyState title="테스트 모드에서는 쓸 수 없어요" body="실제 계정으로 로그인해 주세요." />
+    return <Fragment key={token}>{children}</Fragment>
+}

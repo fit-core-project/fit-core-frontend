@@ -52,6 +52,7 @@ const BY_ACTION = {
     load: {},
     createInvite: {
         notFound: "이 루틴으로는 코드를 만들 수 없어요. 루틴 목록을 새로고침해 주세요.",
+        badRequest: "이 루틴으로는 코드를 만들 수 없어요. 다른 루틴을 골라 주세요.",
         // The invite may exist although its code never arrived, and a code is never shown twice.
         malformed: "코드를 확인하지 못했어요. 보낸 초대 목록에 새 초대가 있으면 취소하고 다시 만들어 주세요.",
         unavailable: "응답을 받지 못했어요. 보낸 초대 목록에 새 초대가 있으면 취소하고 다시 만들어 주세요.",

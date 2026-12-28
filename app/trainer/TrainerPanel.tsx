@@ -20,10 +20,13 @@ const INVITE_STATUS_LABEL: Record<InviteStatus, string> = {
     REVOKED: "취소됨",
 }
 
-/** Appends a page. A routine saved between two page loads shifts the pages, so the same row can come twice. */
+/** Joins pages. A routine saved between two page loads shifts the pages, so any row can come twice. */
 export function mergeRoutines(current: readonly RoutineFinalResponse[], next: readonly RoutineFinalResponse[]): RoutineFinalResponse[] {
-    const seen = new Set(current.map((routine) => routine.routineFinalId))
-    return [...current, ...next.filter((routine) => !seen.has(routine.routineFinalId))]
+    const byId = new Map<string, RoutineFinalResponse>()
+    for (const routine of [...current, ...next]) {
+        if (!byId.has(routine.routineFinalId)) byId.set(routine.routineFinalId, routine)
+    }
+    return [...byId.values()]
 }
 
 /** The code on screen, unless the list says it no longer works. */
@@ -31,6 +34,11 @@ export function usableInvite(issued: CreatedInvite | null, invites: readonly Inv
     if (!issued) return null
     const row = invites?.find((invite) => invite.inviteId === issued.inviteId)
     return row && row.status !== "ACTIVE" ? null : issued
+}
+
+/** The member was faster: the invite the trainer just cancelled had already been used. */
+export function wasUsedBeforeCancel(cancelledId: string | null, invites: readonly InviteSummary[] | null): boolean {
+    return invites?.some((invite) => invite.inviteId === cancelledId && invite.status === "USED") ?? false
 }
 
 export function TrainerPanel({ accountId, onForbidden }: { accountId: string; onForbidden: () => void }) {
@@ -46,10 +54,23 @@ export function TrainerPanel({ accountId, onForbidden }: { accountId: string; on
     const [createError, setCreateError] = useState<string | null>(null)
     /** Holds the raw code. Component state only: never storage, URL, toast or log. */
     const [issued, setIssued] = useState<CreatedInvite | null>(null)
+    const [cancelledId, setCancelledId] = useState<string | null>(null)
 
     const routines = useMemo(() => mergeRoutines(firstPage.data?.content ?? [], extra?.routines ?? []), [firstPage.data, extra])
     const hasMore = extra ? !extra.last : firstPage.data !== null && !firstPage.data.last
     const shownInvite = usableInvite(issued, invites.data)
+
+    const reloadRoutines = () => {
+        setExtra(null)
+        setMoreError(null)
+        firstPage.reload()
+    }
+
+    /** A used invite is also a new link, so the two lists are always refreshed together. */
+    const reloadInvitesAndLinks = () => {
+        invites.reload()
+        links.reload()
+    }
 
     const loadMore = async () => {
         if (loadingMore) return
@@ -95,7 +116,8 @@ export function TrainerPanel({ accountId, onForbidden }: { accountId: string; on
             if (outcome === "revoked") {
                 invites.mutate((rows) => rows.map((row) => (row.inviteId === invite.inviteId ? { ...row, status: "REVOKED" } : row)))
             }
-            invites.reload()
+            setCancelledId(invite.inviteId)
+            reloadInvitesAndLinks()
         },
         onForbidden,
     )
@@ -104,15 +126,20 @@ export function TrainerPanel({ accountId, onForbidden }: { accountId: string; on
         const routine = routines.find((item) => item.routineFinalId === routineFinalId)
         return routine ? getRoutineProgramDisplay(routine).title : "저장한 루틴"
     }
+    /** Two codes for the same routine differ only in when they expire. */
+    const inviteName = (invite: InviteSummary) => `${routineTitle(invite.routineFinalId)} · ${formatKstDateTime(invite.expiresAt)}까지`
 
     return (
         <div className="page-grid">
             <div className="page-stack">
                 {shownInvite && <IssuedCode key={shownInvite.inviteId} invite={shownInvite} onClose={() => setIssued(null)} />}
 
-                <Section title="보낼 루틴 고르기">
+                <Section
+                    title="보낼 루틴 고르기"
+                    action={<RefreshButton resource={{ loading: firstPage.loading || loadingMore, reload: reloadRoutines }} label="보낼 루틴" />}
+                >
                     <p className="text-body-sm text-ink-2">
-                        회원에게는 운동, 세트, 횟수, 휴식만 보여요. 루틴 제목과 메모, 무게는 보내지 않아요.
+                        회원에게는 내 공개 닉네임과 운동, 세트, 횟수, 휴식, 예상 시간이 보여요. 루틴 제목과 메모, 무게는 보내지 않아요.
                     </p>
                     <ResourceView resource={firstPage} errorTitle="저장한 루틴을 불러오지 못했어요">
                         {() =>
@@ -175,7 +202,13 @@ export function TrainerPanel({ accountId, onForbidden }: { accountId: string; on
             </div>
 
             <div className="page-stack">
-                <Section title="보낸 초대" action={<RefreshButton resource={invites} label="보낸 초대" />}>
+                <Section
+                    title="보낸 초대"
+                    action={<RefreshButton resource={{ loading: invites.loading, reload: reloadInvitesAndLinks }} label="보낸 초대" />}
+                >
+                    {wasUsedBeforeCancel(cancelledId, invites.data) && (
+                        <Notice title="이미 회원이 사용한 초대예요">취소하기 전에 회원이 루틴을 저장했어요. 연결된 회원에서 확인해 주세요.</Notice>
+                    )}
                     <ResourceView resource={invites} errorTitle="초대 목록을 불러오지 못했어요">
                         {(rows) =>
                             rows.length === 0 ? (
@@ -197,7 +230,7 @@ export function TrainerPanel({ accountId, onForbidden }: { accountId: string; on
                                                         variant="danger-ghost"
                                                         className="shrink-0"
                                                         onClick={() => revocation.ask(invite)}
-                                                        aria-label={`${routineTitle(invite.routineFinalId)} 초대 취소`}
+                                                        aria-label={`${inviteName(invite)} 초대 취소`}
                                                     >
                                                         초대 취소
                                                     </Button>
@@ -225,7 +258,7 @@ export function TrainerPanel({ accountId, onForbidden }: { accountId: string; on
                 onConfirm={() => void revocation.confirm()}
                 onClose={revocation.close}
             >
-                <p className="mb-3 text-body-sm text-ink-2">{revocation.target ? routineTitle(revocation.target.routineFinalId) : ""}</p>
+                <p className="mb-3 text-body-sm text-ink-2">{revocation.target ? inviteName(revocation.target) : ""}</p>
             </ConfirmSheet>
         </div>
     )
@@ -265,7 +298,9 @@ function RoutineOption({
             </label>
             {selected && (
                 <div className="flex flex-col gap-4 border-t border-hairline p-4">
-                    <p className="text-body-sm font-bold text-ink">회원에게 보이는 내용</p>
+                    <p className="text-body-sm font-bold text-ink">
+                        회원에게 보이는 내용{display.estimatedTime !== null && ` · 약 ${display.estimatedTime}분`}
+                    </p>
                     <RoutinePreviewList blocks={toPreviewBlocks(routine)} label="회원에게 보이는 운동" />
                     {children}
                 </div>

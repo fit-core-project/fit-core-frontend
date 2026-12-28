@@ -1,0 +1,255 @@
+"use client"
+
+import { useEffect, useMemo, useState } from "react"
+import { coachingThreadHref } from "@/app/coaching/coachingLogic"
+import { Button, ButtonLink, Notice, Section, Sheet, Skeleton, Surface } from "@/components/ui"
+import ApprovalForm from "./ApprovalForm"
+import ConsentForm from "./ConsentForm"
+import RecordPicker from "./RecordPicker"
+import ShareContentView from "./ShareContentView"
+import {
+    sharesApi,
+    type MemberShare,
+    type ShareConsent,
+    type ShareItemType,
+    type SharePreview,
+    type TrainerLink,
+} from "./sharesApi"
+import { instantDayText, ITEM_LABEL, needsConsentReload, shareErrorStatus, shareErrorText } from "./shareText"
+
+/** Mount with key={link.linkId}: nothing from one trainer's screen may carry over to another. */
+export default function MemberShares({ link }: { link: TrainerLink }) {
+    const { linkId, partnerAlias: alias } = link
+    const [consent, setConsent] = useState<ShareConsent | null>(null)
+    const [shares, setShares] = useState<MemberShare[]>([])
+    const [attempt, setAttempt] = useState(0)
+    const [loadError, setLoadError] = useState<string | null>(null)
+    const [message, setMessage] = useState<string | null>(null)
+    const [busy, setBusy] = useState(false)
+    const [pendingId, setPendingId] = useState<string | null>(null)
+    const [preview, setPreview] = useState<SharePreview | null>(null)
+    const [previewError, setPreviewError] = useState<string | null>(null)
+    const [confirmWithdraw, setConfirmWithdraw] = useState(false)
+
+    useEffect(() => {
+        let cancelled = false
+        Promise.all([sharesApi.consent(linkId), sharesApi.mine(linkId)])
+            .then(([state, mine]) => {
+                if (cancelled) return
+                setConsent(state)
+                setShares(mine)
+                setLoadError(null)
+            })
+            .catch((error) => {
+                if (cancelled) return
+                // Never keep showing shares whose state is unknown.
+                setConsent(null)
+                setShares([])
+                setLoadError(shareErrorText(error))
+            })
+        return () => {
+            cancelled = true
+        }
+    }, [linkId, attempt])
+
+    const reload = () => setAttempt((n) => n + 1)
+    const shared = useMemo(() => new Set(shares.map((share) => `${share.itemType}:${share.itemId}`)), [shares])
+
+    const agree = async (noticeVersion: string) => {
+        setBusy(true)
+        setMessage(null)
+        try {
+            setConsent(await sharesApi.grant(linkId, noticeVersion, true))
+        } catch (error) {
+            setMessage(shareErrorText(error))
+            if (needsConsentReload(error)) reload()
+        } finally {
+            setBusy(false)
+        }
+    }
+
+    const openPreview = async (itemType: ShareItemType, itemId: string) => {
+        setPendingId(itemId)
+        setMessage(null)
+        setPreviewError(null)
+        try {
+            setPreview(await sharesApi.preview(linkId, itemType, itemId))
+        } catch (error) {
+            setMessage(shareErrorText(error))
+        } finally {
+            setPendingId(null)
+        }
+    }
+
+    const approve = async () => {
+        if (!preview || busy) return
+        setBusy(true)
+        setPreviewError(null)
+        try {
+            const created = await sharesApi.share(preview, true)
+            setShares((current) => [created, ...current.filter((share) => share.shareId !== created.shareId)])
+            setPreview(null)
+        } catch (error) {
+            if (needsConsentReload(error)) {
+                setPreview(null)
+                setMessage(shareErrorText(error))
+                reload()
+            } else {
+                setPreviewError(shareErrorText(error))
+            }
+        } finally {
+            setBusy(false)
+        }
+    }
+
+    const revoke = async (shareId: string) => {
+        setBusy(true)
+        setMessage(null)
+        try {
+            await sharesApi.revoke(shareId)
+            setShares((current) => current.filter((share) => share.shareId !== shareId))
+        } catch (error) {
+            // 404: it had already ended. Anything else means it may still be visible, so say so and keep it listed.
+            if (shareErrorStatus(error) === 404) reload()
+            else setMessage(`공유를 멈추지 못했어요. 아직 트레이너에게 보일 수 있어요. ${shareErrorText(error)}`)
+        } finally {
+            setBusy(false)
+        }
+    }
+
+    const withdraw = async () => {
+        setBusy(true)
+        setMessage(null)
+        try {
+            await sharesApi.withdraw(linkId)
+            setShares([])
+            reload()
+        } catch (error) {
+            if (shareErrorStatus(error) === 404) reload()
+            else setMessage(`동의를 철회하지 못했어요. 공유 중인 기록이 아직 보일 수 있어요. ${shareErrorText(error)}`)
+        } finally {
+            setConfirmWithdraw(false)
+            setBusy(false)
+        }
+    }
+
+    if (loadError) {
+        return (
+            <Notice tone="danger" title="공유 상태를 확인하지 못했어요">
+                <p>{loadError}</p>
+                <Button className="mt-2" onClick={reload}>
+                    다시 불러오기
+                </Button>
+            </Notice>
+        )
+    }
+    if (!consent) return <Skeleton className="h-40 rounded-panel" />
+
+    return (
+        <div className="flex flex-col gap-6">
+            {message && <Notice tone="danger">{message}</Notice>}
+
+            {!consent.granted ? (
+                <ConsentForm
+                    key={consent.noticeVersion}
+                    alias={alias}
+                    consent={consent}
+                    busy={busy}
+                    onAgree={agree}
+                />
+            ) : (
+                <>
+                    <Section
+                        title="공유 중인 기록"
+                        action={<span className="text-body-sm text-ink-2 tabular-nums">{shares.length}개</span>}
+                    >
+                        {shares.length === 0 ? (
+                            <Surface tone="sunken">
+                                <p className="text-body-sm text-ink-2">
+                                    {alias} 트레이너에게 보이는 기록이 없어요. 아래에서 하나씩 골라 공유할 수 있어요.
+                                </p>
+                            </Surface>
+                        ) : (
+                            <ul className="flex flex-col gap-3">
+                                {shares.map((share) => (
+                                    <li key={share.shareId}>
+                                        <Surface className="flex flex-col gap-3">
+                                            <div className="flex items-center justify-between gap-3">
+                                                <div className="min-w-0">
+                                                    <p className="text-body font-bold text-ink">{ITEM_LABEL[share.itemType]}</p>
+                                                    <p className="text-caption text-ink-2 tabular-nums">
+                                                        {instantDayText(share.expiresAt)}까지
+                                                    </p>
+                                                </div>
+                                                <Button variant="danger-ghost" disabled={busy} onClick={() => revoke(share.shareId)}>
+                                                    공유 멈추기
+                                                </Button>
+                                            </div>
+                                            <details>
+                                                <summary className="min-h-11 cursor-pointer py-2.5 text-body-sm font-medium text-ink">
+                                                    보이는 내용
+                                                </summary>
+                                                <ShareContentView content={share.content} />
+                                                <ButtonLink href={coachingThreadHref(linkId, share.shareId)} prefetch={false}>코멘트 보기</ButtonLink>
+                                            </details>
+                                        </Surface>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                        <p className="text-caption text-ink-2">
+                            기록을 고치거나 지우면 그 항목의 공유가 끝나 목록에서 빠져요. 다시 보여주려면 새로 승인하세요.
+                        </p>
+                    </Section>
+
+                    <Section title="기록 고르기">
+                        <RecordPicker shared={shared} pendingId={pendingId} onPick={openPreview} />
+                    </Section>
+
+                    <Button variant="danger-ghost" disabled={busy} onClick={() => setConfirmWithdraw(true)}>
+                        이 트레이너에 대한 동의 전체 철회
+                    </Button>
+                </>
+            )}
+
+            <Sheet
+                open={preview !== null}
+                onClose={() => !busy && setPreview(null)}
+                title="공유 전 미리보기"
+                description={preview ? ITEM_LABEL[preview.itemType] : undefined}
+            >
+                {preview && (
+                    <ApprovalForm
+                        key={preview.previewHash}
+                        alias={alias}
+                        preview={preview}
+                        busy={busy}
+                        error={previewError}
+                        onApprove={approve}
+                    />
+                )}
+            </Sheet>
+
+            <Sheet
+                open={confirmWithdraw}
+                onClose={() => !busy && setConfirmWithdraw(false)}
+                title="동의를 모두 철회할까요?"
+                footer={
+                    <div className="grid grid-cols-2 gap-2">
+                        <Button disabled={busy} onClick={() => setConfirmWithdraw(false)}>
+                            취소
+                        </Button>
+                        <Button variant="danger" loading={busy} onClick={withdraw}>
+                            모두 철회하기
+                        </Button>
+                    </div>
+                }
+            >
+                <p className="text-body-sm text-ink-2">
+                    {alias} 트레이너와 공유 중인 기록 {shares.length}개가 모두 끝나요. 다시 동의해도 이전 공유는 돌아오지 않아요.
+                    트레이너 연결은 그대로예요.
+                </p>
+            </Sheet>
+        </div>
+    )
+}

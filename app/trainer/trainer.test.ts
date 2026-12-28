@@ -85,12 +85,12 @@ const acceptedResponse = () => ({
 const httpError = (status: number) => Object.assign(new Error("http"), { response: { status } })
 
 describe("feature flag", () => {
-    it.each([undefined, "", "false", "TRUE", "1", " true"])("is off for %j", (value) => {
-        expect(isTrainerEnabled(value ?? "")).toBe(false)
+    it.each(["", "false", "TRUE", "1", " true"])("is off for %j", (value) => {
+        expect(isTrainerEnabled(value)).toBe(false)
     })
 
     it("is off when unset and on only for exactly true", () => {
-        vi.stubEnv("NEXT_PUBLIC_TRAINER_ENABLED", undefined)
+        delete process.env.NEXT_PUBLIC_TRAINER_ENABLED
         expect(isTrainerEnabled()).toBe(false)
         vi.stubEnv("NEXT_PUBLIC_TRAINER_ENABLED", "true")
         expect(isTrainerEnabled()).toBe(true)
@@ -109,7 +109,8 @@ describe("account gate", () => {
         expect(resolveGate({ ...base, demoMode: true })).toBe("demo")
         expect(resolveGate({ ...base, session: { ...session, demo: true } })).toBe("demo")
         expect(resolveGate({ ...base, requestAccountId: MEMBER_B })).toBe("switched")
-        expect(resolveGate({ ...base, requestAccountId: null })).toBe("switched")
+        // Logged out in another tab: /login would bounce back on this tab's old token, so it needs its own state.
+        expect(resolveGate({ ...base, requestAccountId: null })).toBe("signedOut")
     })
 
     it("takes identity from the token but never a role", () => {

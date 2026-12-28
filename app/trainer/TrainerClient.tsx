@@ -62,11 +62,15 @@ export function GateMessage({ gate }: { gate: TrainerGate }) {
     if (gate === "demo") {
         return <EmptyState title="테스트 모드에서는 쓸 수 없어요" body="실제 회원과 연결되는 기능이라 내 계정으로 로그인해야 해요." />
     }
-    if (gate === "switched") {
+    if (gate === "switched" || gate === "signedOut") {
         return (
             <EmptyState
-                title="로그인한 계정이 바뀌었어요"
-                body="다른 탭에서 계정이 바뀌어 이 화면을 닫았어요. 새로고침하면 지금 계정으로 다시 열려요."
+                title={gate === "switched" ? "로그인한 계정이 바뀌었어요" : "로그아웃됐어요"}
+                body={
+                    gate === "switched"
+                        ? "다른 탭에서 계정이 바뀌어 이 화면을 닫았어요. 새로고침하면 지금 계정으로 다시 열려요."
+                        : "다른 탭에서 로그아웃했거나 로그인이 만료됐어요. 새로고침한 뒤 다시 로그인해 주세요."
+                }
                 action={
                     <Button variant="primary" onClick={() => window.location.reload()}>
                         새로고침
@@ -113,7 +117,26 @@ function TrainerHome({ accountId }: { accountId: string }) {
 function RoleGate({ accountId, onForbidden }: { accountId: string; onForbidden: () => void }) {
     const me = useAccountResource(accountId, trainerApi.getMe)
 
-    if (me.data) return <RoleContent me={me.data} accountId={accountId} onForbidden={onForbidden} />
+    if (me.data) {
+        const admin = me.data.role === "ADMIN"
+        return (
+            <div className="page-stack">
+                <nav aria-label="트레이너 기능" className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+                    {admin ? <>
+                        <ButtonLink href="/admin/accounts" variant="primary">계정 관리</ButtonLink>
+                        <ButtonLink href="/privacy/trainer/reports">AI 품질 보고서</ButtonLink>
+                    </> : <>
+                        <ButtonLink href="/trainer/shares">기록 공유</ButtonLink>
+                        <ButtonLink href="/coaching">코칭</ButtonLink>
+                        {me.data.role === "MEMBER" && <ButtonLink href="/challenge">주간 챌린지</ButtonLink>}
+                        <ButtonLink href="/privacy/trainer">동의 관리</ButtonLink>
+                        {me.data.role === "MEMBER" && <ButtonLink href="/trainer/apply">트레이너 신청</ButtonLink>}
+                    </>}
+                </nav>
+                <RoleContent me={me.data} accountId={accountId} onForbidden={onForbidden} />
+            </div>
+        )
+    }
     if (me.error) {
         return (
             <Notice tone="danger" title="이용 권한을 확인하지 못했어요">

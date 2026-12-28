@@ -51,9 +51,12 @@ export function MemberPanel({
         }
     }, [])
 
-    // Each step replaces the control that had focus, so move focus to the new content.
+    // Each step replaces the control that had focus, so move focus to the new content (not on first render).
+    const shownStep = useRef(flow.step)
     useEffect(() => {
-        if (flow.step !== "enter") stepRef.current?.focus()
+        if (shownStep.current === flow.step) return
+        shownStep.current = flow.step
+        stepRef.current?.focus()
     }, [flow.step])
 
     const submitCode = async (event: FormEvent) => {
@@ -239,6 +242,7 @@ export function AcceptTerms() {
     return (
         <ul className="flex list-disc flex-col gap-1.5 pl-5 text-body-sm text-ink">
             <li>루틴이 내 저장 루틴에 복사돼요. 트레이너가 원본을 바꿔도 내 루틴은 그대로예요.</li>
+            <li>무게는 들어 있지 않아요. 저장한 뒤 내 무게를 정해 주세요.</li>
             <li>내 운동·식단 기록은 공유되지 않아요. 공유는 모두 꺼진 상태로 시작해요.</li>
             <li>연결은 언제든지 끊을 수 있어요.</li>
         </ul>
@@ -300,6 +304,8 @@ export function SavedRoutineCard({
     onReset: () => void
 }) {
     const payload = routine.finalRoutinePayload
+    // Keep an unspecified target distinct from a bodyweight exercise.
+    const noWeights = payload.routineBlocks.every((block) => block.prescription.every((set) => set.targetWeightKg === null))
     return (
         <Section title="내 루틴에 저장했어요">
             <Surface className="flex flex-col gap-4">
@@ -309,6 +315,11 @@ export function SavedRoutineCard({
                         {payload.routineBlocks.length}개 운동 · 운동 탭의 저장 루틴에서도 볼 수 있어요.
                     </p>
                 </div>
+                {noWeights && (
+                    <p className="text-body-sm text-ink">
+                        목표 무게는 미지정 상태예요. 편집하거나 운동할 때 내 무게를 정해 주세요.
+                    </p>
+                )}
                 {error && <Notice tone="danger">{error}</Notice>}
                 <div className="grid grid-cols-2 gap-2">
                     <Button
@@ -337,7 +348,8 @@ export function SavedRoutineCard({
                     <ButtonLink href={SAVED_ROUTINES_PATH} variant="ghost">
                         저장 루틴 보기
                     </ButtonLink>
-                    <Button variant="ghost" onClick={onReset}>
+                    {/* Leaving this step while a start is pending would let it replace the active routine later. */}
+                    <Button variant="ghost" disabled={starting !== null} onClick={onReset}>
                         다른 코드 입력
                     </Button>
                 </div>

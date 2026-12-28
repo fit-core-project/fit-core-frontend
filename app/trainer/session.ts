@@ -77,7 +77,11 @@ export async function runForAccount<T>(accountId: string, request: () => Promise
     }
 }
 
-export type TrainerGate = "loading" | "login" | "demo" | "switched" | "ready"
+/**
+ * "signedOut": another tab logged out while this one still holds the old token in memory. It is not "login",
+ * because /login would see that token and send the user straight back here. Only a page load clears it.
+ */
+export type TrainerGate = "loading" | "login" | "demo" | "signedOut" | "switched" | "ready"
 
 /** Decides what the page may render. Only "ready" mounts anything that calls the API. */
 export function resolveGate(input: {
@@ -89,5 +93,6 @@ export function resolveGate(input: {
     if (input.isLoading) return "loading"
     if (!input.session) return "login"
     if (input.demoMode || input.session.demo) return "demo"
+    if (input.requestAccountId === null) return "signedOut"
     return input.requestAccountId === input.session.accountId ? "ready" : "switched"
 }
