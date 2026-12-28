@@ -18,11 +18,11 @@ interface AnatomyModelProps {
  */
 const BODY_COLOR = "var(--color-rail)"
 
-/** Condition check: soreness steps are ink tones; a locked pain area is the single danger color. */
+/** Condition check: a locked pain area is the single danger color. */
 const DOMS_PALETTE = {
     normal: BODY_COLOR,
-    stiff: "var(--color-ink-2)",
-    sore: "var(--color-ink)",
+    stiff: "#bf6714",
+    sore: "var(--color-brand)",
     locked: "var(--color-danger)",
 } as const
 
@@ -89,7 +89,7 @@ function BodyPartList({ mode, data, lockedMuscles, onMuscleClick }: AnatomyModel
     const legend = mode === "doms" ? "누를 때마다 정상, 뻐근함, 근육통 순서로 바뀌어요." : "누르면 고르고, 다시 누르면 빼요."
 
     return (
-        <details className="group mt-4 w-full rounded-panel border border-hairline">
+        <details className="group mt-4 w-full rounded-control border border-hairline bg-ground">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 text-body-sm font-bold text-ink [&::-webkit-details-marker]:hidden">
                 목록에서 부위 고르기
                 <ChevronDown className="size-4 shrink-0 text-ink-2 transition-transform duration-150 group-open:rotate-180" aria-hidden />
@@ -169,10 +169,10 @@ export default function AnatomyModel({ data, onMuscleClick, mode, lockedMuscles 
     const { colors, exercises } = buildPaint(mode, data, lockedMuscles)
 
     return (
-        <div className="flex w-full select-none flex-col items-center">
-            <div className="flex w-full flex-row items-start justify-center gap-4">
+        <div className="flex w-full min-w-0 select-none flex-col items-center">
+            <div className="flex w-full flex-row items-start justify-center gap-3 sm:gap-8">
                 {(["anterior", "posterior"] as const).map((type) => (
-                    <figure key={type} className="flex w-36 flex-col items-center gap-2">
+                    <figure key={type} className="flex min-w-0 flex-1 max-w-36 flex-col sm:max-w-44 items-center gap-2">
                         <figcaption className="text-caption font-medium text-ink-2">
                             {type === "anterior" ? "앞" : "뒤"}
                         </figcaption>

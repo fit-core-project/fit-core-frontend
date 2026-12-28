@@ -181,7 +181,7 @@ export default function BodyCompositionPage({ profile, onSave, onUpdate, onDelet
     )
 
     return (
-        <Section title="체성분 변화" action={snapshots.length > 0 ? addButton : undefined}>
+        <Section id="body-records" title="체성분 변화" action={snapshots.length > 0 ? addButton : undefined}>
             {snapshots.length === 0 ? (
                 <Surface>
                     <EmptyState

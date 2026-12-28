@@ -1,8 +1,10 @@
 "use client"
 
+import ChatPrompts from "@/app/components/ChatPrompts"
+
 import { useState, useEffect, useRef, useCallback } from "react"
 import { useRouter } from "next/navigation"
-import { Loader2, Mic, NotebookPen, Pencil, Save, Send, StopCircle, Trash2, Utensils, X } from "lucide-react"
+import { Loader2, Mic, NotebookPen, Pencil, Save, Send, StopCircle, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 import AxiosController from "@/lib/axios/AxiosController"
 import dietApiClient from "@/lib/api/diet/dietApiClient"
@@ -338,7 +340,7 @@ export default function QuickLogPage() {
     const showExamples = !items && !isLoading && inputText.length === 0
 
     return (
-        <div className="flex h-full min-h-0 w-full flex-1 flex-col bg-ground">
+        <div className="work-area flex h-full min-h-0 flex-1 flex-col bg-ground">
             {editingItem && (
                 <QuicklogItemSheet
                     key={editingItem.key}
@@ -352,7 +354,7 @@ export default function QuickLogPage() {
             {/* 헤더 */}
             <header className="flex shrink-0 items-center justify-between gap-3 border-b border-hairline px-4 py-3">
                 <div className="flex min-w-0 items-center gap-3">
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-control bg-surface text-ink">
+                    <span className="flex size-10 shrink-0 items-center justify-center rounded-control bg-tint text-brand">
                         <NotebookPen className="size-5" aria-hidden />
                     </span>
                     <div className="min-w-0">
@@ -379,11 +381,13 @@ export default function QuickLogPage() {
                 )}
 
                 {!items && !isLoading && !parseError && (
-                    <EmptyState
-                        className="my-auto"
-                        icon={<Utensils aria-hidden />}
-                        title="오늘 먹은 음식을 적어 주세요"
-                        body="끼니와 양을 함께 적으면 더 정확하게 나눠요."
+                    <ChatPrompts image="meal" title="오늘 어떤 음식을 드셨나요?"
+                        description="끼니와 양을 함께 적으면 더 정확하게 나눠요."
+                        examples={showExamples ? EXAMPLE_INPUTS : []}
+                        onSelect={(example) => {
+                            setInputText(example)
+                            document.getElementById("quicklog-input")?.focus()
+                        }}
                     />
                 )}
 
@@ -401,7 +405,7 @@ export default function QuickLogPage() {
 
                 {items && (
                     <div className="flex flex-col gap-4 pb-2">
-                        {demoNotice && <Notice title="데모 모드 예시 결과예요">{demoNotice}</Notice>}
+                        {demoNotice && <Notice>{demoNotice}</Notice>}
                         {parsedStatus === "fallback" && (
                             <Notice title="AI 서버에 연결하지 못해 간단 분석으로 정리했어요">
                                 음식 이름과 양이 맞는지 한 번 확인해 주세요.
@@ -560,22 +564,7 @@ export default function QuickLogPage() {
                     </Notice>
                 )}
 
-                {showExamples && (
-                    <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                        {EXAMPLE_INPUTS.map((example) => (
-                            <button
-                                key={example}
-                                type="button"
-                                onClick={() => setInputText(example)}
-                                className="inline-flex min-h-11 shrink-0 items-center rounded-control border border-rail bg-ground px-3.5 text-body-sm text-ink hover:border-ink-3"
-                            >
-                                {example}
-                            </button>
-                        ))}
-                    </div>
-                )}
-
-                <div className="flex items-end gap-2">
+                <div className="chat-composer">
                     <button
                         type="button"
                         onClick={isRecording ? stopRecording : startRecording}
@@ -598,7 +587,7 @@ export default function QuickLogPage() {
                         value={inputText}
                         onChange={(e) => setInputText(e.target.value)}
                         onKeyDown={(e) => {
-                            if (e.key === "Enter" && !e.shiftKey) {
+                            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                                 e.preventDefault()
                                 if (canSend) handleParse()
                             }
@@ -614,7 +603,7 @@ export default function QuickLogPage() {
                         onClick={handleParse}
                         disabled={!canSend}
                         aria-label="분석 보내기"
-                        className="inline-flex size-11 shrink-0 items-center justify-center rounded-control bg-ink text-white transition-[filter] duration-150 hover:brightness-110 disabled:cursor-not-allowed disabled:bg-rail"
+                        className="inline-flex size-11 shrink-0 items-center justify-center rounded-control bg-brand text-white transition-[filter] duration-150 hover:brightness-110 disabled:cursor-not-allowed disabled:bg-rail"
                     >
                         <Send className="size-5" aria-hidden />
                     </button>

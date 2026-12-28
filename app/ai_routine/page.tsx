@@ -114,8 +114,8 @@ export default function RoutineHome() {
     }
 
     return (
-        <div className="flex min-h-full w-full flex-col bg-ground">
-            <header className="sticky top-0 z-20 flex items-center gap-1 border-b border-hairline bg-ground px-2 py-1.5">
+        <main className="page-width flex min-h-full flex-col bg-ground">
+            <header className="sticky top-0 z-20 flex items-center gap-1 border-b border-hairline bg-ground py-2 sm:py-4">
                 <button
                     type="button"
                     onClick={() => router.push("/")}
@@ -124,7 +124,10 @@ export default function RoutineHome() {
                 >
                     <ArrowLeft className="size-5" aria-hidden />
                 </button>
-                <h1 className="min-w-0 flex-1 truncate text-body font-bold text-ink">컨디션 체크</h1>
+                <h1 className="min-w-0 flex-1 truncate text-title-sm font-bold text-ink">컨디션 체크</h1>
+                <span aria-label="3단계 중 1단계" className="flex items-center gap-1 pr-1 text-body-sm font-bold text-brand">
+                    1 / 3
+                </span>
             </header>
 
             <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 top-4 z-50 flex justify-center px-4">
@@ -135,9 +138,9 @@ export default function RoutineHome() {
                 )}
             </div>
 
-            <div className="flex flex-1 flex-col gap-6 px-4 py-5">
-                <div className="flex flex-col gap-1">
-                    <p className="text-title-sm font-bold text-ink">오늘 몸 상태를 알려 주세요</p>
+            <div className="grid flex-1 grid-cols-[minmax(0,1fr)] content-start gap-6 py-5 min-[896px]:grid-cols-[1.15fr_1fr] min-[896px]:gap-x-12 lg:py-10">
+                <div className="flex flex-col gap-1 min-[896px]:pt-6">
+                    <h2 className="page-title mb-1">오늘 몸 상태는 어때요?</h2>
                     <p className="text-body-sm text-ink-2">
                         부위를 누를 때마다 정상, 뻐근함, 근육통 순서로 바뀌어요. AI가 이 상태를 보고 운동량을 조절해요.
                     </p>
@@ -157,12 +160,14 @@ export default function RoutineHome() {
                     </Notice>
                 )}
 
-                <AnatomyModel data={domsData} onMuscleClick={handleMuscleClick} mode="doms" lockedMuscles={painAreas} />
+                <div className="min-w-0 rounded-panel bg-surface px-3 py-4 sm:p-6 min-[896px]:col-start-1 min-[896px]:row-span-6 min-[896px]:row-start-1">
+                    <AnatomyModel data={domsData} onMuscleClick={handleMuscleClick} mode="doms" lockedMuscles={painAreas} />
+                </div>
 
                 {painAreas.length > 0 && (
                     <Section title="프로필의 통증 부위">
                         <p className="-mt-1 text-body-sm text-ink-2">
-                            이 부위는 루틴에서 보호돼요. 바꾸려면 마이 &gt; 운동 설정으로 가세요.
+                            이 부위는 루틴에서 보호돼요. <Link href="/my?tab=workout" className="inline-flex min-h-11 items-center font-bold text-brand underline underline-offset-2">운동 설정에서 변경</Link>
                         </p>
                         <ul className="flex flex-wrap gap-2">
                             {painAreas.map((painArea) => (
@@ -195,7 +200,7 @@ export default function RoutineHome() {
                 )}
             </div>
 
-            <div className="sticky bottom-0 z-10 mt-auto border-t border-hairline bg-ground px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
+            <div className="sticky bottom-0 z-10 mx-auto mt-auto w-full max-w-xl border-t border-hairline bg-ground pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
                 {conditionStatus === "loading" && (
                     <p role="status" className="mb-2 text-caption text-ink-2">
                         프로필의 통증 부위를 불러오는 중이에요.
@@ -224,6 +229,6 @@ export default function RoutineHome() {
             >
                 <p className="text-body-sm text-ink-2">통증이 있다면 운동 중 그 부위에 무리가 가지 않는지 직접 확인하세요.</p>
             </Sheet>
-        </div>
+        </main>
     )
 }

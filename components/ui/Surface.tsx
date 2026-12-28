@@ -13,7 +13,7 @@ export function Surface({ tone = "raised", padded = true, className, ...rest }: 
             className={cx(
                 "rounded-panel",
                 tone === "raised" ? "border border-hairline bg-ground" : "bg-surface",
-                padded && "p-4",
+                padded && "p-4 sm:p-5",
                 className,
             )}
             {...rest}
@@ -25,8 +25,8 @@ type SectionProps = ComponentProps<"section"> & { title: string; action?: ReactN
 
 export function Section({ title, action, className, children, ...rest }: SectionProps) {
     return (
-        <section className={cx("flex flex-col gap-3", className)} {...rest}>
-            <div className="flex items-center justify-between gap-3">
+        <section className={cx("flex min-w-0 flex-col gap-3", className)} {...rest}>
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                 <h2 className="text-title-sm font-bold text-ink">{title}</h2>
                 {action}
             </div>

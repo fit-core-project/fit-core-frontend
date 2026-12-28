@@ -57,8 +57,8 @@ export function StationRow({ station, color, segmentColor, isCurrent, isDone, ma
                 <div className="flex min-h-7 items-center justify-between gap-2">
                     <div
                         className={cx(
-                            "min-w-0 truncate",
-                            isCurrent ? "text-title-sm font-bold" : "text-body font-medium",
+                            "min-w-0 [overflow-wrap:anywhere]",
+                            isCurrent ? "text-title-sm font-bold" : "text-body font-semibold",
                             isDone ? "text-ink-2" : "text-ink",
                         )}
                     >
@@ -133,7 +133,7 @@ export function RouteStrip({ stops, line, label, className, muted }: RouteStripP
                         />
                         <span className="relative size-3.5 rounded-full border-[3px] bg-ground" style={{ borderColor: color }} />
                     </span>
-                    <span className="w-full truncate px-0.5 text-center text-caption text-ink-2">{stop}</span>
+                    <span className="w-full truncate px-0.5 text-center text-caption font-medium text-ink-2 sm:text-body-sm">{stop}</span>
                 </li>
             ))}
         </ol>

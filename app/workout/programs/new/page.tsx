@@ -136,7 +136,7 @@ export default function NewProgramPage() {
     }
 
     return (
-        <main className="mx-auto flex w-full max-w-[480px] flex-col gap-6 bg-ground px-4 pt-3">
+        <main className="mx-auto flex w-full max-w-3xl sm:py-9! flex-col gap-6 bg-ground px-4 pt-3">
             <header>
                 <Button
                     variant="ghost"
@@ -146,8 +146,8 @@ export default function NewProgramPage() {
                 >
                     돌아가기
                 </Button>
-                <h1 className="mt-1 text-title font-bold text-ink">운동 프로그램 만들기</h1>
-                <p className="mt-1 text-body-sm text-ink-2">저장한 루틴을 원하는 순서로 이어 환승 노선을 만들어요.</p>
+                <h1 className="mt-1 page-title">운동 프로그램 만들기</h1>
+                <p className="mt-1 text-body-sm text-ink-2">저장한 루틴을 원하는 순서로 골라 주세요.</p>
             </header>
 
             <TextField
@@ -168,7 +168,7 @@ export default function NewProgramPage() {
                 ) : (
                     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
                         <SortableContext items={selectedIds} strategy={verticalListSortingStrategy}>
-                            <ol aria-label="프로그램 노선" className="flex flex-col">
+                            <ol aria-label="프로그램 순서" className="flex flex-col">
                                 {selectedRoutines.map((routine, index) => {
                                     const next = selectedRoutines[index + 1]
                                     return (
@@ -226,7 +226,7 @@ export default function NewProgramPage() {
                                         onClick={() => toggleRoutine(routine.routineFinalId)}
                                         className={cx(
                                             "flex min-h-11 w-full items-start gap-3 rounded-panel border p-4 text-left transition-[background-color,border-color] duration-150",
-                                            selected ? "border-ink bg-surface" : "border-hairline bg-ground hover:bg-surface",
+                                            selected ? "border-brand bg-tint" : "border-hairline bg-ground hover:bg-surface",
                                         )}
                                     >
                                         <span
@@ -252,7 +252,7 @@ export default function NewProgramPage() {
                                                 </span>
                                             )}
                                             <span className="mt-1 block text-caption text-ink-2 tabular-nums">
-                                                {selected ? `${selectedIndex + 1}번째 역으로 선택됨` : display.savedDateLabel}
+                                                {selected ? `${selectedIndex + 1}번째로 선택됨` : display.savedDateLabel}
                                             </span>
                                         </span>
                                     </button>

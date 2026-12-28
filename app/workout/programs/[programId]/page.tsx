@@ -180,7 +180,7 @@ export default function ProgramDetailPage() {
 
     if (loading) {
         return (
-            <main className="mx-auto flex w-full max-w-[480px] flex-col gap-4 bg-ground px-4 pt-5" aria-busy="true">
+            <main className="mx-auto flex w-full max-w-3xl sm:py-9! flex-col gap-4 bg-ground px-4 pt-5" aria-busy="true">
                 <Skeleton className="h-8 w-2/3" />
                 <Skeleton className="h-40 rounded-panel" />
                 <Skeleton className="h-64 rounded-panel" />
@@ -210,7 +210,7 @@ export default function ProgramDetailPage() {
     }))
 
     return (
-        <main className="mx-auto flex w-full max-w-[480px] flex-col gap-6 bg-ground px-4 pb-10 pt-3">
+        <main className="mx-auto flex w-full max-w-3xl sm:py-9! flex-col gap-6 bg-ground px-4 pb-10 pt-3">
             <header>
                 <Button
                     variant="ghost"
@@ -251,7 +251,7 @@ export default function ProgramDetailPage() {
                     <div className="mt-1">
                         <Tag>{STATUS_LABEL[program.status]}</Tag>
                         <div className="mt-1.5 flex items-start gap-1">
-                            <h1 className="min-w-0 break-words text-title font-bold text-ink">{program.name}</h1>
+                            <h1 className="page-title min-w-0 break-words">{program.name}</h1>
                             <button
                                 type="button"
                                 onClick={() => setEditingName(true)}
@@ -271,13 +271,13 @@ export default function ProgramDetailPage() {
             {isActive && next ? (
                 <Surface tone="sunken" className="flex flex-col gap-4">
                     <div>
-                        <p className="text-body-sm text-ink-2">다음 회차</p>
+                        <p className="text-body-sm font-bold text-brand">다음 운동</p>
                         <div className="mt-1.5">
                             <LineBadge line={nextLine} label={next.targetSplitLabel ? splitLabel(next.targetSplitLabel) : undefined} />
                         </div>
-                        <h2 className="mt-1.5 break-words text-headline font-bold text-ink">{next.title}</h2>
+                        <h2 className="mt-3 break-words text-title font-bold text-ink">{next.title}</h2>
                         <p className="mt-1 text-body-sm text-ink-2 tabular-nums">
-                            {next.position}번째 역
+                            {next.position}번째 루틴
                             {next.estimatedTime ? ` · 약 ${next.estimatedTime}분` : ""}
                         </p>
                     </div>
@@ -285,19 +285,18 @@ export default function ProgramDetailPage() {
                         variant="primary"
                         size="lg"
                         block
-                        line={nextLine}
                         onClick={startNextRoutine}
                         loading={starting}
                         icon={<Play className="size-4" aria-hidden />}
                     >
-                        {starting ? "준비 중" : "출발하기"}
+                        {starting ? "준비 중" : "운동 시작"}
                     </Button>
                 </Surface>
             ) : isCompleted ? (
                 <Surface tone="sunken">
                     <EmptyState
                         icon={<CheckCircle2 aria-hidden />}
-                        title="종점에 도착했어요"
+                        title="프로그램을 마쳤어요"
                         body="프로그램의 모든 회차를 마쳤어요."
                     />
                 </Surface>
@@ -321,8 +320,8 @@ export default function ProgramDetailPage() {
                 </Surface>
             ) : null}
 
-            <Section title="전체 노선">
-                <Route stations={stations} mode="progress" label={`${program.name} 노선`} />
+            <Section title="전체 루틴">
+                <Route stations={stations} mode="progress" label={`${program.name} 순서`} />
             </Section>
 
             {!isArchived && (
@@ -395,7 +394,7 @@ export default function ProgramDetailPage() {
                     </div>
                 }
             >
-                <p className="text-body-sm text-ink-2">새로 시작하면 이 프로그램의 다음 루틴으로 출발해요.</p>
+                <p className="text-body-sm text-ink-2">새로 시작하면 이 프로그램의 다음 루틴을 시작해요.</p>
             </Sheet>
         </main>
     )

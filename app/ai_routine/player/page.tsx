@@ -218,7 +218,7 @@ export default function WorkoutPlayer() {
     }, [workoutStatus])
 
     const scrollToCurrent = useCallback(() => {
-        setTimeout(() => currentStationRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50)
+        currentStationRef.current?.scrollTo({ top: 0, behavior: "instant" })
     }, [])
 
     // Single exit point for rest: reaching zero (with cue), skip, and adjustments down to zero.
@@ -286,7 +286,7 @@ export default function WorkoutPlayer() {
 
     if (workoutStatus === "idle" || !routine) {
         return (
-            <main className="absolute inset-0 flex flex-col gap-3 bg-ground p-4" aria-busy="true">
+            <main className="work-area absolute inset-0 flex flex-col gap-3 bg-ground p-4" aria-busy="true">
                 <span className="sr-only">루틴을 불러오는 중…</span>
                 <Skeleton className="h-6 w-1/2" />
                 <Skeleton className="h-2 w-full" />
@@ -500,7 +500,7 @@ export default function WorkoutPlayer() {
     if (workoutStatus === "saveFailed") {
         const isAuth = failReason === "auth"
         return (
-            <main className="absolute inset-0 flex flex-col justify-center gap-6 bg-ground p-6">
+            <main className="work-area absolute inset-0 flex flex-col justify-center gap-6 bg-ground p-6">
                 <div>
                     <h1 className="text-headline font-bold text-ink">기록을 저장하지 못했어요</h1>
                     <p className="mt-2 text-body text-ink-2">
@@ -530,7 +530,7 @@ export default function WorkoutPlayer() {
 
     if (totalSets === 0) {
         return (
-            <main className="absolute inset-0 flex flex-col justify-center bg-ground p-6">
+            <main className="work-area absolute inset-0 flex flex-col justify-center bg-ground p-6">
                 <EmptyState
                     title="이 루틴에는 진행할 세트가 없어요"
                     body="루틴을 다시 고르거나 편집해서 세트를 추가하세요."
@@ -551,11 +551,11 @@ export default function WorkoutPlayer() {
 
     if (allSetsComplete || finishing) {
         return (
-            <main className="absolute inset-0 flex flex-col bg-ground">
-                <div className="flex flex-1 flex-col justify-center gap-6 overflow-y-auto p-6">
+            <main className="work-area absolute inset-0 flex flex-col bg-ground">
+                <div className="flex flex-1 flex-col justify-safe-center gap-6 overflow-y-auto p-6">
                     <div>
                         <LineBadge line={line} />
-                        <h1 className="mt-3 text-headline font-bold text-ink">{allSetsComplete ? "종점 도착" : "여기서 하차"}</h1>
+                        <h1 className="mt-3 text-headline font-bold text-ink">{allSetsComplete ? "모든 세트를 마쳤어요" : "여기까지 기록할까요?"}</h1>
                         <p className="mt-1 text-body text-ink-2 tabular-nums">
                             {allSetsComplete
                                 ? `${blocks.length}개 운동 · ${totalSets}세트를 모두 마쳤어요.`
@@ -641,9 +641,9 @@ export default function WorkoutPlayer() {
             title: block.exerciseName,
             status,
             content: (
-                <div ref={currentStationRef} className="flex scroll-mt-4 flex-col gap-4">
-                    <div className="flex items-baseline justify-between gap-2">
-                        <p className="text-title-sm font-bold tabular-nums text-ink">
+                <div className="flex min-w-0 flex-col gap-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-title-sm font-bold tabular-nums text-brand">
                             {restRunning ? "다음 " : ""}세트 {currentSetIndex + 1}
                             <span className="font-normal text-ink-2"> / {block.prescription.length}</span>
                         </p>
@@ -654,7 +654,7 @@ export default function WorkoutPlayer() {
                         )}
                     </div>
                     {restRunning ? (
-                        <div>
+                        <div className="rounded-panel bg-tint px-4 py-3 sm:px-6 sm:py-5">
                             <div className="flex items-center justify-between gap-2">
                                 <p className="text-body-sm text-ink-2">{isPaused ? "휴식 일시정지" : "휴식"}</p>
                                 <button
@@ -670,11 +670,11 @@ export default function WorkoutPlayer() {
                             <p
                                 role="timer"
                                 aria-label="남은 휴식 시간"
-                                className={`text-display font-bold tabular-nums ${lastTenSeconds ? "text-danger" : isPaused ? "text-ink-2" : "text-ink"}`}
+                                className={`text-center text-[clamp(4rem,10vw,5.75rem)] leading-none font-extrabold tracking-tight tabular-nums ${lastTenSeconds ? "text-danger" : isPaused ? "text-ink-2" : "text-ink"}`}
                             >
                                 {formatTime(timeLeft)}
                             </p>
-                            <div className="mt-3 grid grid-cols-2 gap-2">
+                            <div className="mt-5 grid grid-cols-2 gap-3">
                                 <Button variant="secondary" size="lg" onClick={() => handleAdjustRest(-REST_ADJUST_SEC)}>
                                     −30초
                                 </Button>
@@ -682,7 +682,7 @@ export default function WorkoutPlayer() {
                                     +30초
                                 </Button>
                             </div>
-                            <p className="mt-3 flex items-baseline gap-1.5 tabular-nums text-ink">
+                            <p className="mt-4 flex items-baseline justify-center gap-1.5 tabular-nums text-ink">
                                 <span className="text-body-sm text-ink-2">다음</span>
                                 <span className="text-title font-bold">
                                     {formatWeight(actual.weightKg, weightUnit)} × {actual.reps}회
@@ -690,15 +690,15 @@ export default function WorkoutPlayer() {
                             </p>
                         </div>
                     ) : (
-                        <div className="flex flex-col gap-2">
+                        <div className="flex flex-col gap-3">
                             <SetLogger actual={actual} unit={weightUnit} line={line} onChange={setActual} />
-                            <p className="text-body-sm text-ink-2 tabular-nums">
+                            <p className="text-center text-body-sm text-ink-2 tabular-nums">
                                 목표 {formatWeight(set.targetWeightKg, weightUnit)} × {set.targetReps}회 · 여유 {set.targetRir}회 남기기 · 끝나면 휴식{" "}
                                 {formatTime(set.targetRestSec)}
                             </p>
                         </div>
                     )}
-                    <ol aria-label="세트" className="flex flex-wrap gap-2">
+                    <ol aria-label="세트" className="flex flex-wrap justify-center gap-2">
                         {block.prescription.map((s, si) => {
                             const done = checkedSets.has(setKey(bi, si))
                             const isNext = si === currentSetIndex
@@ -710,7 +710,7 @@ export default function WorkoutPlayer() {
                                         onClick={() => toggleSet(bi, si, s.targetRestSec)}
                                         aria-pressed={done}
                                         aria-label={`${si + 1}세트 ${formatWeight(chipActual.weightKg, weightUnit)} ${chipActual.reps}회 ${done ? "완료 취소" : "완료"}`}
-                                        className="flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-full border-[3px] px-3 text-body-sm font-bold tabular-nums transition-colors duration-150"
+                                        className="flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-full border-2 px-2.5 text-body-sm font-bold tabular-nums transition-colors duration-150"
                                         style={{
                                             borderColor: done || isNext ? ROUTE_LINE_COLOR_VAR[line] : "var(--color-rail)",
                                             background: done ? ROUTE_LINE_COLOR_VAR[line] : "var(--color-ground)",
@@ -725,7 +725,7 @@ export default function WorkoutPlayer() {
                         })}
                     </ol>
                     {block.exerciseRationale && (
-                        <details className="group text-body-sm text-ink-2">
+                        <details className="group border-t border-hairline pt-1 text-body-sm text-ink-2">
                             <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1 font-medium text-ink [&::-webkit-details-marker]:hidden">
                                 이 운동을 고른 이유
                                 <ChevronDown className="size-4 text-ink-2 transition-transform duration-150 group-open:rotate-180" aria-hidden />
@@ -741,22 +741,22 @@ export default function WorkoutPlayer() {
     const currentActual = currentSet ? actualFor(actuals, blocks[currentBlockIndex], currentBlockIndex, currentSetIndex) : null
 
     return (
-        <main className="absolute inset-0 flex flex-col overflow-hidden bg-ground">
+        <main className="page-width absolute inset-0 flex flex-col overflow-hidden bg-ground">
             <p role="status" aria-live="polite" className="sr-only">
                 {announcement}
             </p>
-            <header className="shrink-0 border-b border-hairline px-4 pb-3 pt-3">
-                <div className="flex items-center gap-2">
+            <header className="shrink-0 py-2 sm:py-4">
+                <div className="flex items-center gap-1 sm:gap-2">
                     <button
                         type="button"
                         onClick={() => setExitOpen(true)}
                         aria-label="운동 나가기"
-                        className="-ml-2 inline-flex size-11 shrink-0 items-center justify-center rounded-control text-ink-2 hover:bg-surface"
+                        className="inline-flex size-11 shrink-0 items-center justify-center rounded-control text-ink-2 hover:bg-surface"
                     >
                         <X className="size-5" aria-hidden />
                     </button>
-                    <LineBadge line={line} />
-                    <h1 className="min-w-0 flex-1 truncate text-body font-bold text-ink">{routine.summaryTitle || "오늘의 루틴"}</h1>
+                    <LineBadge line={line} className="max-[360px]:hidden" />
+                    <h1 className="line-clamp-2 min-w-0 flex-1 text-body-sm font-bold text-ink sm:text-body">{routine.summaryTitle || "오늘의 루틴"}</h1>
                     <span className="shrink-0 text-body-sm text-ink-2 tabular-nums">
                         <span className="font-bold text-ink">{doneCount}</span> / {totalSets}
                         <span className="sr-only"> 세트 완료</span>
@@ -764,13 +764,13 @@ export default function WorkoutPlayer() {
                     <button
                         type="button"
                         onClick={() => setEndOpen(true)}
-                        className="-mr-2 inline-flex min-h-11 shrink-0 items-center rounded-control px-2.5 text-body-sm font-bold text-ink hover:bg-surface"
+                        className="inline-flex min-h-11 shrink-0 items-center rounded-control px-2.5 text-body-sm font-bold text-ink hover:bg-surface"
                     >
                         운동 종료
                     </button>
                 </div>
                 <div
-                    className="mt-3 h-1 overflow-hidden rounded-full bg-hairline"
+                    className="mt-2 h-1.5 overflow-hidden rounded-full bg-hairline"
                     role="progressbar"
                     aria-label="전체 진행률"
                     aria-valuemin={0}
@@ -784,11 +784,26 @@ export default function WorkoutPlayer() {
                 </div>
             </header>
 
-            <div className="flex-1 overflow-y-auto px-4 py-5">
-                <Route label={`${routine.summaryTitle || "오늘의 루틴"} 진행 노선`} line={line} mode="progress" stations={stations} />
+            <div ref={currentStationRef} className="min-h-0 flex-1 overflow-y-auto">
+                <div className="mx-auto grid max-w-xl items-start gap-6 py-4 min-[896px]:max-w-none min-[896px]:grid-cols-[1.55fr_1fr] min-[896px]:gap-14 min-[896px]:py-8">
+                    <section className="min-w-0" aria-label="현재 운동">
+                        <h2 className="page-title mb-1.5">{stations[currentBlockIndex]?.title}</h2>
+                        {stations[currentBlockIndex]?.content}
+                    </section>
+                    <section className="min-w-0 border-t border-hairline py-5 min-[896px]:rounded-panel min-[896px]:border-0 min-[896px]:bg-surface min-[896px]:p-6">
+                        <h2 className="mb-5 flex items-baseline justify-between gap-3 text-title-sm font-bold">
+                            운동 순서
+                            <span className="text-body-sm text-ink-2 tabular-nums">{currentBlockIndex + 1} / {blocks.length}</span>
+                        </h2>
+                        <Route label="오늘의 운동 순서" line={line} mode="progress"
+                            stations={stations.map(({key, title, meta, status}) => ({
+                                key, title, status, meta: status === "current" ? "진행 중" : meta,
+                            }))} />
+                    </section>
+                </div>
             </div>
 
-            <footer className="shrink-0 border-t border-hairline bg-ground px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
+            <footer className="mx-auto w-full max-w-xl shrink-0 border-t border-hairline bg-ground pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
                 {restRunning ? (
                     <div className="grid grid-cols-[auto_1fr] gap-2">
                         <Button
@@ -799,12 +814,12 @@ export default function WorkoutPlayer() {
                         >
                             {isPaused ? "재개" : "일시정지"}
                         </Button>
-                        <Button variant="primary" size="lg" block line={line} onClick={() => endRest(false)}>
+                        <Button variant="primary" size="lg" block onClick={() => endRest(false)}>
                             휴식 끝내기
                         </Button>
                     </div>
                 ) : (
-                    <Button variant="primary" size="lg" block line={line} onClick={completeCurrentSet} disabled={!currentSet}>
+                    <Button variant="primary" size="lg" block className="min-h-16 text-[1.125rem]" icon={<Check size={22} aria-hidden />} onClick={completeCurrentSet} disabled={!currentSet}>
                         {currentSet && currentActual
                             ? `세트 ${currentSetIndex + 1} 완료 · ${formatWeight(currentActual.weightKg, weightUnit)} × ${currentActual.reps}`
                             : "완료"}

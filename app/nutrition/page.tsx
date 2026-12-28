@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
+import NutritionOverview from "@/app/components/NutritionOverview"
 import { Plus, Sparkles } from "lucide-react"
 import dietApiClient from "@/lib/api/diet/dietApiClient"
 import nutritionTargetApiClient from "@/lib/api/nutrition/nutritionTargetApiClient"
@@ -22,8 +23,15 @@ function formatKcal(value: number): string {
 /** Same meter as the home diet card: ink fill, danger once over the goal. */
 function Meter({ value, warn, label }: { value: number; warn: boolean; label: string }) {
     return (
-        <div className="h-1.5 overflow-hidden rounded-full bg-hairline" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value)}>
-            <div className={`h-full rounded-full ${warn ? "bg-danger" : "bg-ink"}`} style={{ width: `${Math.min(value, 100)}%` }} />
+        <div
+            className="h-1.5 overflow-hidden rounded-full bg-hairline"
+            role="meter"
+            aria-label={label}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(value)}
+        >
+            <div className={`h-full rounded-full ${warn ? "bg-danger" : "bg-brand"}`} style={{ width: `${Math.min(value, 100)}%` }} />
         </div>
     )
 }
@@ -72,7 +80,7 @@ export default function NutritionPage() {
     const fetchTarget = useCallback(() => nutritionTargetApiClient.getTarget(), [])
     const fetchWeekly = useCallback(
         () => dietApiClient.getDailySummary(weekRange.start, weekRange.end).then((rows) => rows ?? []),
-        [weekRange.start, weekRange.end],
+        [weekRange.start, weekRange.end]
     )
 
     const [summaryState, reloadSummary] = useSectionLoad<DietSummaryResponse>(fetchSummary)
@@ -102,13 +110,9 @@ export default function NutritionPage() {
         setListRefreshKey((k) => k + 1)
     }, [reloadSummary, reloadWeekly])
 
-    const summary = summaryState.status === "ready" ? summaryState.data : null
     const target = targetState.status === "ready" ? targetState.data : null
-    const totalKcal = summary?.totalKcal ?? 0
     const kcalGoal = target?.kcalGoal ?? null
     const hasKcalGoal = kcalGoal != null && kcalGoal > 0
-    const remainingKcal = hasKcalGoal ? kcalGoal - totalKcal : null
-    const dailyPercent = hasKcalGoal ? Math.min((totalKcal / kcalGoal) * 100, 100) : 0
 
     const weeklyRows = weeklyState.status === "ready" ? weeklyState.data : []
     const weeklyTotal = weeklyRows.reduce((total, row) => total + row.totalKcal, 0)
@@ -134,13 +138,13 @@ export default function NutritionPage() {
     )
 
     return (
-        <div className="flex flex-1 flex-col gap-7 bg-ground px-4 pb-24 pt-5">
+        <main className="page-width page-body">
             {showManualModal && (
                 <ManualEntryModal defaultDate={today} onClose={() => setShowManualModal(false)} onSaved={handleManualSaved} />
             )}
 
-            <div className="flex items-center justify-between gap-3">
-                <h1 className="text-title font-bold text-ink">영양</h1>
+            <div className="mb-5 flex items-center justify-between gap-3">
+                <h1 className="page-title">식단과 영양</h1>
                 <Link
                     href="/my?tab=nutrition"
                     className="inline-flex min-h-11 items-center px-1 text-body-sm font-bold text-ink underline underline-offset-2"
@@ -149,114 +153,101 @@ export default function NutritionPage() {
                 </Link>
             </div>
 
-            <Section title="오늘 영양">
-                {summaryState.status === "loading" ? (
-                    <Surface className="flex flex-col gap-3" aria-busy="true">
-                        <Skeleton className="h-8 w-36" />
-                        <Skeleton className="h-1.5 w-full" />
-                        <Skeleton className="h-12 w-full" />
-                    </Surface>
-                ) : summaryState.status === "error" ? (
-                    <>
-                        <RetryNotice title="오늘 영양 합계를 불러오지 못했어요" onRetry={reloadSummary} />
-                        {actions}
-                    </>
-                ) : (
-                    <Surface className="flex flex-col gap-4">
-                        <div className="flex flex-col gap-2">
-                            <p className="flex items-baseline gap-1.5">
-                                <span className="text-headline font-bold tabular-nums text-ink">{totalKcal.toLocaleString()}</span>
-                                <span className="text-body-sm tabular-nums text-ink-2">
-                                    {hasKcalGoal ? `/ ${kcalGoal.toLocaleString()} kcal` : "kcal"}
-                                </span>
-                            </p>
-                            {hasKcalGoal ? (
-                                <>
-                                    <Meter label="목표 대비 칼로리" value={dailyPercent} warn={totalKcal > kcalGoal} />
-                                    <p className={`text-body-sm font-medium tabular-nums ${remainingKcal! >= 0 ? "text-ink-2" : "text-danger-ink"}`}>
-                                        {remainingKcal! >= 0
-                                            ? `${formatKcal(remainingKcal!)} 남았어요`
-                                            : `${formatKcal(Math.abs(remainingKcal!))} 넘었어요`}
-                                    </p>
-                                </>
-                            ) : targetState.status === "error" ? (
-                                <p className="flex flex-wrap items-center gap-x-2 text-caption text-danger-ink">
-                                    목표 칼로리를 불러오지 못했어요.
-                                    <button type="button" onClick={reloadTarget} className="inline-flex min-h-11 items-center font-bold underline underline-offset-2">
-                                        다시 불러오기
-                                    </button>
-                                </p>
-                            ) : targetState.status === "loading" ? (
+            <div className="page-grid">
+                <div className="page-stack">
+                    <Section title="오늘 영양" className="min-[896px]:pt-2">
+                        {summaryState.status === "loading" ? (
+                            <Surface className="flex flex-col gap-3" aria-busy="true">
+                                <Skeleton className="h-8 w-36" />
                                 <Skeleton className="h-1.5 w-full" />
-                            ) : (
-                                <p className="text-caption text-ink-2">
-                                    목표 칼로리를 정하면 목표 대비 섭취량을 볼 수 있어요. {goalLink}
-                                </p>
-                            )}
-                        </div>
+                                <Skeleton className="h-12 w-full" />
+                            </Surface>
+                        ) : summaryState.status === "error" ? (
+                            <>
+                                <RetryNotice title="오늘 영양 합계를 불러오지 못했어요" onRetry={reloadSummary} />
+                                {actions}
+                            </>
+                        ) : (
+                            <Surface className="flex flex-col gap-4">
+                                <NutritionOverview summary={summaryState.data} target={target} />
+                                {!hasKcalGoal &&
+                                    (targetState.status === "error" ? (
+                                        <p className="flex flex-wrap items-center gap-x-2 text-caption text-danger-ink">
+                                            목표 칼로리를 불러오지 못했어요.
+                                            <button
+                                                type="button"
+                                                onClick={reloadTarget}
+                                                className="inline-flex min-h-11 items-center font-bold underline underline-offset-2"
+                                            >
+                                                다시 불러오기
+                                            </button>
+                                        </p>
+                                    ) : targetState.status === "loading" ? (
+                                        <Skeleton className="h-1.5 w-full" />
+                                    ) : (
+                                        <p className="text-caption text-ink-2">
+                                            목표 칼로리를 정하면 목표 대비 섭취량을 볼 수 있어요. {goalLink}
+                                        </p>
+                                    ))}
+                                {actions}
+                            </Surface>
+                        )}
+                    </Section>
 
-                        <div className="grid grid-cols-3 gap-2 border-t border-hairline pt-3">
-                            {[
-                                ["탄수화물", summary?.totalCarbsG ?? 0],
-                                ["단백질", summary?.totalProteinG ?? 0],
-                                ["지방", summary?.totalFatG ?? 0],
-                            ].map(([label, value]) => (
-                                <div key={label} className="flex flex-col">
-                                    <span className="text-caption text-ink-2">{label}</span>
+                    <Section title="이번 주 칼로리">
+                        {weeklyState.status === "loading" || targetState.status === "loading" ? (
+                            <Surface className="flex flex-col gap-3" aria-busy="true">
+                                <Skeleton className="h-5 w-52" />
+                                <Skeleton className="h-1.5 w-full" />
+                            </Surface>
+                        ) : weeklyState.status === "error" ? (
+                            <RetryNotice title="이번 주 기록을 불러오지 못했어요" onRetry={reloadWeekly} />
+                        ) : targetState.status === "error" ? (
+                            <RetryNotice title="목표 칼로리를 불러오지 못했어요" onRetry={reloadTarget} />
+                        ) : weeklyGoal ? (
+                            <Surface className="flex flex-col gap-2">
+                                <p className="flex flex-wrap items-baseline gap-x-1.5">
                                     <span className="text-title-sm font-bold tabular-nums text-ink">
-                                        {value}
-                                        <span className="ml-0.5 text-caption font-normal text-ink-2">g</span>
+                                        {Math.round(weeklyTotal).toLocaleString()}
                                     </span>
+                                    <span className="text-body-sm tabular-nums text-ink-2">/ {formatKcal(weeklyGoal)}</span>
+                                </p>
+                                <Meter label="이번 주 지난 날짜 목표 대비 칼로리" value={weeklyPercent} warn={weeklyTotal > weeklyGoal} />
+                                <p className="text-caption tabular-nums text-ink-2">
+                                    {weekRange.start} ~ {weekRange.end} · 오늘까지 {daysElapsed}일 목표 기준
+                                </p>
+                            </Surface>
+                        ) : (
+                            <Surface className="flex flex-col gap-3">
+                                <div>
+                                    <p className="text-body font-bold text-ink">목표 칼로리가 아직 없어요</p>
+                                    <p className="mt-0.5 text-body-sm text-ink-2">
+                                        목표를 정하면 이번 주 섭취량을 목표와 비교할 수 있어요.
+                                    </p>
                                 </div>
-                            ))}
-                        </div>
+                                <ButtonLink href="/my?tab=nutrition" variant="secondary" className="self-start">
+                                    목표 정하기
+                                </ButtonLink>
+                            </Surface>
+                        )}
+                    </Section>
+                </div>
+                <div className="page-stack">
+                    <section>
+                        <NutritionTab
+                            date={today}
+                            hideSummary
+                            title="오늘 식단 기록"
+                            dataRefreshKey={listRefreshKey}
+                            onRefresh={refreshAggregates}
+                        />
+                    </section>
 
-                        {actions}
-                    </Surface>
-                )}
-            </Section>
-
-            <Section title="이번 주 칼로리">
-                {weeklyState.status === "loading" || targetState.status === "loading" ? (
-                    <Surface className="flex flex-col gap-3" aria-busy="true">
-                        <Skeleton className="h-5 w-52" />
-                        <Skeleton className="h-1.5 w-full" />
-                    </Surface>
-                ) : weeklyState.status === "error" ? (
-                    <RetryNotice title="이번 주 기록을 불러오지 못했어요" onRetry={reloadWeekly} />
-                ) : targetState.status === "error" ? (
-                    <RetryNotice title="목표 칼로리를 불러오지 못했어요" onRetry={reloadTarget} />
-                ) : weeklyGoal ? (
-                    <Surface className="flex flex-col gap-2">
-                        <p className="flex flex-wrap items-baseline gap-x-1.5">
-                            <span className="text-title-sm font-bold tabular-nums text-ink">{Math.round(weeklyTotal).toLocaleString()}</span>
-                            <span className="text-body-sm tabular-nums text-ink-2">/ {formatKcal(weeklyGoal)}</span>
-                        </p>
-                        <Meter label="이번 주 지난 날짜 목표 대비 칼로리" value={weeklyPercent} warn={weeklyTotal > weeklyGoal} />
-                        <p className="text-caption tabular-nums text-ink-2">
-                            {weekRange.start} ~ {weekRange.end} · 오늘까지 {daysElapsed}일 목표 기준
-                        </p>
-                    </Surface>
-                ) : (
-                    <Surface className="flex flex-col gap-3">
-                        <div>
-                            <p className="text-body font-bold text-ink">목표 칼로리가 아직 없어요</p>
-                            <p className="mt-0.5 text-body-sm text-ink-2">목표를 정하면 이번 주 섭취량을 목표와 비교할 수 있어요.</p>
-                        </div>
-                        <ButtonLink href="/my?tab=nutrition" variant="secondary" className="self-start">
-                            목표 정하기
-                        </ButtonLink>
-                    </Surface>
-                )}
-            </Section>
-
-            <section>
-                <NutritionTab date={today} hideSummary title="오늘 식단 기록" dataRefreshKey={listRefreshKey} onRefresh={refreshAggregates} />
-            </section>
-
-            <Section title="식단 캘린더">
-                <NutritionCalendarSection refreshKey={calendarRefreshKey} onDataChanged={handleCalendarChanged} />
-            </Section>
-        </div>
+                    <Section title="식단 캘린더">
+                        <NutritionCalendarSection refreshKey={calendarRefreshKey} onDataChanged={handleCalendarChanged} />
+                    </Section>
+                </div>
+            </div>
+        </main>
     )
 }

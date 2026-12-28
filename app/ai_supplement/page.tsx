@@ -1,5 +1,7 @@
 "use client"
 
+import ChatPrompts from "@/app/components/ChatPrompts"
+
 import { useState, useRef, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { ChevronDown, ExternalLink, Loader2, Mic, Pill, RotateCcw, Send, SquarePen, StopCircle, X } from "lucide-react"
@@ -263,12 +265,6 @@ export default function SupplementChatPage() {
     const audioChunksRef = useRef<BlobPart[]>([])
     const mountedRef = useRef(true)
 
-    // 드래그 스크롤(Drag-to-Scroll)을 위한 상태 및 Ref
-    const scrollRef = useRef<HTMLDivElement>(null)
-    const [isDragging, setIsDragging] = useState(false)
-    const [startX, setStartX] = useState(0)
-    const [scrollLeft, setScrollLeft] = useState(0)
-
     // sessionStorage is read after mount so the server render and the first client render match.
     useEffect(() => {
         const restored = restoreMessages()
@@ -296,7 +292,7 @@ export default function SupplementChatPage() {
 
     // 새 메시지가 추가될 때마다 맨 아래로 스크롤
     useEffect(() => {
-        messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
+        if (messages.length > 1) messagesEndRef.current?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" })
     }, [messages, isLoading])
 
     // ==========================================
@@ -476,25 +472,6 @@ export default function SupplementChatPage() {
         else router.push("/")
     }
 
-    const onDragStart = (e: React.MouseEvent) => {
-        if (!scrollRef.current) return
-        setIsDragging(true)
-        setStartX(e.pageX - scrollRef.current.offsetLeft)
-        setScrollLeft(scrollRef.current.scrollLeft)
-    }
-
-    const onDragEnd = () => {
-        setIsDragging(false)
-    }
-
-    const onDragMove = (e: React.MouseEvent) => {
-        if (!isDragging || !scrollRef.current) return
-        e.preventDefault()
-        const x = e.pageX - scrollRef.current.offsetLeft
-        const walk = (x - startX) * 1.5
-        scrollRef.current.scrollLeft = scrollLeft - walk
-    }
-
     const toggleMessageSources = (messageId: string) => {
         setExpandedSourceMessageIds((prev) => {
             const next = new Set(prev)
@@ -507,11 +484,11 @@ export default function SupplementChatPage() {
     const canSend = !isLoading && inputText.trim().length > 0 && !isRecording && !isSttLoading
 
     return (
-        <div className="flex h-full min-h-0 w-full flex-1 flex-col bg-ground">
+        <div className="work-area flex h-full min-h-0 flex-1 flex-col bg-ground">
             {/* 헤더 */}
             <header className="flex shrink-0 items-center justify-between gap-3 border-b border-hairline px-4 py-3">
                 <div className="flex min-w-0 items-center gap-3">
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-control bg-surface text-ink">
+                    <span className="flex size-10 shrink-0 items-center justify-center rounded-control bg-tint text-brand">
                         <Pill className="size-5" aria-hidden />
                     </span>
                     <div className="min-w-0">
@@ -543,12 +520,15 @@ export default function SupplementChatPage() {
 
             {/* 대화 기록 */}
             <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4" aria-live="polite">
-                {messages.map((msg) => (
+                {messages.length === 1 && messages[0].id === WELCOME_MESSAGE.id ? (
+                    <ChatPrompts image="supplements" title="무엇이 궁금하세요?" description={messages[0].content}
+                        examples={SUGGESTED_QUESTIONS} onSelect={(q) => handleSendMessage(q, false)} />
+                ) : messages.map((msg) => (
                     <div key={msg.id} className={cx("flex", msg.role === "user" ? "justify-end" : "justify-start")}>
                         <div
                             className={cx(
-                                "max-w-[85%] rounded-panel px-4 py-3 text-body",
-                                msg.role === "user" ? "whitespace-pre-wrap bg-ink text-white" : "whitespace-pre-wrap bg-surface text-ink",
+                                "min-w-0 max-w-[91%] [overflow-wrap:anywhere] rounded-panel px-4 py-3 text-body",
+                                msg.role === "user" ? "whitespace-pre-wrap rounded-br-sm bg-brand text-white" : "whitespace-pre-wrap rounded-bl-sm bg-surface text-ink",
                             )}
                         >
                             {msg.role === "ai" && <span className="sr-only">코치: </span>}
@@ -603,38 +583,13 @@ export default function SupplementChatPage() {
 
             {/* 하단 입력 */}
             <div className="shrink-0 border-t border-hairline bg-ground pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
-                {messages.length === 1 && (
-                    <div
-                        ref={scrollRef}
-                        onMouseDown={onDragStart}
-                        onMouseLeave={onDragEnd}
-                        onMouseUp={onDragEnd}
-                        onMouseMove={onDragMove}
-                        className={cx(
-                            "mb-3 flex select-none gap-2 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-                            isDragging ? "cursor-grabbing" : "cursor-grab",
-                        )}
-                    >
-                        {SUGGESTED_QUESTIONS.map((q, idx) => (
-                            <button
-                                key={idx}
-                                type="button"
-                                onClick={() => handleSendMessage(q, false)}
-                                className="inline-flex min-h-11 shrink-0 items-center rounded-control border border-rail bg-ground px-3.5 text-body-sm text-ink hover:border-ink-3"
-                            >
-                                {q}
-                            </button>
-                        ))}
-                    </div>
-                )}
-
                 <div className="px-4">
                     {voiceError && (
                         <Notice tone="danger" title="음성 입력 문제" className="mb-3">
                             {voiceError}
                         </Notice>
                     )}
-                    <div className="flex items-end gap-2">
+                    <div className="chat-composer">
                         <button
                             type="button"
                             onClick={isRecording ? stopRecording : startRecording}
@@ -657,7 +612,7 @@ export default function SupplementChatPage() {
                             value={inputText}
                             onChange={(e) => setInputText(e.target.value)}
                             onKeyDown={(e) => {
-                                if (e.key === "Enter" && !e.shiftKey) {
+                                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                                     e.preventDefault()
                                     if (canSend) {
                                         handleSendMessage()
@@ -675,7 +630,7 @@ export default function SupplementChatPage() {
                             onClick={() => handleSendMessage()}
                             disabled={!canSend}
                             aria-label="질문 보내기"
-                            className="inline-flex size-11 shrink-0 items-center justify-center rounded-control bg-ink text-white transition-[filter] duration-150 hover:brightness-110 disabled:cursor-not-allowed disabled:bg-rail"
+                            className="inline-flex size-11 shrink-0 items-center justify-center rounded-control bg-brand text-white transition-[filter] duration-150 hover:brightness-110 disabled:cursor-not-allowed disabled:bg-rail"
                         >
                             <Send className="size-5" aria-hidden />
                         </button>

@@ -47,86 +47,95 @@ export default function Profile({ profile, logout, onEdit }: ProfileProps) {
     const hasImage = Boolean(profile.profileImageUrl)
 
     return (
-        <div className="flex w-full flex-col gap-8 py-2">
-            <div className="flex flex-col items-center text-center">
-                {hasImage ? (
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-6 min-[1080px]:grid-cols-2">
+            <div className="flex min-w-0 flex-col gap-5 rounded-panel bg-surface p-5 sm:p-7">
+                <div className="flex flex-col items-center text-center">
+                    {hasImage ? (
+                        <button
+                            type="button"
+                            onClick={toggleImageModal}
+                            aria-label="프로필 사진 크게 보기"
+                            className="flex size-24 items-center justify-center overflow-hidden rounded-full bg-ground"
+                        >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={profile.profileImageUrl ?? undefined} alt="" className="size-full object-cover" />
+                        </button>
+                    ) : (
+                        <div className="flex size-24 items-center justify-center rounded-full bg-ground">
+                            <User className="size-12 text-brand" aria-hidden />
+                        </div>
+                    )}
                     <button
                         type="button"
-                        onClick={toggleImageModal}
-                        aria-label="프로필 사진 크게 보기"
-                        className="flex size-24 items-center justify-center overflow-hidden rounded-full border border-hairline bg-surface"
-                    >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={profile.profileImageUrl ?? undefined} alt="" className="size-full object-cover" />
-                    </button>
-                ) : (
-                    <div className="flex size-24 items-center justify-center rounded-full border border-hairline bg-surface">
-                        <User className="size-12 text-ink-3" aria-hidden />
-                    </div>
-                )}
-                <button
-                    type="button"
-                    className="mt-4 min-h-11 rounded-control px-2 text-title font-bold text-ink hover:bg-surface"
-                    aria-label={isNickName ? `${profile.name}, 눌러서 닉네임 보기` : `${profile.nickname ?? "닉네임 없음"}, 눌러서 이름 보기`}
-                    onClick={() => {
-                        if (!profile.nickname) {
-                            toast.error("프로필 수정에서 닉네임을 먼저 정해 주세요.")
-                            return
+                        className="mt-4 min-h-11 max-w-full rounded-control px-2 text-title font-bold text-ink hover:bg-surface"
+                        aria-label={
+                            isNickName ? `${profile.name}, 눌러서 닉네임 보기` : `${profile.nickname ?? "닉네임 없음"}, 눌러서 이름 보기`
                         }
+                        onClick={() => {
+                            if (!profile.nickname) {
+                                toast.error("프로필 수정에서 닉네임을 먼저 정해 주세요.")
+                                return
+                            }
 
-                        setIsNickname(!isNickName)
-                    }}
-                >
-                    {isNickName ? profile?.name : profile.nickname}
-                </button>
-                <p className="text-body-sm text-ink-2">{profile?.email}</p>
-            </div>
-
-            <Button variant="secondary" block icon={<Edit3 className="size-4" aria-hidden />} onClick={onEdit}>
-                프로필 수정하기
-            </Button>
-
-            <Section title="소셜 계정 연동">
-                <div className="flex flex-col gap-2">
-                    <SocialButton
-                        provider="kakao"
-                        imageSrc="/images/kakao.png"
-                        onClick={handleSocialLogin}
-                        isLinked={profile.linkedProviders?.includes("kakao")}
-                        isConnect={!profile.linkedProviders?.includes("kakao")}
-                    />
-                    <SocialButton
-                        provider="naver"
-                        imageSrc="/images/naver.png"
-                        onClick={handleSocialLogin}
-                        isLinked={profile.linkedProviders?.includes("naver")}
-                        isConnect={!profile.linkedProviders?.includes("naver")}
-                    />
-                    <SocialButton
-                        provider="google"
-                        imageSrc="/images/google.png"
-                        onClick={handleSocialLogin}
-                        isLinked={profile.linkedProviders?.includes("google")}
-                        isConnect={!profile.linkedProviders?.includes("google")}
-                    />
+                            setIsNickname(!isNickName)
+                        }}
+                    >
+                        {isNickName ? profile?.name : profile.nickname}
+                    </button>
+                    <p className="max-w-full [overflow-wrap:anywhere] text-body-sm text-ink-2">{profile?.email}</p>
                 </div>
-            </Section>
 
-            <div className="flex flex-col gap-2 border-t border-hairline pt-6">
-                {isAdmin && (
-                    <Button variant="secondary" block icon={<ShieldCheck className="size-4" aria-hidden />} onClick={() => router.push("/admin")}>
-                        관리자 페이지 열기
-                    </Button>
-                )}
-                <button
-                    type="button"
-                    onClick={logout}
-                    className="inline-flex min-h-11 w-full items-center justify-center rounded-control text-body-sm font-bold text-danger-ink transition-colors hover:bg-danger-bg"
-                >
-                    로그아웃
-                </button>
+                <Button variant="secondary" block icon={<Edit3 className="size-4" aria-hidden />} onClick={onEdit}>
+                    프로필 수정하기
+                </Button>
             </div>
+            <div className="flex min-w-0 flex-col gap-6">
+                <Section title="소셜 계정 연동">
+                    <div className="flex flex-col gap-2">
+                        <SocialButton
+                            provider="kakao"
+                            imageSrc="/images/kakao.png"
+                            onClick={handleSocialLogin}
+                            isLinked={profile.linkedProviders?.includes("kakao")}
+                            isConnect={!profile.linkedProviders?.includes("kakao")}
+                        />
+                        <SocialButton
+                            provider="naver"
+                            imageSrc="/images/naver.png"
+                            onClick={handleSocialLogin}
+                            isLinked={profile.linkedProviders?.includes("naver")}
+                            isConnect={!profile.linkedProviders?.includes("naver")}
+                        />
+                        <SocialButton
+                            provider="google"
+                            imageSrc="/images/google.png"
+                            onClick={handleSocialLogin}
+                            isLinked={profile.linkedProviders?.includes("google")}
+                            isConnect={!profile.linkedProviders?.includes("google")}
+                        />
+                    </div>
+                </Section>
 
+                <div className="flex flex-col gap-2 border-t border-hairline pt-6">
+                    {isAdmin && (
+                        <Button
+                            variant="secondary"
+                            block
+                            icon={<ShieldCheck className="size-4" aria-hidden />}
+                            onClick={() => router.push("/admin")}
+                        >
+                            관리자 페이지 열기
+                        </Button>
+                    )}
+                    <button
+                        type="button"
+                        onClick={logout}
+                        className="inline-flex min-h-11 w-full items-center justify-center rounded-control text-body-sm font-bold text-danger-ink transition-colors hover:bg-danger-bg"
+                    >
+                        로그아웃
+                    </button>
+                </div>
+            </div>
             {hasImage && (
                 <Sheet open={isImageModalOpen} onClose={toggleImageModal} title="프로필 사진">
                     <Image

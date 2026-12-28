@@ -10,13 +10,13 @@ type Size = "md" | "lg"
 type StyleProps = {
     variant?: Variant
     size?: Size
-    /** Colors a primary button with a route line; defaults to ink. */
+    /** Colors a primary button with a route line; defaults to brand. */
     line?: RouteLine
     block?: boolean
 }
 
 const VARIANT: Record<Variant, string> = {
-    primary: "bg-[var(--btn-fill)] text-white hover:brightness-110 active:brightness-95",
+    primary: "bg-[var(--btn-fill)] text-white hover:brightness-95 active:brightness-95",
     secondary: "border border-rail bg-ground text-ink hover:bg-surface active:bg-hairline",
     ghost: "text-ink hover:bg-surface active:bg-hairline",
     danger: "bg-danger text-white hover:brightness-110 active:brightness-95",
@@ -24,13 +24,13 @@ const VARIANT: Record<Variant, string> = {
 }
 
 const SIZE: Record<Size, string> = {
-    md: "min-h-11 px-4 text-body-sm",
-    lg: "min-h-13 px-5 text-body",
+    md: "min-h-11 px-3 text-body-sm",
+    lg: "min-h-14 px-4 text-body",
 }
 
 function buttonClass({ variant = "secondary", size = "md", block }: StyleProps, className?: string) {
     return cx(
-        "inline-flex items-center justify-center gap-2 rounded-control font-bold transition-[background-color,filter] duration-150 disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40",
+        "inline-flex min-w-0 items-center justify-center gap-1.5 text-center rounded-control font-bold transition-[background-color,filter] duration-150 disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40",
         VARIANT[variant],
         SIZE[size],
         block && "w-full",
@@ -40,7 +40,7 @@ function buttonClass({ variant = "secondary", size = "md", block }: StyleProps, 
 
 function fillStyle(variant: Variant | undefined, line: RouteLine | undefined, style?: CSSProperties) {
     if (variant !== "primary") return style
-    return { "--btn-fill": line ? ROUTE_LINE_COLOR_VAR[line] : "var(--color-ink)", ...style } as CSSProperties
+    return { "--btn-fill": line ? ROUTE_LINE_COLOR_VAR[line] : "var(--color-brand)", ...style } as CSSProperties
 }
 
 type ButtonProps = StyleProps &

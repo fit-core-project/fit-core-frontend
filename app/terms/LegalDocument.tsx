@@ -17,7 +17,7 @@ export function LegalSection({ title, children }: { title: string; children: Rea
 /** Shared frame for /terms and /privacy: one column, readable body text, links back into the app. */
 export function LegalDocument({ title, summary, children }: { title: string; summary: string; children: ReactNode }) {
     return (
-        <article className="mx-auto flex w-full max-w-[480px] flex-col gap-8 bg-ground px-4 pb-24 pt-6">
+        <article className="mx-auto flex w-full max-w-3xl flex-col gap-8 bg-ground px-4 pb-24 pt-6">
             <header className="flex flex-col gap-2">
                 <h1 className="text-headline font-bold text-ink">{title}</h1>
                 <p className="text-body text-ink-2">{summary}</p>

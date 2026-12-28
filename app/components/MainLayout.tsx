@@ -27,7 +27,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
     const showLogs = !IS_PROD && SHOW_DEV_LOGS && !!token && demoReady
 
     return (
-        <main className="flex h-full w-full justify-center overflow-hidden">
+        <div className="flex h-full w-full justify-center overflow-hidden">
             <OnboardingGate />
             <OfflineBanner />
             {showLogs && (
@@ -45,6 +45,6 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
                     accentClassName="bg-sky-400"
                 />
             )}
-        </main>
+        </div>
     )
 }

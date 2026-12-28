@@ -31,7 +31,7 @@ function dayColor(row: DietDailyAggregationResponse | undefined, kcalGoal: numbe
         case "under":
             return "bg-ink-2 text-white"
         default:
-            return "bg-ink text-white"
+            return "bg-line-pull text-white"
     }
 }
 
@@ -201,7 +201,7 @@ export default function NutritionCalendarSection({ refreshKey = 0, onDataChanged
                                 aria-pressed={isSelected}
                                 aria-current={isToday ? "date" : undefined}
                                 aria-label={`${month}월 ${day}일, ${dayStatus(row, target?.kcalGoal)}${isToday ? ", 오늘" : ""}`}
-                                className={`mx-auto flex size-11 items-center justify-center rounded-full text-body-sm tabular-nums transition-colors ${color} ${
+                                className={`mx-auto flex h-11 w-full max-w-11 items-center justify-center rounded-full text-body-sm tabular-nums transition-colors ${color} ${
                                     isSelected ? "outline-2 outline-offset-2 outline-ink" : ""
                                 } ${isToday ? "font-bold" : "font-medium"} ${isToday && !row ? "border border-ink" : ""}`}
                             >
@@ -214,12 +214,12 @@ export default function NutritionCalendarSection({ refreshKey = 0, onDataChanged
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-ink-2">
                     {kcalTargetRange(target?.kcalGoal) ? (
                         <>
-                            <span className="flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full bg-ink" aria-hidden />목표 범위(±10%)</span>
+                            <span className="flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full bg-line-pull" aria-hidden />목표 범위(±10%)</span>
                             <span className="flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full bg-ink-2" aria-hidden />적음</span>
                             <span className="flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full bg-danger" aria-hidden />초과</span>
                         </>
                     ) : (
-                        <span className="flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full bg-ink" aria-hidden />기록 있음</span>
+                        <span className="flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full bg-line-pull" aria-hidden />기록 있음</span>
                     )}
                     <span className="flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full border border-rail bg-ground" aria-hidden />기록 없음</span>
                 </div>

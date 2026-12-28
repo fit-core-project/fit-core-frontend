@@ -403,8 +403,8 @@ export default function RoutineReviewPage() {
         return () => window.removeEventListener("keydown", handleKeyDown)
     }, [finalizeStatus, goHomeAfterSave])
 
-    // 4. Save draft → call finalize API; post-save navigation is chosen in the completion modal.
-    const handleFinalize = async () => {
+    // Both paths share the same hidden write. Direct starts skip the save-only confirmation.
+    const handleFinalize = async (start: boolean) => {
         if (!draft || finalizeStatus === "loading" || finalizeStatus === "finalized") return
         postSaveNavigationRef.current = false
         setFinalizeStatus("loading")
@@ -434,7 +434,8 @@ export default function RoutineReviewPage() {
         try {
             const finalId = await routineApiClient.finalize(draft.routineDraftId, payload)
             if (finalId) localStorage.setItem("fitcore_routine_final_id", finalId)
-            setFinalizeStatus("finalized")
+            if (start) startSavedRoutine()
+            else setFinalizeStatus("finalized")
         } catch (err) {
             console.error("[draft] finalize failed:", err)
             localStorage.removeItem("fitcore_routine_final_id")
@@ -476,8 +477,8 @@ export default function RoutineReviewPage() {
     const fallbackReason = draft.isFallback ? fallbackReasonLabel(draft.statusReasonCode) : null
 
     return (
-        <div className="flex min-h-full w-full flex-col bg-ground">
-            <header className="sticky top-0 z-20 flex items-center gap-1 border-b border-hairline bg-ground px-2 py-1.5">
+        <main className="page-width flex min-h-full flex-col bg-ground">
+            <header className="sticky top-0 z-20 flex items-center gap-1 border-b border-hairline bg-ground py-2 md:py-4">
                 <button
                     type="button"
                     onClick={() => setBackConfirmOpen(true)}
@@ -486,7 +487,7 @@ export default function RoutineReviewPage() {
                 >
                     <ArrowLeft className="size-5" aria-hidden />
                 </button>
-                <span className="min-w-0 flex-1 truncate text-body font-bold text-ink">루틴 확인</span>
+                <span className="min-w-0 flex-1 text-body font-bold text-ink">루틴 확인{!isManualMode && <span className="ml-2 text-body-sm text-brand max-[370px]:sr-only">3 / 3</span>}</span>
                 <div role="group" aria-label="무게 단위" className="flex rounded-control bg-surface p-0.5">
                     {(["kg", "lbs"] as const).map((unit) => (
                         <button
@@ -495,7 +496,7 @@ export default function RoutineReviewPage() {
                             aria-pressed={displayUnit === unit}
                             onClick={() => setDisplayUnit(unit)}
                             className={cx(
-                                "min-h-11 min-w-11 rounded-[4px] px-2 text-body-sm font-bold",
+                                "min-h-11 min-w-11 rounded-[10px] px-2 text-body-sm font-bold",
                                 displayUnit === unit ? "bg-ground text-ink shadow-[0_0_0_1px_var(--color-hairline)]" : "text-ink-2",
                             )}
                         >
@@ -515,13 +516,14 @@ export default function RoutineReviewPage() {
                 )}
             </div>
 
-            <div className="flex flex-col gap-5 px-4 pb-6 pt-5">
+            <div inert={finalizeStatus === "loading"} className="grid gap-6 py-6 min-[896px]:grid-cols-[.85fr_1.15fr] min-[896px]:gap-12">
+                <div className="flex min-w-0 flex-col gap-4">
                 <div>
                     <div className="flex flex-wrap items-center gap-1.5">
                         <LineBadge line={line} />
                         <Tag>{originLabel}</Tag>
                     </div>
-                    <h1 className="mt-2 text-title font-bold text-ink">{draft.summaryTitle || (isManualMode ? "내 루틴" : "오늘의 루틴")}</h1>
+                    <h1 className="page-title mt-3">{draft.summaryTitle || (isManualMode ? "내 루틴" : "오늘의 루틴")}</h1>
                 </div>
 
                 {draft.isFallback && (
@@ -554,14 +556,19 @@ export default function RoutineReviewPage() {
                 )}
 
                 {!isManualMode && draft.rationaleSummary.length > 0 && (
-                    <ul className="flex flex-col gap-1.5 text-body-sm text-ink-2">
+                    <ul className="flex flex-col gap-1.5 rounded-panel bg-surface p-4 text-body-sm text-ink-2">
                         {draft.rationaleSummary.map((text, index) => (
                             <li key={index}>{text}</li>
                         ))}
                     </ul>
                 )}
 
-                <section aria-label="운동 순서" className="flex flex-col gap-4">
+                </div>
+                <section aria-label="운동 순서" className="flex min-w-0 flex-col gap-4">
+                    <div>
+                        <h2 className="text-title-sm font-bold">운동 순서 <span className="text-brand">{blocks.length}</span></h2>
+                        {blocks.length > 0 && <p className="mt-1 text-body-sm text-ink-2">운동 이름을 누르면 세트와 중량을 바꿀 수 있어요.</p>}
+                    </div>
                     <DndContext
                         sensors={sensors}
                         collisionDetection={closestCenter}
@@ -570,7 +577,7 @@ export default function RoutineReviewPage() {
                         }}
                     >
                         <SortableContext items={blocks.map((b) => b.clientBlockId!)} strategy={verticalListSortingStrategy}>
-                            <ol aria-label="루틴 노선" className="flex flex-col">
+                            <ol aria-label="운동 목록" className="flex flex-col">
                                 {blocks.map((block, index) => (
                                     <SortableStation
                                         key={block.clientBlockId}
@@ -613,7 +620,7 @@ export default function RoutineReviewPage() {
                 </section>
             </div>
 
-            <div className="sticky bottom-0 z-10 mt-auto border-t border-hairline bg-ground px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
+            <div className="sticky bottom-0 z-10 mx-auto mt-auto w-full max-w-xl border-t border-hairline bg-ground pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
                 {invalidReason && (
                     <p role="alert" className="mb-2 text-caption text-danger-ink">
                         {DRAFT_INVALID_MESSAGE[invalidReason]}
@@ -624,25 +631,25 @@ export default function RoutineReviewPage() {
                         저장하지 못했어요. 다시 시도하세요.
                     </p>
                 )}
-                <Button
-                    variant="primary"
-                    size="lg"
-                    block
-                    line={line}
-                    loading={finalizeStatus === "loading"}
-                    disabled={!isRoutineValid}
-                    onClick={handleFinalize}
-                    icon={<Save className="size-5" aria-hidden />}
-                >
-                    루틴 저장
-                </Button>
+                <div className="grid grid-cols-[.85fr_1.15fr] gap-2">
+                    <Button
+                        variant="secondary" size="lg" disabled={!isRoutineValid || finalizeStatus === "loading"}
+                        onClick={() => handleFinalize(false)} icon={<Save className="size-5" aria-hidden />}
+                    >
+                        루틴 저장
+                    </Button>
+                    <Button variant="primary" size="lg" loading={finalizeStatus === "loading"}
+                        disabled={!isRoutineValid} onClick={() => handleFinalize(true)}>
+                        운동 시작
+                    </Button>
+                </div>
             </div>
 
             <Sheet
                 open={finalizeStatus === "finalized"}
                 onClose={goHomeAfterSave}
                 title="루틴을 저장했어요"
-                description="바로 출발하거나, 나중에 운동 탭에서 시작할 수 있어요."
+                description="바로 운동하거나, 나중에 운동 탭에서 시작할 수 있어요."
                 footer={
                     <div className="grid grid-cols-2 gap-2">
                         <Button variant="secondary" size="lg" onClick={goHomeAfterSave}>
@@ -737,7 +744,7 @@ export default function RoutineReviewPage() {
                     </>
                 )}
             </Sheet>
-        </div>
+        </main>
     )
 }
 
@@ -806,7 +813,7 @@ function SortableStation({ block, line, isLast, expanded, onToggle, displayUnit,
                             onClick={onToggle}
                             aria-expanded={expanded}
                             aria-controls={editorId}
-                            className={cx("flex min-h-11 max-w-full items-center gap-1 text-left", !block.exerciseName && "text-ink-3")}
+                            className={cx("flex min-h-11 max-w-full items-center gap-1 text-left text-[1.125rem] font-bold", !block.exerciseName && "text-ink-3")}
                         >
                             <span className="truncate">{name}</span>
                             <ChevronDown className={cx("size-4 shrink-0 text-ink-3 transition-transform duration-150", expanded && "rotate-180")} aria-hidden />
@@ -890,7 +897,7 @@ interface SetRowProps {
 }
 
 const SET_INPUT_BASE =
-    "min-h-11 rounded-control border border-rail bg-ground px-2 text-center text-body font-bold tabular-nums text-ink hover:border-ink-3 aria-[invalid=true]:border-danger"
+    "min-h-11 min-w-0 rounded-control border border-rail bg-ground px-1 text-center text-body font-bold tabular-nums text-ink hover:border-ink-3 aria-[invalid=true]:border-danger"
 const SET_INPUT = `${SET_INPUT_BASE} w-full`
 
 function SetRow({ set, arrayIndex, blockId, displayUnit, onUpdate, onUpdateRest, onDelete, isOnly }: SetRowProps) {

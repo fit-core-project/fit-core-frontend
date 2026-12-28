@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
+import TrainingPhoto from "@/app/components/TrainingPhoto"
 import { useRouter } from "next/navigation"
 import { AxiosError } from "axios"
 import { ChevronRight, ListChecks, Plus, RotateCcw, Trash2 } from "lucide-react"
@@ -28,6 +29,8 @@ export default function ProgramListPage() {
     const router = useRouter()
     const [programs, setPrograms] = useState<ProgramSummaryResponse[]>([])
     const [loading, setLoading] = useState(true)
+    const [loadError, setLoadError] = useState(false)
+    const [attempt, setAttempt] = useState(0)
     const [activatingId, setActivatingId] = useState<string | null>(null)
     const [deletingId, setDeletingId] = useState<string | null>(null)
     const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
@@ -37,9 +40,9 @@ export default function ProgramListPage() {
         programApiClient
             .getPrograms()
             .then((data) => setPrograms(data ?? []))
-            .catch(() => setPrograms([]))
+            .catch(() => setLoadError(true))
             .finally(() => setLoading(false))
-    }, [])
+    }, [attempt])
 
     const activeProgram = programs.find((program) => program.status === "ACTIVE")
 
@@ -75,20 +78,20 @@ export default function ProgramListPage() {
     const confirmProgram = programs.find((program) => program.programId === confirmDeleteId)
 
     return (
-        <main className="mx-auto flex w-full max-w-[480px] flex-col gap-6 bg-ground px-4 pb-10 pt-5">
-            <header>
-                <h1 className="text-title font-bold text-ink">운동 프로그램</h1>
-                <p className="mt-1 text-body-sm text-ink-2">저장한 루틴을 순서대로 이어 타는 환승 노선이에요.</p>
+        <main className="mx-auto flex w-full max-w-3xl sm:py-9! flex-col gap-6 bg-ground px-4 pb-10 pt-5">
+            <header className="training-cover rounded-panel">
+                <TrainingPhoto dumbbell />
+                <h1 className="training-title">운동 프로그램</h1>
+                <p className="max-w-[20ch] text-body-sm sm:max-w-[31ch]">저장한 루틴을 묶어 운동할 때마다 순서대로 진행해요.</p>
+                <ButtonLink href="/workout/programs/new" variant="primary" className="training-action" icon={<Plus size={17} aria-hidden />}>
+                    새 프로그램 만들기
+                </ButtonLink>
             </header>
-
-            <ButtonLink href="/workout/programs/new" variant="primary" size="lg" block icon={<Plus className="size-4" aria-hidden />}>
-                새 프로그램 만들기
-            </ButtonLink>
 
             {message && <Notice tone="danger">{message}</Notice>}
 
             {activeProgram && (
-                <Section title="진행 중인 노선">
+                <Section title="진행 중인 프로그램">
                     <ActiveProgramCard program={activeProgram} />
                 </Section>
             )}
@@ -100,19 +103,20 @@ export default function ProgramListPage() {
                             <Skeleton key={item} className="h-20 rounded-panel" />
                         ))}
                     </div>
+                ) : loadError ? (
+                    <Notice tone="danger" title="프로그램을 불러오지 못했어요">
+                        <Button className="mt-2" onClick={() => {
+                            setLoading(true)
+                            setLoadError(false)
+                            setAttempt((n) => n + 1)
+                        }}>다시 불러오기</Button>
+                    </Notice>
                 ) : programs.length === 0 ? (
-                    <Surface tone="sunken">
-                        <EmptyState
+                    <EmptyState
                             icon={<ListChecks aria-hidden />}
                             title="아직 프로그램이 없어요"
                             body="저장 루틴을 두 개 이상 골라 순서대로 묶어 보세요."
-                            action={
-                                <ButtonLink href="/workout/programs/new" variant="secondary">
-                                    프로그램 만들기
-                                </ButtonLink>
-                            }
                         />
-                    </Surface>
                 ) : (
                     <ul className="flex flex-col gap-3">
                         {programs.map((program) => {
@@ -215,7 +219,7 @@ function ActiveProgramCard({ program }: { program: ProgramSummaryResponse }) {
                 line={next ? line : undefined}
                 block
             >
-                노선 보기
+                상세 보기
             </ButtonLink>
         </Surface>
     )

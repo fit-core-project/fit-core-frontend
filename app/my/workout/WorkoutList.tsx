@@ -7,7 +7,7 @@ import workoutApiClient from "@/lib/api/workout/workoutApiClient"
 import WorkoutDetailModal from "@/app/my/workout/WorkoutDetailModal"
 import { splitTitle } from "@/utils/displayLabels"
 import { lineForRoutine } from "@/utils/routeLine"
-import { EmptyState, LineBadge, Skeleton, Surface } from "@/components/ui"
+import { Button, Notice, EmptyState, LineBadge, Skeleton, Surface } from "@/components/ui"
 import { toYmd } from "@/utils/date"
 
 function getWorkoutTitle(workout: WorkoutSessionResponse): string {
@@ -67,7 +67,7 @@ export default function WorkoutList() {
     const { ref, inView } = useInView()
     const [selectedWorkout, setSelectedWorkout] = useState<WorkoutSessionResponse | null>(null)
 
-    const { data, fetchNextPage, hasNextPage, isFetchingNextPage, status } = useInfiniteQuery<
+    const { data, fetchNextPage, hasNextPage, isFetchingNextPage, status, refetch } = useInfiniteQuery<
         Page<WorkoutSessionResponse>
     >({
         queryKey: ["recentWorkouts"],
@@ -87,6 +87,12 @@ export default function WorkoutList() {
     }, [inView, hasNextPage, fetchNextPage])
 
     if (status === "pending") return <WorkoutSkeleton />
+
+    if (status === "error" && !data) return (
+        <Notice tone="danger" title="운동 기록을 불러오지 못했어요">
+            <Button className="mt-2" onClick={() => refetch()}>다시 불러오기</Button>
+        </Notice>
+    )
 
     const allWorkouts = data?.pages.flatMap((page) => page.content) ?? []
     if (allWorkouts.length === 0) {

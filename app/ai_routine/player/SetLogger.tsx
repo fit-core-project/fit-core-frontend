@@ -19,17 +19,17 @@ type StepperProps = {
 }
 
 const STEP_BUTTON =
-    "inline-flex size-14 shrink-0 items-center justify-center rounded-control border border-rail bg-ground text-ink transition-colors duration-150 hover:bg-surface active:bg-hairline disabled:opacity-40 disabled:hover:bg-ground"
+    "inline-flex size-14 shrink-0 items-center justify-center rounded-full bg-ground text-brand transition-colors duration-150 hover:bg-tint active:bg-hairline sm:size-16 disabled:opacity-40 disabled:hover:bg-ground"
 
 function Stepper({ label, value, unit, decLabel, incLabel, onDec, onInc, decDisabled, incDisabled }: StepperProps) {
     return (
-        <div role="group" aria-label={label} className="flex items-center gap-3">
+        <div role="group" aria-label={label} className="flex items-center gap-1.5 rounded-panel bg-surface p-3 sm:p-5">
             <button type="button" className={STEP_BUTTON} onClick={onDec} disabled={decDisabled} aria-label={decLabel}>
                 <Minus className="size-6" aria-hidden />
             </button>
             <p className="flex min-w-0 flex-1 items-baseline justify-center gap-1 tabular-nums text-ink" aria-live="off">
-                <span className="text-display font-bold">{value}</span>
-                {unit && <span className="text-title-sm text-ink-2">{unit}</span>}
+                <span className={value.length > 4 ? "text-[clamp(1.65rem,8vw,3.5rem)] leading-none font-extrabold tracking-tight" : "text-[clamp(2.25rem,12vw,4rem)] leading-none font-extrabold tracking-tight"}>{value}</span>
+                {unit && <span className="text-body font-semibold text-ink-2 sm:text-title-sm">{unit}</span>}
             </p>
             <button type="button" className={STEP_BUTTON} onClick={onInc} disabled={incDisabled} aria-label={incLabel}>
                 <Plus className="size-6" aria-hidden />
@@ -76,13 +76,13 @@ export function SetLogger({ actual, unit, line, onChange }: SetLoggerProps) {
                 decDisabled={actual.reps <= MIN_REPS}
                 incDisabled={actual.reps >= MAX_REPS}
             />
-            <div>
+            <div className="flex justify-center">
                 <ToggleChip
                     pressed={actual.isFailure === true}
                     line={line}
                     onClick={() => onChange({ ...actual, isFailure: !actual.isFailure })}
                 >
-                    더 이상 못 들 때까지 했어요
+                    한계까지 반복했어요
                 </ToggleChip>
             </div>
         </div>

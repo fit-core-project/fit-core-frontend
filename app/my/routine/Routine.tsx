@@ -43,12 +43,12 @@ function RoutineCard({ routine, onPlay }: { routine: RoutineFinalResponse; onPla
                         {date ? ` · ${date}` : ""}
                     </p>
                 </div>
-                <Button variant="primary" line={line} icon={<Play className="size-4" aria-hidden />} onClick={onPlay} aria-label={`${title} 출발하기`}>
-                    출발
+                <Button variant="primary" line={line} icon={<Play className="size-4" aria-hidden />} onClick={onPlay} aria-label={`${title} 시작하기`}>
+                    시작
                 </Button>
             </div>
 
-            {stops.length > 0 && <RouteStrip line={line} label={`${title} 노선`} stops={stops} />}
+            {stops.length > 0 && <RouteStrip line={line} label={`${title} 운동 순서`} stops={stops} />}
 
             {blocks.length > 0 && (
                 <>
@@ -159,7 +159,7 @@ export default function Routine() {
     if (routines.length === 0) {
         return (
             <Surface tone="sunken" padded={false}>
-                <EmptyState title="저장한 루틴이 아직 없어요" body="만든 루틴을 저장하면 여기서 바로 다시 출발할 수 있어요." />
+                <EmptyState title="저장한 루틴이 아직 없어요" body="만든 루틴을 저장하면 여기서 바로 다시 시작할 수 있어요." />
             </Surface>
         )
     }

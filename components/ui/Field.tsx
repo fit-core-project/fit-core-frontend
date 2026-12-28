@@ -15,11 +15,11 @@ function FieldShell({ label, hint, error, optional, children }: FieldShellProps)
     const inputId = useId()
     const hintId = `${inputId}-hint`
     const errorId = `${inputId}-error`
-    const describedBy = [hint && hintId, error && errorId].filter(Boolean).join(" ") || undefined
+    const describedBy = error ? errorId : hint ? hintId : undefined
 
     return (
-        <div className="flex flex-col gap-1.5">
-            <label htmlFor={inputId} className="text-body-sm font-medium text-ink">
+        <div className="flex min-w-0 flex-col gap-2">
+            <label htmlFor={inputId} className="text-body-sm font-bold text-ink">
                 {label}
                 {optional && <span className="ml-1 font-normal text-ink-2">(선택)</span>}
             </label>
@@ -39,7 +39,7 @@ function FieldShell({ label, hint, error, optional, children }: FieldShellProps)
 }
 
 const CONTROL =
-    "w-full rounded-control border border-rail bg-ground px-3 text-body text-ink transition-[border-color] duration-150 hover:border-ink-3 aria-[invalid=true]:border-danger"
+    "w-full rounded-control border border-rail bg-ground px-4 text-body text-ink transition-[border-color] duration-150 hover:border-ink-3 aria-[invalid=true]:border-danger"
 
 type TextFieldProps = Omit<ComponentProps<"input">, "id"> & {
     label: string
@@ -58,7 +58,7 @@ export function TextField({ label, hint, error, optional, suffix, className, ...
                         id={inputId}
                         aria-describedby={describedBy}
                         aria-invalid={invalid || undefined}
-                        className={cx(CONTROL, "min-h-12", suffix && "pr-12", className)}
+                        className={cx(CONTROL, "min-h-13", suffix && "pr-12", className)}
                         {...rest}
                     />
                     {suffix && (

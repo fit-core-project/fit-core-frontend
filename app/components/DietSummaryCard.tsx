@@ -3,6 +3,7 @@
 import { startTransition, useEffect, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
+import NutritionOverview from "./NutritionOverview"
 import { Plus, Sparkles } from "lucide-react"
 import dietApiClient from "@/lib/api/diet/dietApiClient"
 import nutritionTargetApiClient from "@/lib/api/nutrition/nutritionTargetApiClient"
@@ -49,10 +50,9 @@ export default function DietSummaryCard({
             .catch(() => startTransition(() => setError(true)))
             .finally(() => startTransition(() => setLoading(false)))
 
-        nutritionTargetApiClient.getTarget().then((t) => startTransition(() => setTarget(t)))
+        nutritionTargetApiClient.getTarget().then((t) => startTransition(() => setTarget(t))).catch(() => setTarget(null))
     }, [refreshKey])
 
-    const totalKcal = summary?.totalKcal ?? 0
     const kcalGoal = target?.kcalGoal ?? null
     const hasItems = !!summary && summary.items.length > 0
     const sugar = Number(summary?.totalSugarG ?? 0)
@@ -119,30 +119,11 @@ export default function DietSummaryCard({
             )
         }
         return (
-            <Surface className="flex flex-col gap-4">
-                <button type="button" onClick={() => router.push("/nutrition")} className="flex flex-col gap-2 text-left">
-                    <span className="flex items-baseline gap-1.5">
-                        <span className="text-headline font-bold tabular-nums text-ink">{totalKcal.toLocaleString()}</span>
-                        <span className="text-body-sm text-ink-2 tabular-nums">{kcalGoal ? `/ ${kcalGoal.toLocaleString()} kcal` : "kcal"}</span>
-                    </span>
-                    {kcalGoal && <Meter label="목표 대비 칼로리" value={pct(totalKcal, kcalGoal)} warn={totalKcal > kcalGoal} />}
-                    <span className="grid grid-cols-3 gap-2 pt-1">
-                        {[
-                            ["탄수화물", summary!.totalCarbsG ?? 0],
-                            ["단백질", summary!.totalProteinG ?? 0],
-                            ["지방", summary!.totalFatG ?? 0],
-                        ].map(([label, value]) => (
-                            <span key={label} className="flex flex-col">
-                                <span className="text-caption text-ink-2">{label}</span>
-                                <span className="text-title-sm font-bold tabular-nums text-ink">
-                                    {value}
-                                    <span className="ml-0.5 text-caption font-normal text-ink-2">g</span>
-                                </span>
-                            </span>
-                        ))}
-                    </span>
-                </button>
-
+            <Surface className="flex flex-col gap-5">
+                <Link href="/nutrition" className="rounded-control hover:opacity-90" aria-label="오늘의 영양과 식단 자세히 보기">
+                    <NutritionOverview summary={summary!} target={target} />
+                </Link>
+                {!showDetails && onManualAdd && recordButtons}
                 {showDetails && (
                     <div className="grid grid-cols-3 gap-3 border-t border-hairline pt-3">
                         {[
@@ -171,8 +152,9 @@ export default function DietSummaryCard({
     return (
         <Section
             title="오늘의 영양"
+            className="min-[896px]:-mt-2"
             action={
-                !loading && hasItems ? (
+                showDetails && !loading && hasItems ? (
                     <Button variant="ghost" icon={<Plus className="size-4" aria-hidden />} onClick={() => setOptionsOpen(true)}>
                         기록
                     </Button>

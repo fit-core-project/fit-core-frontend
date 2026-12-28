@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { usePathname, useSearchParams } from "next/navigation"
 import { BarChart2, Dumbbell, Home, Utensils, User } from "lucide-react"
 
 const navItems = [
@@ -16,60 +16,37 @@ function isActive(pathname: string, searchParams: URLSearchParams, href: string)
     if (href === "/") return pathname === "/"
     if (href === "/my?tab=stats") return pathname === "/my" && searchParams.get("tab") === "stats"
     if (href === "/my") return pathname === "/my" && searchParams.get("tab") !== "stats"
-    return pathname === href
+    return pathname === href || pathname.startsWith(href + "/")
 }
 
-export default function BottomNav() {
+export default function BottomNav({ desktop }: { desktop: boolean }) {
     const pathname = usePathname()
     const searchParams = useSearchParams()
-    const router = useRouter()
-
-    const itemClass = (active: boolean) =>
-        `relative flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 text-caption transition-colors duration-150 ${
-            active
-                ? "font-bold text-ink before:absolute before:inset-x-5 before:top-0 before:h-[3px] before:rounded-full before:bg-ink"
-                : "text-ink-2 hover:text-ink"
-        }`
-
     return (
         <nav
             aria-label="주요 메뉴"
-            className="w-full shrink-0 border-t border-hairline bg-ground px-1 pb-[env(safe-area-inset-bottom)]"
+            className={
+                desktop
+                    ? "hidden items-center gap-2 md:flex"
+                    : "flex w-full shrink-0 border-t border-hairline bg-ground px-1 pt-1.5 pb-[max(.375rem,env(safe-area-inset-bottom))] md:hidden"
+            }
         >
-            <div className="flex items-center">
-                {navItems.map((item) => {
-                    const active = isActive(pathname, searchParams, item.href)
-                    const Icon = item.icon
-                    const isMyTab = item.href === "/my" || item.href === "/my?tab=stats"
-
-                    if (isMyTab) {
-                        return (
-                            <button
-                                key={item.href}
-                                type="button"
-                                aria-current={active ? "page" : undefined}
-                                onClick={() => router.replace(item.href, { scroll: false })}
-                                className={itemClass(active)}
-                            >
-                                <Icon className="size-5" aria-hidden />
-                                <span>{item.label}</span>
-                            </button>
-                        )
-                    }
-
-                    return (
-                        <Link
-                            key={item.href}
-                            href={item.href}
-                            aria-current={active ? "page" : undefined}
-                            className={itemClass(active)}
-                        >
-                            <Icon className="size-5" aria-hidden />
-                            <span>{item.label}</span>
-                        </Link>
-                    )
-                })}
-            </div>
+            {navItems.map(({ href, label, icon: Icon }) => {
+                const active = isActive(pathname, searchParams, href)
+                return (
+                    <Link
+                        key={href}
+                        href={href}
+                        aria-current={active ? "page" : undefined}
+                        className={`flex min-h-12 flex-1 items-center justify-center rounded-control font-semibold whitespace-nowrap transition-colors ${
+                            desktop ? "gap-2 px-3 text-body lg:px-5" : "flex-col gap-1 text-caption"
+                        } ${active ? "text-brand md:bg-tint" : "text-ink-2 hover:bg-surface hover:text-ink"}`}
+                    >
+                        <Icon className="size-[22px] md:size-5" strokeWidth={active ? 2.5 : 1.8} aria-hidden />
+                        {label}
+                    </Link>
+                )
+            })}
         </nav>
     )
 }

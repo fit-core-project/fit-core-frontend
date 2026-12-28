@@ -27,17 +27,17 @@ export function WorkoutSummaryScreen({ summary, title, line, weightUnit, doneLab
     const prs = summary.newPrs ?? []
 
     return (
-        <main className="absolute inset-0 flex flex-col bg-ground">
+        <main className="work-area absolute inset-0 flex flex-col bg-ground">
             <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-6">
-                <div>
+                <div className="rounded-panel bg-ink p-5">
                     <LineBadge line={line} />
-                    <h1 className="mt-3 text-headline font-bold text-ink">기록을 저장했어요</h1>
-                    <p className="mt-1 text-body text-ink-2">{title}</p>
+                    <h1 className="mt-3 text-headline font-bold text-white">기록을 저장했어요</h1>
+                    <p className="mt-1 text-body text-mint">{title}</p>
                 </div>
 
                 <dl className="grid grid-cols-3 gap-2">
                     {stats.map((stat) => (
-                        <Surface key={stat.label} tone="sunken" className="flex flex-col gap-1 px-3">
+                        <Surface key={stat.label} tone="sunken" className="flex min-w-0 flex-col gap-1 !px-2 text-center">
                             <dt className="text-body-sm text-ink-2">{stat.label}</dt>
                             <dd className="text-title-sm font-bold tabular-nums text-ink">{stat.value}</dd>
                         </Surface>

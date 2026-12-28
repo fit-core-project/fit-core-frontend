@@ -20,7 +20,7 @@ import {
     muscleLabel,
     type GenerateErrorKind,
 } from "@/utils/displayLabels"
-import { lineForRoutine, type RouteLine } from "@/utils/routeLine"
+import type { RouteLine } from "@/utils/routeLine"
 import { Button, Notice, Section, Sheet, Skeleton, Surface, TextAreaField, ToggleChip } from "@/components/ui"
 
 type Equipment = "BARBELL" | "DUMBBELL" | "MACHINE" | "CABLE" | "BODYWEIGHT"
@@ -130,9 +130,7 @@ export default function RoutineGenerator() {
                     domsData: parsedDoms,
                     painAreas: parsedPainAreas,
                     timeAvailable: normalizeTimeAvailable(prefs.timeAvailable),
-                    equipment: hasProfileEquipment
-                        ? (prefs.equipment as RoutineFormState["equipment"])
-                        : prev.equipment,
+                    equipment: hasProfileEquipment ? (prefs.equipment as RoutineFormState["equipment"]) : prev.equipment,
                     goal: GOAL_MAP[prefs.goal] ?? "hypertrophy",
                 }))
             })
@@ -260,11 +258,10 @@ export default function RoutineGenerator() {
 
     const hasTargets = formData.targetMuscles.length > 0
     const errorCopy = generateErrorCopy(errorKind)
-    const routeLine = lineForRoutine(formData.targetSplitLabel, formData.targetMuscles)
 
     return (
-        <div className="flex min-h-full w-full flex-col bg-ground">
-            <header className="sticky top-0 z-20 flex items-center gap-1 border-b border-hairline bg-ground px-2 py-1.5">
+        <main className="page-width flex min-h-full flex-col bg-ground">
+            <header className="sticky top-0 z-20 flex items-center gap-1 border-b border-hairline bg-ground py-2 sm:py-4">
                 <button
                     type="button"
                     onClick={handleClose}
@@ -273,148 +270,141 @@ export default function RoutineGenerator() {
                 >
                     <ArrowLeft className="size-5" aria-hidden />
                 </button>
-                <h1 className="min-w-0 flex-1 truncate text-body font-bold text-ink">루틴 세부 설정</h1>
+                <h1 className="min-w-0 flex-1 truncate text-title-sm font-bold text-ink">루틴 세부 설정</h1>
+                <span aria-label="3단계 중 2단계" className="flex items-center gap-1 pr-1 text-body-sm font-bold text-brand">
+                    2 / 3
+                </span>
             </header>
 
-            <div className="flex flex-1 flex-col gap-8 px-4 py-5">
-                {isPrefsLoading ? (
-                    <div aria-busy="true" className="flex flex-col gap-2">
-                        <span className="sr-only">내 운동 설정을 불러오는 중이에요</span>
-                        <Skeleton className="h-4 w-2/3" />
-                        <Skeleton className="h-4 w-1/2" />
-                    </div>
-                ) : (
-                    domsSummary && <Notice>{domsSummary} 그 부위는 AI가 운동량을 줄여요.</Notice>
-                )}
-
-                <Section
-                    title="오늘 운동 부위"
-                    action={
-                        <Button
-                            variant="ghost"
-                            onClick={handleResetClick}
-                            disabled={!hasTargets}
-                            icon={<RefreshCw className="size-4" aria-hidden />}
-                            className="-mr-2"
-                        >
-                            초기화
-                        </Button>
-                    }
-                >
-                    <div role="group" aria-label="분할로 한 번에 고르기" className="grid grid-cols-4 gap-2">
-                        {PRESETS.map((preset) => (
-                            <ToggleChip
-                                key={preset.key}
-                                line={preset.line}
-                                pressed={PRESET_GROUPS[preset.key].every((m) => formData.targetMuscles.includes(m))}
-                                onClick={() => handlePresetClick(preset.key)}
-                                className="px-2"
-                            >
-                                {preset.label}
-                            </ToggleChip>
-                        ))}
-                    </div>
-
-                    <Surface tone="sunken">
-                        <AnatomyModel data={targetModelData} onMuscleClick={handleTargetMuscleClick} mode="target" />
-                    </Surface>
-
-                    <p className="text-body-sm text-ink-2">
-                        {hasTargets
-                            ? `고른 부위: ${formData.targetMuscles.map(muscleLabel).join(", ")}`
-                            : "인체도에서 부위를 누르거나 분할을 고르세요."}
-                    </p>
-                </Section>
-
-                <Section
-                    title="운동 시간"
-                    action={<span className="text-body font-bold tabular-nums text-ink">{formData.timeAvailable}분</span>}
-                >
-                    <div>
-                        <label htmlFor="time-available" className="sr-only">
-                            운동 시간(분)
-                        </label>
-                        <input
-                            id="time-available"
-                            type="range"
-                            min="30"
-                            max="120"
-                            step="15"
-                            value={formData.timeAvailable}
-                            aria-valuetext={`${formData.timeAvailable}분`}
-                            onChange={(e) => setFormData({ ...formData, timeAvailable: parseInt(e.target.value) })}
-                            className="min-h-11 w-full cursor-pointer accent-ink"
-                        />
-                        <div className="flex justify-between text-caption text-ink-2" aria-hidden>
-                            <span>30분</span>
-                            <span>120분</span>
+            <div className="grid flex-1 content-start gap-6 py-5 min-[896px]:grid-cols-2 min-[896px]:gap-x-12">
+                <div className="flex min-w-0 flex-col gap-4">
+                    {isPrefsLoading ? (
+                        <div aria-busy="true" className="flex flex-col gap-2">
+                            <span className="sr-only">내 운동 설정을 불러오는 중이에요</span>
+                            <Skeleton className="h-4 w-2/3" />
+                            <Skeleton className="h-4 w-1/2" />
                         </div>
-                    </div>
-                </Section>
-
-                <Section title="훈련 목표">
-                    <div role="group" aria-label="훈련 목표, 하나만 고르기" className="flex flex-wrap gap-2">
-                        {GOALS.map((goal) => (
-                            <ToggleChip
-                                key={goal}
-                                pressed={formData.goal === goal}
-                                onClick={() => setFormData({ ...formData, goal })}
-                            >
-                                {goalLabel(goal)}
-                            </ToggleChip>
-                        ))}
-                    </div>
-                </Section>
-
-                <Section title="사용할 장비">
-                    {isUsingDefaultEquipment && (
-                        <Notice>
-                            프로필에 장비 설정이 없어 모든 장비를 쓸 수 있다고 보고 만들어요.{" "}
-                            <Link href="/my?tab=workout" className="font-bold underline underline-offset-2">
-                                장비 설정하기
-                            </Link>
-                        </Notice>
+                    ) : (
+                        domsSummary && <Notice>{domsSummary} 그 부위는 AI가 운동량을 줄여요.</Notice>
                     )}
-                    <p className="text-body-sm text-ink-2">맨몸 운동은 장비 선택과 상관없이 항상 넣을 수 있어요.</p>
-                    <div role="group" aria-label="사용할 장비, 여러 개 고르기" className="flex flex-wrap gap-2">
-                        {EQUIPMENTS.map((value) => (
-                            <ToggleChip
-                                key={value}
-                                pressed={formData.equipment?.includes(value) ?? false}
-                                onClick={() => toggleArrayItem("equipment", value)}
+
+                    <Section
+                        title="오늘 운동 부위"
+                        action={
+                            <Button
+                                variant="ghost"
+                                onClick={handleResetClick}
+                                disabled={!hasTargets}
+                                icon={<RefreshCw className="size-4" aria-hidden />}
                             >
-                                {equipmentLabel(value)}
-                            </ToggleChip>
-                        ))}
-                    </div>
-                </Section>
+                                초기화
+                            </Button>
+                        }
+                    >
+                        <div role="group" aria-label="분할로 한 번에 고르기" className="grid grid-cols-4 gap-2">
+                            {PRESETS.map((preset) => (
+                                <ToggleChip
+                                    key={preset.key}
+                                    line={preset.line}
+                                    pressed={PRESET_GROUPS[preset.key].every((m) => formData.targetMuscles.includes(m))}
+                                    onClick={() => handlePresetClick(preset.key)}
+                                    className="px-1!"
+                                >
+                                    {preset.label}
+                                </ToggleChip>
+                            ))}
+                        </div>
 
-                <TextAreaField
-                    label="AI 코치에게 남길 말"
-                    optional
-                    rows={4}
-                    value={formData.userNote}
-                    onChange={(e) => setFormData({ ...formData, userNote: e.target.value })}
-                    placeholder="예: 무릎이 안 좋으니 스쿼트는 빼 주세요."
-                />
+                        <Surface tone="sunken">
+                            <AnatomyModel data={targetModelData} onMuscleClick={handleTargetMuscleClick} mode="target" />
+                        </Surface>
 
-                <p className="text-caption text-ink-2">
-                    루틴과 중량은 AI가 만든 참고용 안내예요. 의학적 진단이나 치료를 대신하지 않아요. 운동 중 통증이나
-                    이상이 느껴지면 바로 멈추세요.
-                </p>
+                        <p className="text-body-sm text-ink-2">
+                            {hasTargets
+                                ? `고른 부위: ${formData.targetMuscles.map(muscleLabel).join(", ")}`
+                                : "인체도에서 부위를 누르거나 분할을 고르세요."}
+                        </p>
+                    </Section>
+                </div>
+                <div className="page-stack">
+                    <Section
+                        title="운동 시간"
+                        action={<span className="text-title font-extrabold tabular-nums text-brand">{formData.timeAvailable}분</span>}
+                    >
+                        <div>
+                            <label htmlFor="time-available" className="sr-only">
+                                운동 시간(분)
+                            </label>
+                            <input
+                                id="time-available"
+                                type="range"
+                                min="30"
+                                max="120"
+                                step="15"
+                                value={formData.timeAvailable}
+                                aria-valuetext={`${formData.timeAvailable}분`}
+                                onChange={(e) => setFormData({ ...formData, timeAvailable: parseInt(e.target.value) })}
+                                className="min-h-11 w-full cursor-pointer accent-brand"
+                            />
+                            <div className="flex justify-between text-caption text-ink-2" aria-hidden>
+                                <span>30분</span>
+                                <span>120분</span>
+                            </div>
+                        </div>
+                    </Section>
+
+                    <Section title="훈련 목표">
+                        <div role="group" aria-label="훈련 목표, 하나만 고르기" className="flex flex-wrap gap-2">
+                            {GOALS.map((goal) => (
+                                <ToggleChip key={goal} pressed={formData.goal === goal} onClick={() => setFormData({ ...formData, goal })}>
+                                    {goalLabel(goal)}
+                                </ToggleChip>
+                            ))}
+                        </div>
+                    </Section>
+
+                    <Section title="사용할 장비">
+                        {isUsingDefaultEquipment && (
+                            <Notice>
+                                프로필에 장비 설정이 없어 모든 장비를 쓸 수 있다고 보고 만들어요.{" "}
+                                <Link href="/my?tab=workout" className="font-bold underline underline-offset-2">
+                                    장비 설정하기
+                                </Link>
+                            </Notice>
+                        )}
+                        <p className="text-body-sm text-ink-2">맨몸 운동은 장비 선택과 상관없이 항상 넣을 수 있어요.</p>
+                        <div role="group" aria-label="사용할 장비, 여러 개 고르기" className="flex flex-wrap gap-2">
+                            {EQUIPMENTS.map((value) => (
+                                <ToggleChip
+                                    key={value}
+                                    pressed={formData.equipment?.includes(value) ?? false}
+                                    onClick={() => toggleArrayItem("equipment", value)}
+                                >
+                                    {equipmentLabel(value)}
+                                </ToggleChip>
+                            ))}
+                        </div>
+                    </Section>
+
+                    <TextAreaField
+                        label="AI 코치에게 남길 말"
+                        optional
+                        rows={4}
+                        value={formData.userNote}
+                        onChange={(e) => setFormData({ ...formData, userNote: e.target.value })}
+                        placeholder="예: 무릎이 안 좋으니 스쿼트는 빼 주세요."
+                    />
+
+                    <p className="text-caption text-ink-2">
+                        루틴과 중량은 AI가 만든 참고용 안내예요. 의학적 진단이나 치료를 대신하지 않아요. 운동 중 통증이나 이상이 느껴지면
+                        바로 멈추세요.
+                    </p>
+                </div>
             </div>
 
-            <div className="sticky bottom-0 z-10 mt-auto border-t border-hairline bg-ground px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
+            <div className="sticky bottom-0 z-10 mx-auto mt-auto w-full max-w-xl border-t border-hairline bg-ground pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
                 {!hasTargets && <p className="mb-2 text-caption text-ink-2">운동할 부위를 하나 이상 고르세요.</p>}
-                <Button
-                    variant="primary"
-                    size="lg"
-                    block
-                    line={routeLine}
-                    onClick={handleSubmit}
-                    disabled={!hasTargets}
-                    loading={status === "loading"}
-                >
+                <Button variant="primary" size="lg" block onClick={handleSubmit} disabled={!hasTargets} loading={status === "loading"}>
                     루틴 만들기
                 </Button>
             </div>
@@ -426,7 +416,13 @@ export default function RoutineGenerator() {
                 description={errorCopy.description}
                 footer={
                     errorCopy.retryable ? (
-                        <Button variant="primary" size="lg" block onClick={handleSubmit} icon={<RefreshCw className="size-4" aria-hidden />}>
+                        <Button
+                            variant="primary"
+                            size="lg"
+                            block
+                            onClick={handleSubmit}
+                            icon={<RefreshCw className="size-4" aria-hidden />}
+                        >
                             다시 시도하기
                         </Button>
                     ) : (
@@ -524,6 +520,6 @@ export default function RoutineGenerator() {
                     </div>
                 </div>
             )}
-        </div>
+        </main>
     )
 }

@@ -220,7 +220,7 @@ export default function NutritionTab({ date, onRefresh, targetRefreshKey = 0, da
                     <div className="flex items-center justify-between gap-3">
                         <h2 className="text-title-sm font-bold text-ink">{title}</h2>
                         {!isEmpty && (
-                            <Button variant="ghost" className="-mr-2" icon={<Plus className="size-4" aria-hidden />} onClick={() => setShowModal(true)}>
+                            <Button variant="ghost" icon={<Plus className="size-4" aria-hidden />} onClick={() => setShowModal(true)}>
                                 추가
                             </Button>
                         )}

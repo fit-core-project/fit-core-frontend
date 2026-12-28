@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
+import Wordmark from "@/app/components/Wordmark"
 import { ChevronLeft } from "lucide-react"
 import { useAuthStore } from "@/store/authStore"
 import { isOnboardingDone, markOnboardingDone } from "@/lib/api/profile/onboardingFlag"
@@ -37,11 +38,11 @@ export default function OnboardingPage() {
             firstRender.current = false
             return
         }
-        window.scrollTo({ top: 0 })
+        document.getElementById("content")?.scrollTo({ top: 0 })
         const heading = mainRef.current?.querySelector<HTMLElement>(`[data-step="${step}"] h1`)
         if (heading) {
             heading.tabIndex = -1
-            heading.focus()
+            heading.focus({ preventScroll: true })
         }
     }, [step])
 
@@ -55,9 +56,9 @@ export default function OnboardingPage() {
     const previousStep = stepIndex > 0 ? STEPS[stepIndex - 1] : null
 
     return (
-        <div className="flex min-h-screen flex-col bg-ground">
+        <div className="mx-auto flex min-h-full w-full max-w-xl flex-col bg-ground sm:px-6 sm:py-8">
             <div className="px-4 pb-6 pt-6">
-                <div className="flex min-h-11 items-center">
+                <div className="flex min-h-11 items-center justify-between gap-2">
                     {previousStep ? (
                         <button
                             type="button"
@@ -68,13 +69,14 @@ export default function OnboardingPage() {
                             이전 단계
                         </button>
                     ) : (
-                        <p className="text-body-sm font-medium text-ink-2">시작 설정</p>
+                        <span className="text-brand"><Wordmark /></span>
                     )}
+                    {step !== "done" && <span className="text-body-sm font-bold text-brand">시작 설정</span>}
                 </div>
                 {step !== "done" && (
                     <div className="mt-3 flex items-center gap-3">
                         <div
-                            className="h-0.5 flex-1 bg-hairline"
+                            className="h-2 flex-1 overflow-hidden rounded-full bg-surface"
                             role="progressbar"
                             aria-label="시작 설정 진행"
                             aria-valuemin={1}
@@ -82,7 +84,7 @@ export default function OnboardingPage() {
                             aria-valuenow={stepIndex + 1}
                             aria-valuetext={`${STEPS.length}단계 중 ${stepIndex + 1}단계`}
                         >
-                            <div className="h-full bg-ink transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${progress}%` }} />
+                            <div className="h-full rounded-full bg-brand transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${progress}%` }} />
                         </div>
                         <p className="text-body-sm font-bold tabular-nums text-ink" aria-hidden>
                             {stepIndex + 1} / {STEPS.length}

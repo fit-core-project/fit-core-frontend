@@ -37,7 +37,6 @@ const tabs: { id: TabId; label: string; icon: ReactNode }[] = [
 
 const VALID_TABS: TabId[] = ["profile", "stats", "workout", "nutrition", "settings"]
 
-
 export default function MyPageContent() {
     const router = useRouter()
     const searchParams = useSearchParams()
@@ -52,8 +51,8 @@ export default function MyPageContent() {
     const selectTab = (id: TabId) => router.replace(id === "profile" ? "/my" : `/my?tab=${id}`, { scroll: false })
     const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
         let next = -1
-        if (event.key === "ArrowRight") next = (index + 1) % tabs.length
-        else if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length
+        if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (index + 1) % tabs.length
+        else if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (index - 1 + tabs.length) % tabs.length
         else if (event.key === "Home") next = 0
         else if (event.key === "End") next = tabs.length - 1
         if (next < 0) return
@@ -179,72 +178,80 @@ export default function MyPageContent() {
         )
 
     return (
-        <div className="mx-auto w-full max-w-[480px] bg-ground px-4 pb-24 pt-2">
-            <div role="tablist" aria-label="마이 페이지" className="mb-5 grid grid-cols-5 border-b border-hairline">
-                {tabs.map((tab, index) => {
-                    const selected = activeTab === tab.id
-                    return (
-                        <button
-                            type="button"
-                            key={tab.id}
-                            ref={(el) => {
-                                tabRefs.current[index] = el
-                            }}
-                            role="tab"
-                            id={`my-tab-${tab.id}`}
-                            aria-selected={selected}
-                            aria-controls="my-tabpanel"
-                            tabIndex={selected ? 0 : -1}
-                            onClick={() => selectTab(tab.id)}
-                            onKeyDown={(event) => onTabKeyDown(event, index)}
-                            className={`-mb-px flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 border-b-2 px-1 py-2 text-caption transition-colors ${
-                                selected ? "border-ink font-bold text-ink" : "border-transparent font-medium text-ink-2 hover:text-ink"
-                            }`}
-                        >
-                            {tab.icon}
-                            <span className="w-full truncate">{tab.label}</span>
-                        </button>
-                    )
-                })}
-            </div>
+        <main className="page-width page-body">
+            <h1 className="page-title mb-5">{activeTab === "stats" ? "나의 통계" : "마이 페이지"}</h1>
+            <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 min-[896px]:grid-cols-[12rem_minmax(0,1fr)] min-[896px]:gap-12">
+                <div
+                    role="tablist"
+                    aria-label="마이 페이지"
+                    className="grid grid-cols-5 rounded-panel bg-surface p-1.5 min-[896px]:sticky min-[896px]:top-5 min-[896px]:grid-cols-1 min-[896px]:gap-1"
+                >
+                    {tabs.map((tab, index) => {
+                        const selected = activeTab === tab.id
+                        return (
+                            <button
+                                type="button"
+                                key={tab.id}
+                                ref={(el) => {
+                                    tabRefs.current[index] = el
+                                }}
+                                role="tab"
+                                id={`my-tab-${tab.id}`}
+                                aria-selected={selected}
+                                aria-controls="my-tabpanel"
+                                tabIndex={selected ? 0 : -1}
+                                onClick={() => selectTab(tab.id)}
+                                onKeyDown={(event) => onTabKeyDown(event, index)}
+                                className={`flex min-h-13 min-w-0 flex-col items-center justify-center gap-1 rounded-control px-1 py-2 text-caption transition-colors sm:flex-row sm:gap-2 sm:px-3 sm:text-body min-[896px]:justify-start ${
+                                    selected ? "bg-brand font-bold text-white" : "font-medium text-ink-2 hover:bg-ground hover:text-ink"
+                                }`}
+                            >
+                                {tab.icon}
+                                <span className="truncate">{tab.label}</span>
+                            </button>
+                        )
+                    })}
+                </div>
 
-            {loadError && !profile && (
-                <Notice tone="danger" title="프로필을 불러오지 못했어요" className="mb-5">
-                    <p>네트워크 상태를 확인하고 다시 시도하세요.</p>
-                    <Button variant="secondary" className="mt-2" loading={retrying} onClick={retryLoad}>
-                        다시 불러오기
-                    </Button>
-                </Notice>
-            )}
-
-            <div id="my-tabpanel" role="tabpanel" aria-labelledby={`my-tab-${activeTab}`} className="min-h-[360px]">
-                {activeTab === "profile" &&
-                    !(loadError && !profile) &&
-                    (isEditing ? (
-                        <ProfileEditForm
-                            initialProfile={profile}
-                            onSave={onSave}
-                            onCancel={() => setIsEditing(false)}
-                        />
-                    ) : (
-                        <Profile profile={profile} logout={logout} onEdit={() => setIsEditing(true)} />
-                    ))}
-                {activeTab === "stats" && (
-                    <div className="flex flex-col gap-8">
-                        <BodyCompositionPage
-                            profile={profile}
-                            onSave={onBodyCompositionSave}
-                            onUpdate={onBodyCompositionUpdate}
-                            onDelete={onBodyCompositionDelete}
-                        />
-                        <PrSection />
-                        <NutritionTrendSection />
-                    </div>
+                {loadError && !profile && (
+                    <Notice tone="danger" title="프로필을 불러오지 못했어요" className="mb-5">
+                        <p>네트워크 상태를 확인하고 다시 시도하세요.</p>
+                        <Button variant="secondary" className="mt-2" loading={retrying} onClick={retryLoad}>
+                            다시 불러오기
+                        </Button>
+                    </Notice>
                 )}
-                {activeTab === "workout" && <WorkoutTab />}
-                {activeTab === "nutrition" && <NutritionTargetSection />}
-                {activeTab === "settings" && <SettingsPanel onWithdrawn={afterWithdraw} />}
+
+                <div id="my-tabpanel" role="tabpanel" aria-labelledby={`my-tab-${activeTab}`} className="min-h-[360px] min-w-0">
+                    {activeTab === "profile" &&
+                        !(loadError && !profile) &&
+                        (isEditing ? (
+                            <ProfileEditForm initialProfile={profile} onSave={onSave} onCancel={() => setIsEditing(false)} />
+                        ) : (
+                            <Profile profile={profile} logout={logout} onEdit={() => setIsEditing(true)} />
+                        ))}
+                    {activeTab === "stats" && (
+                        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-10">
+                            <nav className="section-jumps -mb-4" aria-label="통계 바로가기">
+                                <a href="#body-records">체성분</a>
+                                <a href="#personal-records">최고 기록</a>
+                                <a href="#nutrition-trend">식단 추세</a>
+                            </nav>
+                            <BodyCompositionPage
+                                profile={profile}
+                                onSave={onBodyCompositionSave}
+                                onUpdate={onBodyCompositionUpdate}
+                                onDelete={onBodyCompositionDelete}
+                            />
+                            <PrSection />
+                            <NutritionTrendSection />
+                        </div>
+                    )}
+                    {activeTab === "workout" && <WorkoutTab />}
+                    {activeTab === "nutrition" && <NutritionTargetSection />}
+                    {activeTab === "settings" && <SettingsPanel onWithdrawn={afterWithdraw} />}
+                </div>
             </div>
-        </div>
+        </main>
     )
 }

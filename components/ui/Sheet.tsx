@@ -49,8 +49,8 @@ export function Sheet({ open, onClose, title, description, children, footer }: S
                 if (event.target === event.currentTarget) onClose()
             }}
             className={cx(
-                "m-0 mt-auto mx-auto max-h-[85dvh] w-full max-w-[480px] overflow-hidden rounded-t-panel bg-ground p-0 text-ink shadow-[0_-8px_24px_rgba(20,33,61,0.12)]",
-                "backdrop:bg-ink/40 overscroll-contain",
+                "mx-auto mt-auto mb-0 max-h-[90dvh] w-full max-w-xl sm:my-auto sm:rounded-panel overflow-hidden rounded-t-panel bg-ground p-0 text-ink shadow-[0_-8px_24px_rgba(20,33,61,0.12)]",
+                "backdrop:bg-ink/55 overscroll-contain",
                 open && "flex flex-col",
             )}
         >

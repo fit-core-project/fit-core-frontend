@@ -39,7 +39,7 @@ export default function PrSection() {
     }, [fetchPrs])
 
     return (
-        <Section title="종목별 최고 기록">
+        <Section id="personal-records" title="종목별 최고 기록">
             <p className="-mt-2 text-body-sm text-ink-2">세트 기록으로 추정한 1RM이에요.</p>
             {loading ? (
                 <Surface className="flex flex-col gap-3" aria-busy="true">

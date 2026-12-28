@@ -27,6 +27,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     const content = (
         <Providers>
             <AuthInitializer />
+            <a href="#content" className="sr-only z-[100] bg-ground focus:not-sr-only focus:absolute focus:p-3">본문 바로가기</a>
             <Header />
             <AppShell>
                 <ProtectedContent>{children}</ProtectedContent>
@@ -38,9 +39,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <html lang="ko" className="h-[100dvh]">
             <body className="h-[100dvh] bg-surface antialiased">
                 <MainLayout>
-                    <section className="relative flex h-full w-full max-w-[480px] shrink-0 flex-col overflow-hidden bg-ground min-[481px]:border-x min-[481px]:border-hairline">
+                    <div className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-ground">
                         {isMockMode && MSWProvider ? <MSWProvider>{content}</MSWProvider> : content}
-                    </section>
+                    </div>
                 </MainLayout>
                 <Toaster richColors position="top-center" />
             </body>

@@ -14,10 +14,10 @@ interface MetricConfig {
 }
 
 // Same hex values as the @theme tokens in app/globals.css (recharts needs literal colors).
-const INK = "#14213d"
-const INK_2 = "#5b6478"
-const HAIRLINE = "#e3e7ee"
-const RAIL = "#c9d1de"
+const INK = "var(--color-ink)"
+const INK_2 = "var(--color-ink-2)"
+const HAIRLINE = "var(--color-hairline)"
+const RAIL = "var(--color-rail)"
 
 const TICK = { fontSize: 12, fill: INK_2 }
 
@@ -88,7 +88,7 @@ export default function BodyCompositionChart({ data, weightUnit }: BodyCompositi
 
                 return (
                     <div key={metric.key} className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0">
-                        <div className="flex items-baseline justify-between gap-3">
+                        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                             <h3 className="text-body-sm font-bold text-ink">{metric.label}</h3>
                             <p className="text-right tabular-nums">
                                 <span className="text-body font-bold text-ink">
@@ -137,10 +137,10 @@ export default function BodyCompositionChart({ data, weightUnit }: BodyCompositi
                                     <Line
                                         type="monotone"
                                         dataKey={metric.key}
-                                        stroke={INK}
+                                        stroke="var(--color-brand)"
                                         strokeWidth={2}
-                                        dot={{ r: 3, strokeWidth: 2, fill: "#fff", stroke: INK }}
-                                        activeDot={{ r: 5, fill: INK, stroke: "#fff", strokeWidth: 2 }}
+                                        dot={{ r: 3, strokeWidth: 2, fill: "#fff", stroke: "var(--color-brand)" }}
+                                        activeDot={{ r: 5, fill: "var(--color-brand)", stroke: "#fff", strokeWidth: 2 }}
                                         isAnimationActive={false}
                                     />
                                 </LineChart>

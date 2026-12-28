@@ -7,7 +7,7 @@ import {
     togglePainArea,
     withTodayWeight,
 } from "@/app/onboarding/bodyStatus"
-import { demoProfile, mergeProfileUpdate } from "@/utils/demoMode"
+import { buildDemoProfile, mergeProfileUpdate } from "@/utils/demoMode"
 import { PAIN_AREA_SLUGS } from "@/utils/displayLabels"
 
 const TODAY = "2026-11-17"
@@ -98,6 +98,7 @@ describe("onboarding 몸 상태 step: body weight", () => {
 
 describe("onboarding 몸 상태 step: demo parity", () => {
     it("merges into the demo profile without dropping history or other fields", () => {
+        const demoProfile = buildDemoProfile(TODAY)
         const request = buildBodyStatusUpdate({ painSelection: ["knees"], weightKg: 79.5, profile: demoProfile, today: TODAY })
         expect(request).not.toBeNull()
         const merged = mergeProfileUpdate(demoProfile, request!)

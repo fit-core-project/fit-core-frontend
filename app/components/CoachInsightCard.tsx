@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { ChevronRight, MessageCircle } from "lucide-react"
+import { ChevronRight, Sparkles } from "lucide-react"
 import { useCoachInsight } from "@/hooks/useCoachInsight"
 import { Skeleton } from "@/components/ui"
 
@@ -25,9 +25,10 @@ export default function CoachInsightCard() {
     const showAction = insight?.showAction === true && insight?.action
 
     return (
-        <aside aria-label="코치 한마디" className="flex gap-3">
-            <MessageCircle className={`mt-0.5 size-5 shrink-0 ${isAlert ? "text-danger" : "text-ink-2"}`} aria-hidden />
+        <aside aria-label="코치 한마디" className="flex items-start gap-3 px-1">
+            <Sparkles className={`mt-0.5 size-5 shrink-0 ${isAlert ? "text-danger" : "text-brand"}`} aria-hidden />
             <div className="min-w-0">
+                <p className="mb-1 text-caption font-bold text-brand">코치 한마디</p>
                 <p className={`text-body font-medium ${isAlert ? "text-danger-ink" : "text-ink"}`}>{message}</p>
                 {insight?.description && <p className="mt-1 text-body-sm text-ink-2">{insight.description}</p>}
                 {showAction && (

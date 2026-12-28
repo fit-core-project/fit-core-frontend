@@ -23,12 +23,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
     return (
         <>
-            <div className="relative flex min-h-0 w-full flex-1 flex-col overflow-y-auto">
+            <div id="content" tabIndex={-1} className="relative flex min-h-0 w-full flex-1 flex-col overflow-y-auto">
                 {children}
             </div>
             {!hideBottomNav && (
                 <Suspense>
-                    <BottomNav />
+                    <BottomNav desktop={false} />
                 </Suspense>
             )}
         </>
