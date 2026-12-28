@@ -1,4 +1,5 @@
-import type { Metadata } from "next"
+import { appName } from "@/utils/appName"
+import type { Metadata, Viewport } from "next"
 import "./globals.css"
 import Header from "@/app/components/Header"
 import AppShell from "@/app/components/AppShell"
@@ -8,7 +9,18 @@ import MainLayout from "@/app/components/MainLayout"
 import Providers from "@/components/Providers"
 import { Toaster } from "sonner"
 
-export const metadata: Metadata = { title: "Fit Core" }
+export const metadata: Metadata = {
+    title: appName,
+    applicationName: appName,
+    referrer: "no-referrer",
+    appleWebApp: { capable: true, title: appName, statusBarStyle: "default" },
+    icons: {
+        icon: "/icons/fit-core-192.png",
+        apple: "/icons/fit-core-180.png",
+    },
+}
+
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#ffffff" }
 
 // NODE_ENV guard prevents MSW from activating in production even if
 // NEXT_PUBLIC_API_MODE is accidentally set to "mock" in deploy config.

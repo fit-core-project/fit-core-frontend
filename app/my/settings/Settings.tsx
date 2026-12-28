@@ -1,5 +1,6 @@
 "use client"
 
+import { AppInstallRow } from "@/components/AppInstall"
 import { markManualLogout } from "@/lib/axios/authRedirect"
 import { useState } from "react"
 import Link from "next/link"
@@ -160,6 +161,7 @@ export default function Settings({ onWithdrawn = defaultAfterWithdraw }: { onWit
 
             <Section title="앱 정보">
                 <div className="divide-y divide-hairline rounded-panel border border-hairline bg-ground">
+                    <AppInstallRow />
                     <SettingRow label="버전">
                         <p className="text-body-sm tabular-nums text-ink-2">{APP_VERSION}</p>
                     </SettingRow>

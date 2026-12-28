@@ -1,7 +1,7 @@
 "use client"
 
 import { KeyboardEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { useRouter, useSearchParams } from "next/navigation"
+import { useSearchParams } from "next/navigation"
 import { Dumbbell, Settings, Trophy, User, Utensils } from "lucide-react"
 import { toast } from "sonner"
 import Profile from "@/app/my/profile/Profile"
@@ -38,7 +38,6 @@ const tabs: { id: TabId; label: string; icon: ReactNode }[] = [
 const VALID_TABS: TabId[] = ["profile", "stats", "workout", "nutrition", "settings"]
 
 export default function MyPageContent() {
-    const router = useRouter()
     const searchParams = useSearchParams()
     const [isEditing, setIsEditing] = useState(false)
     const activeTab = useMemo<TabId>(() => {
@@ -48,7 +47,8 @@ export default function MyPageContent() {
     const user = useAuthStore((state) => state.user)
     const [profile, setProfile] = useState<UserResponse | null>(null)
     const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
-    const selectTab = (id: TabId) => router.replace(id === "profile" ? "/my" : `/my?tab=${id}`, { scroll: false })
+    // A tab changes client state only. Keep the deep link without fetching another server tree.
+    const selectTab = (id: TabId) => window.history.replaceState(null, "", id === "profile" ? "/my" : `/my?tab=${id}`)
     const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
         let next = -1
         if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (index + 1) % tabs.length

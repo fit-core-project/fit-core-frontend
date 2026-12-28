@@ -29,7 +29,7 @@ export default function Header() {
     if (shouldHideHeader(pathname)) return null
 
     return (
-        <header className="relative z-40 shrink-0 border-b border-hairline bg-ground pt-[env(safe-area-inset-top)]">
+        <header className="relative z-40 shrink-0 border-b border-hairline bg-ground">
             <div className="page-width flex min-h-16 items-center justify-between gap-2 md:min-h-20">
                 <Link href="/" className="inline-flex min-h-11 items-center text-ink [&_svg]:text-brand" aria-label="fit-core 홈">
                     <Wordmark />

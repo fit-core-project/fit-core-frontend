@@ -2,6 +2,17 @@ import type { NextConfig } from "next"
 
 const nextConfig: NextConfig = {
     devIndicators: false,
+    async headers() {
+        return [
+            {
+                source: "/:path((?!_next/static/|icons/|images/|fonts/).*)",
+                headers: [
+                    { key: "Cache-Control", value: "private, no-store" },
+                    { key: "Referrer-Policy", value: "no-referrer" },
+                ],
+            },
+        ]
+    },
     images: {
         remotePatterns: [
             {

@@ -30,6 +30,42 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
     const router = useRouter()
     const pathname = usePathname()
 
+    // A standalone app and a browser tab can remain open across a logout or account switch.
+    // A restored document must not repaint another session's protected content.
+    useEffect(() => {
+        const sync = () => {
+            let persisted: string | null
+            try {
+                persisted = JSON.parse(localStorage.getItem("auth-storage") ?? "null")?.state?.token ?? null
+            } catch {
+                return
+            }
+            if (persisted !== useAuthStore.getState().token) {
+                document.documentElement.style.visibility = "hidden"
+                window.location.reload()
+            } else {
+                document.documentElement.style.visibility = ""
+            }
+        }
+        const hide = (event: PageTransitionEvent) => {
+            if (event.persisted) document.documentElement.style.visibility = "hidden"
+        }
+        const restore = (event: PageTransitionEvent) => {
+            if (event.persisted) sync()
+        }
+        const changed = (event: StorageEvent) => {
+            if (event.key === "auth-storage" || event.key === null) sync()
+        }
+        window.addEventListener("pagehide", hide)
+        window.addEventListener("pageshow", restore)
+        window.addEventListener("storage", changed)
+        return () => {
+            window.removeEventListener("pagehide", hide)
+            window.removeEventListener("pageshow", restore)
+            window.removeEventListener("storage", changed)
+        }
+    }, [])
+
     // 하이드레이션 에러 방지 (클라이언트 사이드 렌더링 확인)
     const [isMounted, setIsMounted] = useState(false)
 
