@@ -5,7 +5,7 @@ import { coachingThreadHref } from "@/app/coaching/coachingLogic"
 import { Button, ButtonLink, EmptyState, Notice, Section, Sheet, Skeleton, Surface } from "@/components/ui"
 import ShareContentView from "./ShareContentView"
 import { sharesApi, type ReceivedShare, type ReceivedShareDetail, type TrainerLink } from "./sharesApi"
-import { dayText, instantDayText, ITEM_LABEL, shareErrorStatus, shareErrorText } from "./shareText"
+import { dayText, instantDayText, isLiveShare, ITEM_LABEL, shareErrorStatus, shareErrorText } from "./shareText"
 
 /** Trainer's read-only view. Mount with key={link.linkId} so one member's records never sit under another's name. */
 export default function ReceivedShares({ link }: { link: TrainerLink }) {
@@ -37,22 +37,50 @@ export default function ReceivedShares({ link }: { link: TrainerLink }) {
         }
     }, [linkId, attempt])
 
-    // Coming back to the tab asks again, so a share that ended meanwhile does not stay on screen.
+    // Only an open detail needs a live check. Re-read metadata without downloading the record again.
     useEffect(() => {
-        const refresh = () => {
-            if (document.visibilityState !== "visible") return
+        if (!detail) return
+        let cancelled = false
+        let timer: number
+        const expire = () => {
             setDetail(null)
-            setAttempt((n) => n + 1)
+            setShares((rows) => rows?.filter((item) => item.shareId !== detail.shareId) ?? null)
+            setMessage("이 기록의 공유가 끝났어요.")
         }
-        document.addEventListener("visibilitychange", refresh)
-        return () => document.removeEventListener("visibilitychange", refresh)
-    }, [])
+        const verify = async () => {
+            try {
+                const current = await sharesApi.received(linkId)
+                if (cancelled) return
+                setShares(current)
+                if (!current.some((item) => isLiveShare(item, detail.shareId))) expire()
+                else timer = window.setTimeout(verify, 15_000)
+            } catch (error) {
+                if (cancelled) return
+                setDetail(null)
+                setShares(null)
+                setLoadError(shareErrorText(error))
+            }
+        }
+        const remaining = Date.parse(detail.expiresAt) - Date.now()
+        const expiry = remaining <= 2_147_483_647 ? window.setTimeout(expire, remaining) : undefined
+        timer = window.setTimeout(verify, 15_000)
+        return () => {
+            cancelled = true
+            window.clearTimeout(timer)
+            window.clearTimeout(expiry)
+        }
+    }, [detail, linkId])
 
     const open = async (shareId: string) => {
         setOpeningId(shareId)
         setMessage(null)
         try {
-            setDetail(await sharesApi.receivedOne(linkId, shareId))
+            const item = await sharesApi.receivedOne(linkId, shareId)
+            if (isLiveShare(item, shareId)) setDetail(item)
+            else {
+                setShares((current) => current?.filter((share) => share.shareId !== shareId) ?? null)
+                setMessage("이 기록의 공유가 끝났어요.")
+            }
         } catch (error) {
             if (shareErrorStatus(error) === 404) {
                 setShares((current) => current?.filter((share) => share.shareId !== shareId) ?? null)

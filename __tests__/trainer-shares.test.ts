@@ -10,6 +10,7 @@ import { sharesApi, type ShareConsent, type ShareContent, type SharePreview } fr
 import {
     dayText,
     instantDayText,
+    isLiveShare,
     needsConsentReload,
     setText,
     shareErrorText,
@@ -23,6 +24,15 @@ const http = AxiosController as unknown as Record<"get" | "post" | "put" | "dele
 const LINK = "11111111-1111-4111-8111-111111111111"
 const ITEM = "22222222-2222-4222-8222-222222222222"
 const SHARE = "33333333-3333-4333-8333-333333333333"
+
+it("rejects stale, expired or unrelated share details", () => {
+    const detail = { shareId: SHARE, expiresAt: "2027-02-01T00:00:00Z" }
+    const expiry = Date.parse(detail.expiresAt)
+    expect(isLiveShare(detail, SHARE, expiry - 1)).toBe(true)
+    expect(isLiveShare(detail, ITEM, expiry - 1)).toBe(false)
+    expect(isLiveShare(detail, SHARE, expiry)).toBe(false)
+    expect(isLiveShare({ ...detail, expiresAt: "unknown" }, SHARE, expiry - 1)).toBe(false)
+})
 
 const diet: ShareContent = {
     date: "2026-12-01",

@@ -1,4 +1,4 @@
-import type { ShareItemType, ShareSet } from "./sharesApi"
+import type { ReceivedShare, ShareItemType, ShareSet } from "./sharesApi"
 
 export const ITEM_LABEL: Record<ShareItemType, string> = {
     ROUTINE: "루틴",
@@ -52,6 +52,11 @@ export function dayText(ymd: string | null): string | null {
 /** A UTC instant as a Korean calendar day. */
 export function instantDayText(iso: string): string {
     return new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric" }).format(new Date(iso))
+}
+
+/** Reject mismatched details, missing dates and expired grants even if a response arrived late. */
+export function isLiveShare(item: Pick<ReceivedShare, "shareId" | "expiresAt">, shareId: string, now = Date.now()): boolean {
+    return item.shareId === shareId && Date.parse(item.expiresAt) > now
 }
 
 export function setText(set: ShareSet): string {

@@ -50,11 +50,33 @@ function AccountShares() {
     const [attempt, setAttempt] = useState(0)
     const [linkId, setLinkId] = useState<string | null>(null)
 
+    // Unmount the selected member, including open sheets and pending detail requests,
+    // before trusting the role and link again. Keep only the in-memory selection.
     useEffect(() => {
+        const reset = () => {
+            setAccount(null)
+            setError(null)
+            setAttempt((n) => n + 1)
+        }
+        const restored = (event: PageTransitionEvent) => {
+            if (event.persisted) reset()
+        }
+        document.addEventListener("visibilitychange", reset)
+        window.addEventListener("focus", reset)
+        window.addEventListener("pageshow", restored)
+        return () => {
+            document.removeEventListener("visibilitychange", reset)
+            window.removeEventListener("focus", reset)
+            window.removeEventListener("pageshow", restored)
+        }
+    }, [])
+
+    useEffect(() => {
+        if (document.hidden) return
         let cancelled = false
         sharesApi
             .me()
-            .then(async ({ role }) => ({ role, links: role === "ADMIN" ? [] : await sharesApi.links() }))
+            .then(async ({ role }) => ({ role, links: cancelled || role === "ADMIN" ? [] : await sharesApi.links() }))
             .then((loaded) => {
                 if (cancelled) return
                 setAccount(loaded)
