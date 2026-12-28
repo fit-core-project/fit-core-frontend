@@ -143,7 +143,7 @@ export default function NutritionPage() {
                 <ManualEntryModal defaultDate={today} onClose={() => setShowManualModal(false)} onSaved={handleManualSaved} />
             )}
 
-            <div className="mb-5 flex items-center justify-between gap-3">
+            <div className="mb-5 flex items-center justify-between gap-3 short:mb-1">
                 <h1 className="page-title">식단과 영양</h1>
                 <Link
                     href="/my?tab=nutrition"
@@ -168,7 +168,7 @@ export default function NutritionPage() {
                                 {actions}
                             </>
                         ) : (
-                            <Surface className="flex flex-col gap-4">
+                            <Surface className="flex flex-col gap-4 short:gap-3">
                                 <NutritionOverview summary={summaryState.data} target={target} />
                                 {!hasKcalGoal &&
                                     (targetState.status === "error" ? (

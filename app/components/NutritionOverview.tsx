@@ -10,7 +10,7 @@ export default function NutritionOverview({ summary, target }: { summary: DietSu
         { name: "지방", grams: summary.totalFatG ?? 0, min: target?.fatGMin, max: target?.fatGMax, color: "bg-[#ef873d]" },
     ]
     return (
-        <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-5 short:gap-3">
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
                 {progress !== null && (
                     <div
@@ -19,7 +19,7 @@ export default function NutritionOverview({ summary, target }: { summary: DietSu
                         aria-valuemin={0}
                         aria-valuemax={100}
                         aria-valuenow={Math.round(progress)}
-                        className="relative size-24 shrink-0 sm:size-28"
+                        className="relative size-24 shrink-0 short:size-20 sm:size-28"
                     >
                         <svg viewBox="0 0 100 100" className="size-full -rotate-90" aria-hidden>
                             <circle cx="50" cy="50" r="44" fill="none" strokeWidth="10" stroke="var(--color-surface)" />
@@ -54,7 +54,7 @@ export default function NutritionOverview({ summary, target }: { summary: DietSu
                     )}
                 </div>
             </div>
-            <dl className="flex flex-col gap-3">
+            <dl className="flex flex-col gap-3 short:gap-2">
                 {macros.map(({ name, grams, min, max, color }) => {
                     const limit = max || min
                     return (

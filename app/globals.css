@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 
+@custom-variant short (@media (max-height: 40rem) and (width < 40rem));
+
 /* Training UI, including the split colours shared by anatomy and workout history. */
 @theme static {
     --font-sans:
@@ -321,6 +323,13 @@
     padding: clamp(1.25rem, 4vw, 2.25rem);
     min-height: clamp(15rem, 26vw, 20rem);
     overflow: hidden;
+}
+@media (max-height: 40rem) and (width < 40rem) {
+    .training-cover {
+        min-height: 12rem;
+        padding-block: 1rem;
+        gap: 0.625rem;
+    }
 }
 .training-cover:only-child {
     border-radius: var(--radius-panel);

@@ -371,7 +371,7 @@ export default function QuickLogPage() {
                     </span>
                     <div className="min-w-0">
                         <h1 className="text-title-sm font-bold text-ink">말로 식단 기록</h1>
-                        <p className="text-body-sm text-ink-2">먹은 음식을 문장으로 적으면 나눠서 정리해요</p>
+                        <p className="text-body-sm text-ink-2 short:sr-only">먹은 음식을 문장으로 적으면 나눠서 정리해요</p>
                     </div>
                 </div>
                 <button

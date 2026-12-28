@@ -62,14 +62,14 @@ export default function LoginPage() {
 
     return (
         <main className="grid min-h-full w-full grid-cols-1 grid-rows-[auto_1fr] lg:grid-cols-[1.12fr_1fr] lg:grid-rows-1">
-            <div className="relative isolate flex min-h-[clamp(11rem,27dvh,18rem)] flex-col justify-between gap-6 overflow-hidden bg-ink p-6 text-white sm:px-10 lg:min-h-full lg:p-14">
+            <div className="relative isolate flex min-h-[clamp(11rem,27dvh,18rem)] flex-col justify-between gap-6 overflow-hidden bg-ink p-6 short:min-h-36 short:gap-3 short:py-4 text-white sm:px-10 lg:min-h-full lg:p-14">
                 <Image src="/images/strength.webp" fill priority unoptimized alt="" className="-z-20 object-cover object-[60%_35%]" />
                 <div className="absolute inset-0 -z-10 bg-[linear-gradient(35deg,#030f22ef,#030f2210_65%)]" aria-hidden />
                 <Link href="/" aria-label="핏코어 홈" className="inline-flex min-h-11 items-center self-start [&_svg]:text-mint"><Wordmark /></Link>
                 <p className="text-[clamp(1.65rem,4vw,3.8rem)] leading-[1.12] font-extrabold tracking-[-.04em]">오늘의 나에게<br />맞는 운동.</p>
             </div>
-            <div className="mx-auto my-auto flex w-full max-w-[29rem] flex-col px-5 py-7 sm:px-8 sm:py-10">
-                <div className="mb-6">
+            <div className="mx-auto my-auto flex w-full max-w-[29rem] flex-col px-5 py-7 short:py-4 sm:px-8 sm:py-10">
+                <div className="mb-6 short:mb-4">
                     <h1 className="text-headline font-bold text-ink">로그인</h1>
                     <p className="mt-1 text-body-sm text-ink-2">평소 사용하는 계정으로 시작하세요.</p>
                 </div>
@@ -82,7 +82,7 @@ export default function LoginPage() {
 
                 {SHOW_DEMO_LOGIN && (
                     <>
-                        <div className="my-5 flex items-center gap-3" role="separator" aria-label="포트폴리오 데모">
+                        <div className="my-5 flex items-center short:my-3 gap-3" role="separator" aria-label="포트폴리오 데모">
                             <div className="h-px flex-1 bg-hairline" />
                             <span className="text-caption font-medium text-ink-2">예시 데이터로 둘러보기</span>
                             <div className="h-px flex-1 bg-hairline" />

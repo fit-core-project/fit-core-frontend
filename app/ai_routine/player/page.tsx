@@ -644,7 +644,7 @@ export default function WorkoutPlayer() {
             title: block.exerciseName,
             status,
             content: (
-                <div className="flex min-w-0 flex-col gap-4">
+                <div className="flex min-w-0 flex-col gap-4 short:gap-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="text-title-sm font-bold tabular-nums text-brand">
                             {restRunning ? "다음 " : ""}세트 {currentSetIndex + 1}
@@ -677,7 +677,7 @@ export default function WorkoutPlayer() {
                             >
                                 {formatTime(timeLeft)}
                             </p>
-                            <div className="mt-5 grid grid-cols-2 gap-3">
+                            <div className="mt-5 grid grid-cols-2 gap-3 short:mt-2">
                                 <Button variant="secondary" size="lg" onClick={() => handleAdjustRest(-REST_ADJUST_SEC)}>
                                     −30초
                                 </Button>
@@ -685,7 +685,7 @@ export default function WorkoutPlayer() {
                                     +30초
                                 </Button>
                             </div>
-                            <p className="mt-4 flex items-baseline justify-center gap-1.5 tabular-nums text-ink">
+                            <p className="mt-4 flex items-baseline justify-center gap-1.5 short:mt-2 tabular-nums text-ink">
                                 <span className="text-body-sm text-ink-2">다음</span>
                                 <span className="text-title font-bold">
                                     {formatWeight(actual.weightKg, weightUnit, bodyweight)} × {actual.reps}회
@@ -697,8 +697,8 @@ export default function WorkoutPlayer() {
                             <SetLogger bodyweight={bodyweight} actual={actual} unit={weightUnit} line={line} onChange={setActual} />
                             <p className="text-center text-body-sm text-ink-2 tabular-nums">
                                 목표 {formatWeight(set.targetWeightKg, weightUnit, bodyweight)} × {set.targetReps}회
-                                {Number.isFinite(set.targetRir) && ` · 여유 ${set.targetRir}회 남기기`}
-                                {Number.isFinite(set.targetRestSec) && ` · 끝나면 휴식 ${formatTime(set.targetRestSec)}`}
+                                {Number.isFinite(set.targetRir) && ` · 여유 ${set.targetRir}회`}
+                                {Number.isFinite(set.targetRestSec) && ` · 휴식 ${formatTime(set.targetRestSec)}`}
                             </p>
                         </div>
                     )}
@@ -789,7 +789,7 @@ export default function WorkoutPlayer() {
             </header>
 
             <div ref={currentStationRef} className="min-h-0 flex-1 overflow-y-auto">
-                <div className="mx-auto grid max-w-xl items-start gap-6 py-4 min-[896px]:max-w-none min-[896px]:grid-cols-[1.55fr_1fr] min-[896px]:gap-14 min-[896px]:py-8">
+                <div className="mx-auto grid max-w-xl items-start gap-6 py-4 short:py-2 min-[896px]:max-w-none min-[896px]:grid-cols-[1.55fr_1fr] min-[896px]:gap-14 min-[896px]:py-8">
                     <section className="min-w-0" aria-label="현재 운동">
                         <h2 className="page-title mb-1.5">{stations[currentBlockIndex]?.title}</h2>
                         {stations[currentBlockIndex]?.content}

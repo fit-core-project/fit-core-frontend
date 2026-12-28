@@ -133,7 +133,7 @@ export function RouteStrip({ stops, line, label, className, muted }: RouteStripP
                         />
                         <span className="relative size-3.5 rounded-full border-[3px] bg-ground" style={{ borderColor: color }} />
                     </span>
-                    <span className="w-full truncate px-0.5 text-center text-caption font-medium text-ink-2 sm:text-body-sm">{stop}</span>
+                    <span className="line-clamp-3 w-full px-0.5 text-center text-caption font-medium text-balance text-ink-2 [word-break:normal] [overflow-wrap:anywhere] sm:text-body-sm">{stop}</span>
                 </li>
             ))}
         </ol>

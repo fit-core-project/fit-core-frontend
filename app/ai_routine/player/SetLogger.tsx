@@ -23,7 +23,7 @@ const STEP_BUTTON =
 
 function Stepper({ label, value, unit, decLabel, incLabel, onDec, onInc, decDisabled, incDisabled }: StepperProps) {
     return (
-        <div role="group" aria-label={label} className="flex items-center gap-1.5 rounded-panel bg-surface p-3 sm:p-5">
+        <div role="group" aria-label={label} className="flex items-center gap-1.5 rounded-panel bg-surface p-3 short:py-1 sm:p-5">
             <button type="button" className={STEP_BUTTON} onClick={onDec} disabled={decDisabled} aria-label={decLabel}>
                 <Minus className="size-6" aria-hidden />
             </button>
@@ -54,7 +54,7 @@ export function SetLogger({ bodyweight, actual, unit, line, onChange }: SetLogge
     const weightValue = unweighted ? (bodyweight ? "맨몸" : "미지정") : `${toDisplayWeight(actual.weightKg as number, unit)}`
 
     return (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3 short:gap-2">
             <Stepper
                 label="무게"
                 value={weightValue}

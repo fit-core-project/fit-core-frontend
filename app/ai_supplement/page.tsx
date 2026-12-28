@@ -506,7 +506,7 @@ export default function SupplementChatPage() {
                     </span>
                     <div className="min-w-0">
                         <h1 className="text-title-sm font-bold text-ink">영양제 코치</h1>
-                        <p className="text-body-sm text-ink-2">영양제 조합·복용 시간·부작용을 물어보세요</p>
+                        <p className={cx("text-body-sm text-ink-2 short:sr-only", messages.length > 1 && "max-sm:sr-only")}>영양제 조합·복용 시간·부작용을 물어보세요</p>
                     </div>
                 </div>
                 <div className="-mr-2 flex shrink-0 items-center">
