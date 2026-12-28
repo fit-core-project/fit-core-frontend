@@ -66,7 +66,7 @@ export function HelpChat({ state, session }: Props) {
 
                 {state.ended && <Notice title="연결이 끝났어요">고른 회원과의 연결이 끝났거나 바뀌어서 그 회원의 답변을 지웠어요.</Notice>}
 
-                <Composer disabled={state.guides === null} onAsk={session.ask} />
+                <Composer key={session.accountId} state={state} session={session} />
                 <GuideTopics state={state} session={session} />
                 <MemberTopics state={state} session={session} />
             </Surface>
@@ -97,9 +97,32 @@ function Bubble({ children }: { children: ReactNode }) {
     )
 }
 
+/**
+ * True when the session would drop the words of a sent question, so the unsent one has to go as well: a member left or
+ * was renamed, or the list is not confirmed. Someone who joined, or another order, changes no name.
+ */
+function wordsExpired(before: HelpState, now: HelpState): boolean {
+    if (before.links && now.links) {
+        const { links } = now
+        return !before.links.every((link) =>
+            links.some((next) => next.linkId === link.linkId && next.createdAt === link.createdAt && next.partnerAlias === link.partnerAlias),
+        )
+    }
+    if (before.links || now.links) return true
+    // Still no list. Only a new check or a hidden tab renews the turns and leaves every reply as it was.
+    return now.turns !== before.turns && now.turns.length === before.turns.length && now.turns.every((turn, i) => turn.reply === before.turns[i].reply)
+}
+
 /** The browser may keep form history or send text to a spelling service, so both are switched off here. */
-function Composer({ disabled, onAsk }: { disabled: boolean; onAsk: (text: string) => void }) {
+function Composer({ state, session }: Props) {
     const [draft, setDraft] = useState("")
+    const [seen, setSeen] = useState(state)
+    // While rendering, not in an effect: the old words never reach the screen next to the new names.
+    if (seen !== state) {
+        setSeen(state)
+        if (wordsExpired(seen, state)) setDraft("")
+    }
+    const disabled = state.guides === null
     return (
         <form
             className="flex flex-col gap-3"
@@ -107,7 +130,7 @@ function Composer({ disabled, onAsk }: { disabled: boolean; onAsk: (text: string
             onSubmit={(event) => {
                 event.preventDefault()
                 if (disabled || !draft.trim()) return
-                onAsk(draft)
+                session.ask(draft)
                 setDraft("")
             }}
         >
