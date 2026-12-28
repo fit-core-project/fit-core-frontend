@@ -22,6 +22,8 @@ describe("demo login flag", () => {
         [undefined, "development", true],
         [undefined, "test", true],
     ] as const)("flag=%s env=%s -> %s", (flag, nodeEnv, expected) => {
+        // An explicit undefined argument falls back to the deploy environment.
+        vi.stubEnv("NEXT_PUBLIC_ENABLE_DEMO_LOGIN", flag)
         expect(isDemoLoginEnabled(flag, nodeEnv)).toBe(expected)
     })
 })
