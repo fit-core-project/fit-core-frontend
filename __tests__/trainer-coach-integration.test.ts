@@ -614,7 +614,7 @@ describe("trainer helper", () => {
         expect(sessionReads()).toHaveLength(1)
     })
 
-    it("leaves a hidden tab, and comes back only after the link was confirmed", async () => {
+    it("requires a fresh selection after a hidden tab returns and links are confirmed", async () => {
         await pickTwin()
         await tab("hidden")
         expect(text()).not.toMatch(/튼튼|잔여/)
@@ -626,7 +626,11 @@ describe("trainer helper", () => {
         expect(sessionReads()).toHaveLength(1)
         links.resolve(server.links)
         await settle()
-        expect(sessionReads()).toHaveLength(2)
+        expect(sessionReads()).toEqual([summaryUrl(TWIN)])
+        expect(text()).not.toContain("PT 수업 요약")
+        expect(text()).not.toContain("잔여8회")
+        await press(people()[1])
+        expect(sessionReads()).toEqual([summaryUrl(TWIN), summaryUrl(TWIN)])
         expect(text()).toContain("잔여8회")
     })
 

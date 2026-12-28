@@ -173,6 +173,11 @@ describe("two members with the same name", () => {
         await flush()
         server.links = () => [TWIN, link("link-a", "바다")]
         await vi.advanceTimersByTimeAsync(POLL_MS)
+        // The same link under another name: nobody is picked and nobody is asked about until the trainer picks again.
+        expect(session.getState()).toMatchObject({ member: null, ended: false, turns: [] })
+        expect(insightsAsked()).toEqual(["/api/trainer/help/links/link-a/insights"])
+        session.askMember("ENERGY_DEFICIT", "link-a")
+        await flush()
         expect(session.getState()).toMatchObject({
             member: { linkId: "link-a" },
             ended: false,

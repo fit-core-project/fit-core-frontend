@@ -2,8 +2,8 @@
  * Everything the help screen knows, for one account and in memory only. It is outside React so that the rules
  * for dropping data (revoked link, hidden tab, other account, late answer) can be tested without a browser.
  *
- * Member data lives here only while it is confirmed: leaving the tab, a failed check or an ended link removes
- * it first and asks again afterwards.
+ * Member data lives here only while it is confirmed: leaving the tab, a failed check, a new name or an ended link
+ * removes it together with the choice of the member. Only the trainer can choose again, also if the same link returns.
  */
 import type { TrainerLink } from "../contract"
 import { classifyTrainerError, type TrainerErrorKind } from "../errors"
@@ -86,14 +86,15 @@ const withoutWords = (turns: Turn[]): Turn[] => turns.map((turn) => ({ ...turn, 
 /** What may stay when the selected member changes: guide answers. */
 const withoutMember = (turns: Turn[]): Turn[] => withoutWords(turns.filter((turn) => turn.reply.kind === "guide"))
 
+/** What may stay when nobody is selected any more: also open questions, which ask who is meant. */
+const withoutAnswers = (turns: Turn[]): Turn[] => turns.filter((turn) => turn.reply.kind !== "insight")
+
 const withoutInsights = (turns: Turn[]): Turn[] =>
     turns.map((turn) => (turn.reply.kind === "insight" && turn.reply.insight ? { ...turn, reply: { ...turn.reply, insight: null } } : turn))
 
 export function createHelpSession(accountId: string): HelpSession {
     let state = EMPTY
     let lastTurn = 0
-    /** The last confirmed links, without names. It outlives `state.links`, which is empty while the tab is hidden. */
-    let known: LinkKey[] = []
     let timer: ReturnType<typeof setTimeout> | undefined
     const listeners = new Set<() => void>()
     /** The newest request per subject: "access", "guides", "search:<guide>", "insight:<topic>". */
@@ -131,7 +132,6 @@ export function createHelpSession(accountId: string): HelpSession {
     const wipe = (access: HelpState["access"], accessError: TrainerErrorKind | null = null) => {
         clearTimeout(timer)
         cut("")
-        known = []
         set({ ...EMPTY, access, accessError })
     }
 
@@ -142,13 +142,14 @@ export function createHelpSession(accountId: string): HelpSession {
         return true
     }
 
-    /** Takes member data off the screen until the next successful check. */
+    /** Takes the list off the screen until the next successful check, and the selected member for good. */
     const hideMembers = (accessError: TrainerErrorKind | null = null) => {
         clearTimeout(timer)
         cut("access")
         cut("insight:")
         // Before "ready" there is no member data, and the reason on screen has to stay.
-        if (state.access === "ready") set({ links: null, accessError, turns: withoutWords(withoutInsights(state.turns)) })
+        // An emptied answer says that the link has to be checked. It leaves with the next successful check.
+        if (state.access === "ready") set({ links: null, accessError, member: null, turns: withoutWords(withoutInsights(state.turns)) })
     }
 
     /**
@@ -206,17 +207,21 @@ export function createHelpSession(accountId: string): HelpSession {
             (links) => {
                 if (links === null) return wipe("denied")
                 const { member, turns, links: shown } = state
-                const gone = known.filter((link) => !links.some((next) => isSameLink(next, link)))
+                const nameIn = (list: TrainerLink[] | null) => list?.find((link) => isSameLink(link, member))?.partnerAlias
+                const ended = member !== null && nameIn(links) === undefined
+                // The trainer picked a name. Under another one the same link has to be picked again.
+                const kept = nameIn(links) === nameIn(shown) ? member : null
+                if (!kept) cut("insight:")
+                const left = ended ? withoutMember(turns) : kept ? turns : withoutAnswers(turns)
                 // Someone left or was renamed, so a typed name can mean another member now. Without a list there is nothing to compare.
                 const namesMoved = !shown?.every((link) => links.some((next) => isSameLink(next, link) && next.partnerAlias === link.partnerAlias))
-                known = links.map(({ linkId, createdAt }) => ({ linkId, createdAt }))
-                const ended = member !== null && gone.some((link) => isSameLink(link, member))
-                if (ended) cut("insight:")
                 set({
                     access: "ready",
                     accessError: null,
                     links,
-                    ...(ended ? { member: null, ended: true, turns: withoutMember(turns) } : namesMoved && { turns: withoutWords(turns) }),
+                    member: kept,
+                    ended: ended || state.ended,
+                    turns: namesMoved ? withoutWords(left) : left,
                 })
                 if (state.guides === null && state.guidesError === null && !inFlight.has("guides")) loadGuides()
                 for (const { reply } of state.turns) {

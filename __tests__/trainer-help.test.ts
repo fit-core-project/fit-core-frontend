@@ -860,6 +860,14 @@ describe("stale member answers", () => {
         browser.dispatchEvent(new Event("focus"))
         await flush()
         expect(calls("get", "/me")).toHaveLength(2)
+        // The list is confirmed again, but nobody is picked and nobody is asked about until the trainer does so.
+        expect(session.getState()).toMatchObject({ links: [SKY, SEA], member: null })
+        expect(shownInsight(session)).toBeNull()
+        expect(calls("post", "insights")).toHaveLength(1)
+
+        session.askMember("WORKOUT_DATES", SKY.linkId)
+        await flush()
+        expect(calls("post", "insights")).toHaveLength(2)
         expect(shownInsight(session)?.insight).toBeNull()
         again.resolve(workouts("2026-12-03"))
         await flush()
@@ -916,7 +924,26 @@ describe("stale member answers", () => {
         server.links = () => [SKY, SEA]
         session.recheck()
         await flush()
+        // The retry brings back the list only: not the choice of the member, not the answer, and no new question.
+        const nothingRestored = () => {
+            expect(session.getState()).toMatchObject({ access: "ready", links: [SKY, SEA], accessError: null, member: null })
+            expect(shownInsight(session)).toBeNull()
+            expect(markup(session)).not.toMatch(/12월 [35]일/)
+            expect(calls("post", "insights")).toHaveLength(1)
+        }
+        nothingRestored()
+        await vi.advanceTimersByTimeAsync(POLL_MS)
+        nothingRestored()
+
+        session.pickMember(SKY.linkId)
+        expect(session.getState().member).toEqual({ linkId: SKY.linkId, createdAt: SKY.createdAt })
+        expect(shownInsight(session)).toBeNull()
+        session.askMember("WORKOUT_DATES", SKY.linkId)
+        await flush()
         expect(shownInsight(session)?.insight?.evidenceDays).toBe(2)
+        expect(markup(session)).toMatch(/12월 3일.*12월 5일/s)
+        const sky = "/api/trainer/help/links/link-sky/insights"
+        expect(calls("post", "insights").map(([url]) => url)).toEqual([sky, sky])
     })
 
     it("empties the screen before the page enters the back/forward cache", async () => {
