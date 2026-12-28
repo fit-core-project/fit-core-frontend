@@ -1,10 +1,11 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { coachingThreadHref } from "@/app/coaching/coachingLogic"
 import { Button, ButtonLink, Notice, Section, Sheet, Skeleton, Surface } from "@/components/ui"
 import ApprovalForm from "./ApprovalForm"
 import ConsentForm from "./ConsentForm"
+import { whenNextExpires } from "./ReceivedShares"
 import RecordPicker from "./RecordPicker"
 import ShareContentView from "./ShareContentView"
 import {
@@ -30,29 +31,65 @@ export default function MemberShares({ link }: { link: TrainerLink }) {
     const [preview, setPreview] = useState<SharePreview | null>(null)
     const [previewError, setPreviewError] = useState<string | null>(null)
     const [confirmWithdraw, setConfirmWithdraw] = useState(false)
+    const loading = useRef(false)
+    /** An approval went unanswered: the item may be shared although the list does not have it. */
+    const unanswered = useRef(false)
+    const previewRequest = useRef(0)
+    const askedAt = useRef(0)
+
+    /** Also forgets a preview still on its way, so it cannot ask for approval after the consent ended. */
+    const dropPreview = useCallback(() => {
+        previewRequest.current += 1
+        setPendingId(null)
+        setPreview(null)
+    }, [])
 
     useEffect(() => {
         let cancelled = false
+        loading.current = true
+        unanswered.current = false
+        askedAt.current = Date.now()
         Promise.all([sharesApi.consent(linkId), sharesApi.mine(linkId)])
             .then(([state, mine]) => {
                 if (cancelled) return
+                loading.current = false
                 setConsent(state)
                 setShares(mine)
                 setLoadError(null)
+                if (!state.granted) dropPreview()
             })
             .catch((error) => {
                 if (cancelled) return
+                loading.current = false
                 // Never keep showing shares whose state is unknown.
                 setConsent(null)
                 setShares([])
+                dropPreview()
                 setLoadError(shareErrorText(error))
             })
         return () => {
             cancelled = true
         }
-    }, [linkId, attempt])
+    }, [linkId, attempt, dropPreview])
+
+    // An expired share is no longer visible to the trainer. Only the server's answer takes it off this list.
+    // It waits for an open approval: a load now could miss an unanswered one, or take the sheet away by failing.
+    const approving = preview !== null
+    useEffect(() => {
+        if (approving) return
+        return whenNextExpires(shares, askedAt.current, () => setAttempt((n) => n + 1))
+    }, [shares, approving])
 
     const reload = () => setAttempt((n) => n + 1)
+    /** After a change: a load already on its way may have been read before it and would undo it on screen. */
+    const replaceOlderLoad = () => {
+        if (loading.current || unanswered.current) reload()
+    }
+    const closePreview = () => {
+        if (busy) return
+        setPreview(null)
+        if (unanswered.current) reload()
+    }
     const shared = useMemo(() => new Set(shares.map((share) => `${share.itemType}:${share.itemId}`)), [shares])
 
     const agree = async (noticeVersion: string) => {
@@ -60,6 +97,8 @@ export default function MemberShares({ link }: { link: TrainerLink }) {
         setMessage(null)
         try {
             setConsent(await sharesApi.grant(linkId, noticeVersion, true))
+            // The list was read before this consent, and another device may have shared items since.
+            reload()
         } catch (error) {
             setMessage(shareErrorText(error))
             if (needsConsentReload(error)) reload()
@@ -69,15 +108,19 @@ export default function MemberShares({ link }: { link: TrainerLink }) {
     }
 
     const openPreview = async (itemType: ShareItemType, itemId: string) => {
+        const request = ++previewRequest.current
         setPendingId(itemId)
         setMessage(null)
         setPreviewError(null)
         try {
-            setPreview(await sharesApi.preview(linkId, itemType, itemId))
+            const found = await sharesApi.preview(linkId, itemType, itemId)
+            if (request === previewRequest.current) setPreview(found)
         } catch (error) {
+            if (request !== previewRequest.current) return
             setMessage(shareErrorText(error))
+            if (needsConsentReload(error) || shareErrorStatus(error) === 404) reload()
         } finally {
-            setPendingId(null)
+            if (request === previewRequest.current) setPendingId(null)
         }
     }
 
@@ -89,6 +132,7 @@ export default function MemberShares({ link }: { link: TrainerLink }) {
             const created = await sharesApi.share(preview, true)
             setShares((current) => [created, ...current.filter((share) => share.shareId !== created.shareId)])
             setPreview(null)
+            replaceOlderLoad()
         } catch (error) {
             if (needsConsentReload(error)) {
                 setPreview(null)
@@ -96,6 +140,10 @@ export default function MemberShares({ link }: { link: TrainerLink }) {
                 reload()
             } else {
                 setPreviewError(shareErrorText(error))
+                const status = shareErrorStatus(error)
+                if (status === 404) reload()
+                // Keep the sheet for another try. The list is read again when it closes or the retry succeeds.
+                else if (status === null || status >= 500) unanswered.current = true
             }
         } finally {
             setBusy(false)
@@ -108,6 +156,7 @@ export default function MemberShares({ link }: { link: TrainerLink }) {
         try {
             await sharesApi.revoke(shareId)
             setShares((current) => current.filter((share) => share.shareId !== shareId))
+            replaceOlderLoad()
         } catch (error) {
             // 404: it had already ended. Anything else means it may still be visible, so say so and keep it listed.
             if (shareErrorStatus(error) === 404) reload()
@@ -118,6 +167,7 @@ export default function MemberShares({ link }: { link: TrainerLink }) {
     }
 
     const withdraw = async () => {
+        dropPreview()
         setBusy(true)
         setMessage(null)
         try {
@@ -214,7 +264,7 @@ export default function MemberShares({ link }: { link: TrainerLink }) {
 
             <Sheet
                 open={preview !== null}
-                onClose={() => !busy && setPreview(null)}
+                onClose={closePreview}
                 title="공유 전 미리보기"
                 description={preview ? ITEM_LABEL[preview.itemType] : undefined}
             >
