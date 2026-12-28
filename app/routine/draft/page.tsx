@@ -474,7 +474,9 @@ export default function RoutineReviewPage() {
 
     const blocks = draft.routineBlocks
     const pendingDeleteBlock = pendingDeleteBlockId ? (blocks.find((b) => b.clientBlockId === pendingDeleteBlockId) ?? null) : null
-    const originLabel = routineOriginLabel({ isManual: isManualMode, isFallback: draft.isFallback })
+    const originLabel = draft.routineDraftId.startsWith("demo-example-")
+        ? "테스트용 루틴"
+        : routineOriginLabel({ isManual: isManualMode, isFallback: draft.isFallback })
     const fallbackReason = draft.isFallback ? fallbackReasonLabel(draft.statusReasonCode) : null
 
     return (

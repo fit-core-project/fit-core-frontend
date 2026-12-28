@@ -283,7 +283,20 @@ describe("routineApiClient in demo mode", () => {
         expectNoBackendCalls()
     })
 
-    it("still sends generate to the backend", async () => {
+    it("generates independent sample drafts in demo without sending notes or charging AI", async () => {
+        const request = { targetMuscles: ["biceps"], targetSplitLabel: "pull", userNote: "전송하지 않을 문장" } as never
+        const first = await routineApiClient.generate(request)
+        const second = await routineApiClient.generate(request)
+        expect(first.summaryTitle).toContain("예시")
+        expect(first.routineBlocks.some((b) => b.primaryMuscles?.includes("biceps") || b.primaryMuscles?.includes("upper-back"))).toBe(true)
+        expect(first.routineDraftId).not.toBe(second.routineDraftId)
+        expect(first.routineBlocks[0]).not.toBe(second.routineBlocks[0])
+        expect(JSON.stringify(first)).not.toContain("전송하지 않을 문장")
+        expectNoBackendCalls()
+    })
+
+    it("sends a real member's generation request through the existing API", async () => {
+        clearDemoSession()
         mockedAxios.post.mockResolvedValueOnce({
             routineDraftId: "d1",
             generationStatus: "success",

@@ -6,11 +6,13 @@ import axios, {
 } from "axios"
 import qs from "qs"
 import { toast } from "sonner"
+import { isDemoMode } from "@/utils/demoMode"
 import { isNotEmpty } from "@/lib/utill/DataUtil"
 import { useAuthStore } from "@/store/authStore"
 import { buildLoginUrl, isUnsavedWorkPath, rememberReturnPath } from "@/lib/axios/authRedirect"
 import {
     AUTH_EXPIRED_FLAG,
+    isAiRequestUrl,
     isCanceledError,
     isWorkoutSaveRequest,
     timeoutFor,
@@ -106,6 +108,10 @@ const AxiosController: IAxiosController = axios.create({
 
 AxiosController.interceptors.request.use(
     (config) => {
+        // Demo readers use local examples. Recheck at dispatch if the session changed in another tab.
+        if (config.method === "post" && isAiRequestUrl(config.url) && isDemoMode()) {
+            throw new Error("Demo AI requests must stay on device")
+        }
         // 토큰 가져옴
         const authStorage = typeof window !== "undefined" ? localStorage.getItem("auth-storage") : null
 
@@ -118,8 +124,8 @@ AxiosController.interceptors.request.use(
                 if (token) {
                     config.headers.Authorization = `Bearer ${token}`
                 }
-            } catch (e) {
-                console.error("토큰 파싱 에러:", e)
+            } catch {
+                // Do not include the stored session in logs. The request stays unauthenticated.
             }
         }
 

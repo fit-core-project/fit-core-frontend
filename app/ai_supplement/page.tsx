@@ -299,6 +299,10 @@ export default function SupplementChatPage() {
     // 오디오 녹음 및 Whisper STT 전송 (QuickLog와 동일)
     // ==========================================
     const startRecording = async () => {
+        if (isDemoMode()) {
+            setVoiceError("테스트 모드에서는 음성을 녹음하지 않아요. 글로 적어 주세요.")
+            return
+        }
         setVoiceError(null)
         let stream: MediaStream
         try {

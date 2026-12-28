@@ -4,7 +4,7 @@ import { RoutineGenerateRequest } from "@/utils/requestAssembler"
 import { guardGenerateResponse, guardFinalizeResponse } from "@/utils/responseGuard"
 import { Page } from "@/types/project"
 import { isDemoMode } from "@/utils/demoMode"
-import { createDemoManualDraft, finalizeDemoRoutine, getDemoFinal, getDemoFinalsPage } from "@/utils/demoRoutineStore"
+import { createDemoManualDraft, createDemoSampleDraft, finalizeDemoRoutine, getDemoFinal, getDemoFinalsPage } from "@/utils/demoRoutineStore"
 
 // Golden 계약 기준: finalRoutinePayload는 전체 draft가 아닌 routineBlocks 중심 clean payload
 export interface FinalizeCleanPayload {
@@ -33,10 +33,11 @@ function normalizeManualDraft(data: RoutineDraft, title?: string): RoutineDraft 
 
 /**
  * Demo mode (테스트 모드) keeps saved routines and drafts in this browser (utils/demoRoutineStore): the demo
- * account is shared by every visitor on the backend. generate is the exception and always calls the backend.
+ * account is shared by every visitor on the backend. Demo generation also stays local.
  */
 const routineApiClient = {
     generate: async (request: RoutineGenerateRequest): Promise<RoutineDraft> => {
+        if (isDemoMode()) return createDemoSampleDraft(request)
         const data = await AxiosController.post<unknown>("/api/routines/generate", request)
         guardGenerateResponse(data)
         return data
