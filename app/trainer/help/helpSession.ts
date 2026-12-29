@@ -10,6 +10,7 @@
  * What the assistant answered is free text, which can repeat a name or a figure, so it goes in all of these cases. It is
  * never asked for again by itself: a question is sent once per press.
  */
+import { hasPrivateIdentifier } from "./helpPrivacy"
 import { kstClock } from "@/app/pt-calendar/calendar"
 import type { TrainerLink } from "../contract"
 import { classifyTrainerError, type TrainerErrorKind } from "../errors"
@@ -46,6 +47,7 @@ export type Reply =
      * says who is meant. Who may be meant is read from the words and the current list each time it is shown.
      */
     | { kind: "who" }
+    | { kind: "private" }
     | { kind: "asking"; scoped: boolean }
     /** Given up while the link was being confirmed again, or by the trainer. */
     | { kind: "stopped"; byTrainer?: boolean }
@@ -487,7 +489,12 @@ export function createHelpSession(accountId: string, opened: string | null = nul
         },
         ask: (text) => {
             const question = text.trim().slice(0, MAX_QUESTION_LENGTH)
-            if (question && state.access === "ready" && !isAsking(state)) submit(question)
+            if (!question || state.access !== "ready" || isAsking(state)) return
+            if (hasPrivateIdentifier(text)) {
+                set({ turns: addTurn(state.turns, null, { kind: "private" }), followUp: null })
+                return
+            }
+            submit(question)
         },
         retry: (turnId) => {
             const turn = askable(turnId)

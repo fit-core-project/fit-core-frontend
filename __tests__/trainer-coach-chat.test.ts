@@ -439,3 +439,36 @@ describe("the member panel", () => {
         expect(html(session).replace(/<[^>]*>/g, "")).toContain(memberLabels(many).get("many-3"))
     })
 })
+
+describe("contact details are never a way to pick a member", () => {
+    it.each([
+        "010-1234-5678 이분 잔여 PT?",
+        "０１０ １２３４ ５６７８ PT 알려줘",
+        "번호 +82 10 1111 2222 회원의 식단",
+        "trainer@example.invalid 일정",
+        "주민번호 990101-1234567 기록",
+    ])("keeps %s out of the transcript, transport and retries", async (question) => {
+        const session = await open(SKY.linkId)
+        session.ask(question)
+        await flush()
+        const id = lastId(session)
+        session.retry(id)
+        session.askAsTyped(id)
+        session.askAbout(SEA.linkId, id)
+        await flush()
+        expect(sent()).toEqual([])
+        expect(session.getState().member).toEqual(keyOf(SKY))
+        expect(JSON.stringify(session.getState())).not.toContain(question)
+        expect(html(session)).toContain("개인정보를 제외하고")
+        session.ask("내일 PT 몇 시야?")
+        await flush()
+        expect(sent()).toEqual([{ linkId: SKY.linkId, question: "내일 PT 몇 시야?" }])
+    })
+    it("lets appointment times, dates, amounts and normal set ranges pass", async () => {
+        const session = await open(SKY.linkId)
+        const question = "2026-12-29 10:00~10:50에 PT 1회, 1,500kcal, 10~12회 3세트?"
+        session.ask(question)
+        await flush()
+        expect(sent()).toEqual([{ linkId: SKY.linkId, question }])
+    })
+})

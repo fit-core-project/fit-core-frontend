@@ -40,6 +40,8 @@ type AnswerProps<K extends Reply["kind"]> = { turnId: number; reply: ReplyOf<K>;
 
 export function Answer({ turnId, reply, state, session }: { turnId: number; reply: Reply; state: HelpState; session: HelpSession }) {
     switch (reply.kind) {
+        case "private":
+            return <p>질문을 보내지 않았어요. 연락처나 주민등록번호 등 개인정보를 제외하고 다시 적어 주세요. 회원은 목록에서 선택해 주세요.</p>
         case "guide":
             return <GuideAnswer turnId={turnId} reply={reply} state={state} session={session} />
         case "insight":
