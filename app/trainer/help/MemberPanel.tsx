@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Check } from "lucide-react"
 import { HelpSessions } from "@/app/pt-calendar/PtSessionBridge"
 import { Button, TextField } from "@/components/ui"
@@ -67,6 +67,16 @@ const plain = (text: string): string => text.normalize("NFC").replace(/\s+/g, ""
 function MemberList({ links, selected, onPick }: { links: TrainerLink[]; selected: string | null; onPick: (linkId: string) => void }) {
     /** Only compared here. It is never sent. */
     const [search, setSearch] = useState("")
+    const list = useRef<HTMLDivElement>(null)
+    const picked = useRef<HTMLButtonElement>(null)
+    // Picked from outside, by the address or in an answer: their row may be out of sight. Only the list moves, not what is
+    // being read next to it.
+    useEffect(() => {
+        const [box, row] = [list.current, picked.current]
+        if (!selected || !box || !row) return
+        const seen = row.offsetTop >= box.scrollTop && row.offsetTop + row.offsetHeight <= box.scrollTop + box.clientHeight
+        if (!seen) box.scrollTop = row.offsetTop - (box.clientHeight - row.offsetHeight) / 2
+    }, [selected])
     const labels = memberLabels(links)
     const found = links.filter(({ partnerAlias }) => plain(partnerAlias).includes(plain(search)))
     const long = links.length > SHORT_LIST
@@ -84,15 +94,17 @@ function MemberList({ links, selected, onPick }: { links: TrainerLink[]; selecte
                 />
             )}
             <div
+                ref={list}
                 role="group"
                 aria-label="회원 고르기"
-                className={cx("flex flex-col gap-1 rounded-panel border border-hairline p-1.5", long && "max-h-80 overflow-y-auto overscroll-contain")}
+                className={cx("relative flex flex-col gap-1 rounded-panel border border-hairline p-1.5", long && "lg:max-h-80 lg:overflow-y-auto lg:overscroll-contain")}
             >
                 {found.map(({ linkId, partnerAlias }) => {
                     const pressed = linkId === selected
                     return (
                         <button
                             key={linkId}
+                            ref={pressed ? picked : undefined}
                             type="button"
                             aria-pressed={pressed}
                             onClick={() => onPick(linkId)}

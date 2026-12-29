@@ -1,11 +1,12 @@
 /**
  * Member names in a typed question, read on this device from the nicknames of the linked members only. A name never picks a
  * member: it only decides who comes first in the list the trainer chooses from. And it never leaves: every name found here
- * is taken out of the question before it is sent, whichever button sends it.
+ * is taken out of the question before it is sent, whichever button sends it. The one exception is a word in `guesses`, once
+ * the trainer has said that it is no name.
  *
  * A name that belongs to no linked member is recognized by its shape (a family name and usual given-name syllables, or a
  * title behind it). That is a guess, so it can miss a name, and it can take a word for one. The words it would take most
- * often are in helpWords.ts. For the rest, `guesses` lets the trainer say that it is no name.
+ * often are in helpWords.ts.
  */
 import { NEUTRAL_ALIAS, type TrainerLink } from "../contract"
 import { ALONE, NOUNS, ROLES, TOPICS, WORDS } from "./helpWords"

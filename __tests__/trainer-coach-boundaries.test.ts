@@ -244,8 +244,8 @@ describe("the page opened for one member", () => {
 
     it.each<[string, string, string]>([
         [`?linkId=${TWIN}`, "", "/trainer/help"],
-        [`?linkId=${TWIN}&from=shares`, "#guide-approve", "/trainer/help?from=shares#guide-approve"],
-    ])("%s%s selects them, takes only that out of the address and asks nothing", async (search, hash, left) => {
+        [`?linkId=${TWIN}&from=shares`, "#guide-approve", "/trainer/help#guide-approve"],
+    ])("%s%s selects them, leaves only the guide in the address and asks nothing", async (search, hash, left) => {
         at(search, hash)
         server.links = [link(LINK), link(TWIN, "튼튼", "2026-12-20T03:00:00Z")]
         await mount(h(HelpClient))
@@ -262,7 +262,7 @@ describe("the page opened for one member", () => {
         expect([pressed(), summaryReads(), questions(), asked()]).toEqual([[], [], [], []])
     })
 
-    it("selects nobody for a link that is not in the list, and leaves an address without one alone", async () => {
+    it("selects nobody for a link that is not in the list, or without one", async () => {
         at("?linkId=link-of-another-trainer")
         await mount(h(HelpClient))
         expect([pressed(), summaryReads(), questions(), asked()]).toEqual([[], [], [], []])
@@ -272,7 +272,7 @@ describe("the page opened for one member", () => {
         await unmount()
 
         fakeWindow.history.replaceState.mockClear()
-        at("?from=shares")
+        at("")
         await mount(h(HelpClient))
         expect(pressed()).toEqual([])
         expect(text()).not.toContain("열려던 회원을")

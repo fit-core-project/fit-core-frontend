@@ -12,17 +12,14 @@ export type InsightTopic = (typeof INSIGHT_TOPICS)[number]
 export { requestedCareLink as readLinkParam } from "@/lib/careNavigation"
 
 /**
- * It counts once, so it leaves the address. Left there, a reload would select them again after the trainer moved on, and a
- * link to a guide on this page would load the page anew and take the conversation with it.
+ * It counts once, so it leaves the address: a reload would select them again after the trainer moved on. This page reads
+ * nothing else from there, and next to any query a link to a guide on this page would load the page anew and take the
+ * conversation with it. So the whole query goes, and only the guide stays.
  */
-export function dropLinkParam(): void {
+export function dropQuery(): void {
     const { pathname, search, hash } = window.location
-    const params = new URLSearchParams(search)
-    if (!params.has(LINK_PARAM)) return
-    params.delete(LINK_PARAM)
-    const rest = params.toString()
     // A null state lets Next update what it knows about the address as well.
-    window.history.replaceState(null, "", `${pathname}${rest && `?${rest}`}${hash}`)
+    if (search) window.history.replaceState(null, "", `${pathname}${hash}`)
 }
 
 /** Both flags must be exactly "true". Next.js inlines the literals, so they must stay spelled out. */

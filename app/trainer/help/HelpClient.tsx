@@ -11,7 +11,7 @@ import { decodeSession, readRequestAccountId, resolveGate, subscribeAccount } fr
 import { GateMessage } from "../TrainerClient"
 import { GuideLibrary } from "./GuideLibrary"
 import { HelpChat, HelpHeader } from "./HelpChat"
-import { dropLinkParam, HELP_PATH, readLinkParam } from "./helpRoutes"
+import { dropQuery, HELP_PATH, readLinkParam } from "./helpRoutes"
 import { createHelpSession, type HelpSession, type HelpState } from "./helpSession"
 
 export default function HelpClient() {
@@ -55,7 +55,7 @@ function HelpHome({ accountId }: { accountId: string }) {
     const [session] = useState(() => createHelpSession(accountId, readLinkParam()))
     const state = useSyncExternalStore(session.subscribe, session.getState, session.getState)
     useEffect(() => session.start(), [session])
-    useEffect(dropLinkParam, [])
+    useEffect(dropQuery, [])
     return <HelpContent state={state} session={session} />
 }
 

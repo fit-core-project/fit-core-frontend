@@ -23,10 +23,12 @@ export function HelpChat({ state, session, library }: Props & { library?: ReactN
     const side = useRef<HTMLElement>(null)
     const shown = useRef(view)
 
-    // What had the focus is hidden in the other view.
+    // What had the focus is hidden in the other view. Members and guides share a scroller, so each starts at its top. A link
+    // to one guide scrolls there after this.
     useEffect(() => {
         if (shown.current === view) return
         shown.current = view
+        if (view !== "chat" && side.current) side.current.scrollTop = 0
         const now = view === "chat" ? chat.current : side.current
         now?.focus({ preventScroll: true })
     }, [view])
@@ -76,9 +78,9 @@ export function HelpChat({ state, session, library }: Props & { library?: ReactN
                     ref={side}
                     tabIndex={-1}
                     aria-label="회원과 안내"
-                    className={cx("-mx-1 flex min-h-0 min-w-0 flex-col gap-7 overflow-y-auto overscroll-contain px-1 pb-4 outline-none", view === "chat" && "max-lg:hidden")}
+                    className={cx("relative -mx-2 flex min-h-0 min-w-0 flex-col gap-7 overflow-y-auto overscroll-contain px-2 pb-4 outline-none", view === "chat" && "max-lg:hidden")}
                 >
-                    <div className="sticky top-0 z-10 -mx-1 -mb-4 border-b border-hairline bg-ground lg:hidden">
+                    <div className="sticky top-0 z-10 -mx-2 -mb-4 border-b border-hairline bg-ground lg:hidden">
                         <Button variant="ghost" icon={<ChevronLeft className="size-4" aria-hidden />} onClick={toChat}>
                             대화로 돌아가기
                         </Button>
@@ -133,6 +135,8 @@ function Conversation({ state, session }: Props) {
 
     // Only a new turn moves the conversation. When turns are removed, an older one becomes the last and must not.
     useEffect(() => {
+        // A new conversation, which starts at its top.
+        if (newestId === 0 && scroller.current) scroller.current.scrollTop = 0
         if (newestId > seenId.current) {
             seenId.current = newestId
             newest.current?.scrollIntoView({ block: "start" })
@@ -147,7 +151,8 @@ function Conversation({ state, session }: Props) {
     }, [newestId, open])
 
     return (
-        <div ref={scroller} className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain py-4 lg:px-6 lg:py-6">
+        // Positioned: text for screen readers only would otherwise add its height to the page.
+        <div ref={scroller} className="relative flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain py-4 max-lg:-mx-4 max-lg:px-4 lg:px-6 lg:py-6">
             {state.turns.length === 0 && <Intro scoped={state.member !== null} />}
             <div role="log" aria-label="대화" className={state.turns.length === 0 ? "sr-only" : undefined}>
                 <ol className="flex min-w-0 flex-col gap-8">
@@ -202,7 +207,8 @@ function Intro({ scoped }: { scoped: boolean }) {
 function Starters({ state, session }: Props) {
     const scoped = state.member !== null
     const started = scoped ? state.turns.some(({ reply }) => (reply.kind === "coach" || reply.kind === "asking") && reply.scoped) : state.turns.length > 0
-    if (started) return null
+    // A question that waits for its member comes first.
+    if (started || state.turns.at(-1)?.reply.kind === "who") return null
     const first = state.turns.length === 0
     return (
         <div role="group" aria-label="질문 예시" className={cx("flex flex-col gap-2", first && "mb-auto")}>
@@ -229,34 +235,36 @@ function Target({ state: { links, member, followUp }, session, onChange }: Props
     const name = links && member ? memberLabels(links).get(member.linkId) : undefined
     const topic = followUp && followUpText(followUp.context)
     return (
-        <div className={cx("flex items-center gap-1 rounded-control py-0.5 pl-3", name ? "bg-tint" : "bg-surface")}>
-            <div className="min-w-0 flex-1 py-1.5">
-                <p role="status" className="text-body-sm break-words text-ink">
-                    <span className="text-ink-2">질문 대상 </span>
+        <div className={cx("rounded-control py-0.5", name ? "bg-tint" : "bg-surface")}>
+            <div className="flex items-center gap-1 pl-3">
+                <p role="status" className="min-w-0 flex-1 py-1 text-body-sm break-words text-ink">
+                    <span className="text-ink-2 max-lg:block max-lg:text-caption">질문 대상 </span>
                     <strong>{name ?? "고른 회원 없음"}</strong>
                 </p>
-                {topic && (
-                    <button
-                        type="button"
-                        aria-label={`이어서 묻는 주제 ${topic}, 새 주제로 묻기`}
-                        onClick={session.dropFollowUp}
-                        className="inline-flex min-h-8 max-w-full items-center gap-1 rounded-lg text-left text-caption text-ink-2 hover:text-ink"
-                    >
-                        이어서 묻는 주제 <b className="font-semibold text-ink">{topic}</b>
-                        <X className="size-3.5" aria-hidden />
-                    </button>
+                {links !== null && links.length > 0 && (
+                    <Button variant="ghost" className="shrink-0 lg:hidden" onClick={onChange}>
+                        {name ? "회원 변경" : "회원 고르기"}
+                    </Button>
+                )}
+                {name && (
+                    <Button variant="ghost" className="shrink-0 max-lg:min-w-11" aria-label="선택 해제" onClick={session.leaveMember}>
+                        <X className="size-4 lg:hidden" aria-hidden />
+                        <span className="max-lg:hidden">선택 해제</span>
+                    </Button>
                 )}
             </div>
-            {links !== null && links.length > 0 && (
-                <Button variant="ghost" className="shrink-0 text-brand lg:hidden" onClick={onChange}>
-                    {name ? "회원 변경" : "회원 고르기"}
-                </Button>
-            )}
-            {name && (
-                <Button variant="ghost" className="shrink-0 max-lg:min-w-11" aria-label="선택 해제" onClick={session.leaveMember}>
-                    <X className="size-4 lg:hidden" aria-hidden />
-                    <span className="max-lg:hidden">선택 해제</span>
-                </Button>
+            {topic && (
+                <button
+                    type="button"
+                    aria-label={`이어서 묻는 주제 ${topic}, 새 주제로 묻기`}
+                    onClick={session.dropFollowUp}
+                    className="-mt-2 flex min-h-11 w-full items-center gap-1 px-3 text-left text-caption text-ink-2 hover:text-ink"
+                >
+                    <span className="min-w-0 flex-1">
+                        이어서 묻는 주제 <b className="font-semibold text-ink">{topic}</b>
+                    </span>
+                    <X className="size-4 shrink-0" aria-hidden />
+                </button>
             )}
         </div>
     )
@@ -304,7 +312,8 @@ function Composer({ state, session }: Props) {
                 submit()
             }}
         >
-            <div className="chat-composer">
+            {/* The ring is around the whole box. The one that every field gets by itself would be a second frame inside it. */}
+            <div className="chat-composer focus-within:ring-1 focus-within:ring-brand">
                 <textarea
                     key={draft.box}
                     // Only for a box that replaces the one being typed in. React reads it once, when the element is made.
@@ -326,7 +335,7 @@ function Composer({ state, session }: Props) {
                     autoCorrect="off"
                     spellCheck={false}
                     enterKeyHint="send"
-                    className="field-sizing-content max-h-32 min-h-11 min-w-0 flex-1 resize-none overflow-y-auto py-2.5 text-body leading-6 text-ink focus-visible:shadow-none focus-visible:outline-none"
+                    className="field-sizing-content max-h-32 min-h-11 min-w-0 flex-1 resize-none overflow-y-auto py-2.5 text-body leading-6 text-ink focus-visible:shadow-none! focus-visible:outline-none!"
                 />
                 <Button
                     type="submit"
