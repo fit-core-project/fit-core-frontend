@@ -101,6 +101,16 @@ export function withSetValue(set: SetPrescription, field: keyof SetPrescription,
 /** `order` is the place in the list. Adding and removing leaves gaps and doubles, so it is counted again before saving. */
 export const inOrder = (blocks: readonly RoutineBlock[]): RoutineBlock[] => blocks.map((block, index) => ({ ...block, order: index + 1 }))
 
+/** One place up (-1) or down (1), numbered again. The same list comes back when there is no place to go. */
+export function movedBlock(blocks: RoutineBlock[], blockId: string, step: -1 | 1): RoutineBlock[] {
+    const from = blocks.findIndex((block) => block.clientBlockId === blockId)
+    const to = from + step
+    if (from < 0 || to < 0 || to >= blocks.length) return blocks
+    const moved = [...blocks]
+    ;[moved[from], moved[to]] = [moved[to], moved[from]]
+    return inOrder(moved)
+}
+
 export type DraftInvalidReason = "noExercises" | "emptyExercise" | "noSets" | "setOutOfRange"
 
 /** Why a routine cannot be saved, or null when it can. Applies to AI and manual routines alike. */

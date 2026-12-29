@@ -1,8 +1,8 @@
 "use client"
 
-import { useEffect, useState, useMemo, useRef, useCallback, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent } from "react"
+import { useEffect, useLayoutEffect, useState, useMemo, useRef, useCallback, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent } from "react"
 import { useRouter } from "next/navigation"
-import { ArrowLeft, ChevronDown, Clock, GripVertical, Minus, Plus, Repeat, Save, Search, Trash2 } from "lucide-react"
+import { ArrowDown, ArrowLeft, ArrowUp, ChevronDown,Clock, GripVertical, Minus, Plus, Repeat, Save, Search, Trash2 } from "lucide-react"
 import {
     DndContext,
     closestCenter,
@@ -37,7 +37,7 @@ import { EquipmentLink } from "@/app/ai_routine/weights/WeightDetails"
 import { withoutRecommendation, withoutRecommendations } from "@/utils/weightRecommendation"
 import { isBodyweightSet } from "@/utils/workoutSets"
 import { clearPlayerProgress, OVERWRITE_CONFIRM_COPY, readUnfinishedWorkout, type UnfinishedWorkout } from "@/utils/activeWorkout"
-import { DRAFT_INVALID_MESSAGE, DRAFT_WEIGHT_MAX_KG, draftInvalidReason, formatWeight, inOrder, isRetiredDemoDraft, kgToDisplay, parseSetInput, type SetField, type WeightUnit, withExercise, withSetValue } from "./draftEditing"
+import { DRAFT_INVALID_MESSAGE, DRAFT_WEIGHT_MAX_KG, draftInvalidReason, formatWeight, inOrder, isRetiredDemoDraft, kgToDisplay, movedBlock, parseSetInput, type SetField, type WeightUnit, withExercise, withSetValue } from "./draftEditing"
 
 // Korean search words → SSOT muscle slugs, matched with includes() against the catalog primaryMuscle.
 const MUSCLE_KR: Record<string, string[]> = {
@@ -133,8 +133,10 @@ export default function RoutineReviewPage() {
     const [pendingDeleteBlockId, setPendingDeleteBlockId] = useState<string | null>(null)
     const [catalogStatus, setCatalogStatus] = useState<"loading" | "ready" | "failed">("loading")
     const [toastMessage, setToastMessage] = useState("")
+    /** The last move made with the arrow buttons: read out, and where the focus belongs afterwards. */
+    const [lastMove, setLastMove] = useState<{ buttonId: string; message: string } | null>(null)
 
-    const line = useMemo(() => lineForRoutine(null, draft?.routineBlocks.flatMap((block) => block.primaryMuscles ?? []) ?? []), [draft])
+    const line =useMemo(() => lineForRoutine(null, draft?.routineBlocks.flatMap((block) => block.primaryMuscles ?? []) ?? []), [draft])
 
     // 1. Load the stored routine first; the catalog loads on its own so a catalog failure never hides the routine.
     useEffect(() => {
@@ -251,6 +253,26 @@ export default function RoutineReviewPage() {
             return { ...prev, routineBlocks: reordered.map((b, i) => ({ ...b, order: i + 1 })) }
         })
     }
+
+    const moveBlock = (blockId: string, step: MoveStep) => {
+        if (!draft) return
+        const moved = movedBlock(draft.routineBlocks, blockId, step)
+        if (moved === draft.routineBlocks) return
+        const place = moved.findIndex((block) => block.clientBlockId === blockId)
+        setDraft({ ...draft, routineBlocks: moved })
+        setLastMove({
+            buttonId: moveButtonId(blockId, step),
+            message: `${moved[place].exerciseName || "운동"}, ${moved.length}개 중 ${place + 1}번째로 옮겼어요.`,
+        })
+    }
+
+    // The list item moves in the document, so the pressed button could lose the focus or leave the screen.
+    useLayoutEffect(() => {
+        if (!lastMove) return
+        const pressed = document.getElementById(lastMove.buttonId)
+        pressed?.focus()
+        pressed?.scrollIntoView({ block: "nearest" })
+    }, [lastMove])
 
     const requestDeleteBlock = (blockId: string) => setPendingDeleteBlockId(blockId)
 
@@ -604,7 +626,12 @@ export default function RoutineReviewPage() {
                 <section aria-label="운동 순서" className="flex min-w-0 flex-col gap-4">
                     <div>
                         <h2 className="text-title-sm font-bold">운동 순서 <span className="text-brand">{blocks.length}</span></h2>
-                        {blocks.length > 0 && <p className="mt-1 text-body-sm text-ink-2">운동 이름을 누르면 세트와 중량을 바꿀 수 있어요.</p>}
+                        {blocks.length > 0 && (
+                            <p className="mt-1 text-body-sm text-ink-2">
+                                운동 이름을 누르면 세트와 중량을 바꿀 수 있어요.{blocks.length > 1 && " 순서는 화살표를 누르거나 손잡이를 끌어서 바꿔요."}
+                            </p>
+                        )}
+                        <p role="status" className="sr-only">{lastMove?.message}</p>
                         <p className="flex flex-wrap items-center gap-x-2 text-body-sm text-ink-2">
                             운동을 시작하면 세트마다 중량을 추천해요. <EquipmentLink />
                         </p>
@@ -623,7 +650,9 @@ export default function RoutineReviewPage() {
                                         key={block.clientBlockId}
                                         block={block}
                                         line={line}
+                                        isFirst={index === 0}
                                         isLast={index === blocks.length - 1}
+                                        onMove={moveBlock}
                                         expanded={editingBlockId === block.clientBlockId}
                                         onToggle={() => setEditingBlockId((prev) => (prev === block.clientBlockId ? null : block.clientBlockId!))}
                                         displayUnit={displayUnit}
@@ -843,10 +872,36 @@ function blockSummary(block: RoutineBlock, unit: WeightUnit): string {
     return [`${block.prescription.length}세트`, weightText, repsText].filter(Boolean).join(" · ")
 }
 
+type MoveStep = -1 | 1
+const moveButtonId = (blockId: string, step: MoveStep) => `${blockId}-${step < 0 ? "up" : "down"}`
+
+/**
+ * The way to reorder without dragging. At the end of the list it is only marked as unavailable: a `disabled` button would
+ * drop the keyboard focus just when the exercise arrives there.
+ */
+function MoveButton({ blockId, name, step, atEnd, onMove }: { blockId: string; name: string; step: MoveStep; atEnd: boolean; onMove: (blockId: string, step: MoveStep) => void }) {
+    const Arrow = step < 0 ? ArrowUp : ArrowDown
+    return (
+        <button
+            type="button"
+            id={moveButtonId(blockId, step)}
+            aria-label={`${name} ${step < 0 ? "위로" : "아래로"} 옮기기`}
+            aria-disabled={atEnd || undefined}
+            onClick={() => !atEnd && onMove(blockId, step)}
+            // The margin keeps it clear of the sticky header and save bar when it is scrolled into view.
+            className="inline-flex size-11 scroll-my-32 items-center justify-center rounded-control text-ink-2 hover:bg-surface aria-disabled:cursor-not-allowed aria-disabled:opacity-30 aria-disabled:hover:bg-transparent"
+        >
+            <Arrow className="size-5" aria-hidden />
+        </button>
+    )
+}
+
 interface StationProps {
     block: RoutineBlock
     line: RouteLine
+    isFirst: boolean
     isLast: boolean
+    onMove: (blockId: string, step: MoveStep) => void
     expanded: boolean
     onToggle: () => void
     displayUnit: WeightUnit
@@ -860,8 +915,8 @@ interface StationProps {
     swapDisabled: boolean
 }
 
-function SortableStation({ block, line, isLast, expanded, onToggle, displayUnit, onUpdateSet, onUpdateRestTime, onAddSet, onDeleteSet, onDeleteBlock, onApplyLoads, onSwapRequest, swapDisabled }: StationProps) {
-    const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: block.clientBlockId! })
+function SortableStation({ block, line, isFirst, isLast, onMove, expanded, onToggle, displayUnit, onUpdateSet, onUpdateRestTime, onAddSet, onDeleteSet, onDeleteBlock, onApplyLoads, onSwapRequest, swapDisabled }: StationProps) {
+    const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: block.clientBlockId! })
     const color = ROUTE_LINE_COLOR_VAR[line]
     const blockId = block.clientBlockId!
     const name = block.exerciseName || "운동을 선택하세요"
@@ -889,18 +944,27 @@ function SortableStation({ block, line, isLast, expanded, onToggle, displayUnit,
                             <ChevronDown className={cx("size-4 shrink-0 text-ink-3 transition-transform duration-150", expanded && "rotate-180")} aria-hidden />
                         </button>
                     ),
-                    trailing: (
-                        <button
-                            type="button"
-                            {...attributes}
+                    // Pointer only. Not a button, because it does nothing with a keyboard; the arrows below do the same there.
+                    trailing: !(isFirst && isLast) && (
+                        <span
                             {...listeners}
-                            aria-label={`${name} 순서 바꾸기`}
+                            aria-hidden
                             className="inline-flex size-11 shrink-0 cursor-grab touch-none items-center justify-center rounded-control text-ink-3 hover:bg-surface active:cursor-grabbing"
                         >
-                            <GripVertical className="size-5" aria-hidden />
-                        </button>
+                            <GripVertical className="size-5" />
+                        </span>
                     ),
-                    meta: blockSummary(block, displayUnit),
+                    meta: (
+                        <div className="flex items-center justify-between gap-2">
+                            <span className="min-w-0">{blockSummary(block, displayUnit)}</span>
+                            {!(isFirst && isLast) && (
+                                <span className="flex shrink-0">
+                                    <MoveButton blockId={blockId} name={name} step={-1} atEnd={isFirst} onMove={onMove} />
+                                    <MoveButton blockId={blockId} name={name} step={1} atEnd={isLast} onMove={onMove} />
+                                </span>
+                            )}
+                        </div>
+                    ),
                     content: (
                         <div className="flex flex-col gap-3">
                             {block.exerciseRationale && (

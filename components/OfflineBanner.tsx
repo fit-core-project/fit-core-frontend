@@ -3,7 +3,8 @@
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { WifiOff } from "lucide-react"
 
-export const OFFLINE_MESSAGE = "인터넷 연결이 끊겼어요. 연결되면 다시 시도해 주세요."
+/** Shown on every screen, and not every screen keeps what was typed. So it warns, and never says that something is kept. */
+export const OFFLINE_MESSAGE = "인터넷 연결이 끊겼어요. 저장하지 않은 내용은 사라질 수 있으니 화면을 닫지 말고, 연결되면 다시 시도해 주세요."
 
 type OnlineEventTarget = Pick<Window, "addEventListener" | "removeEventListener">
 

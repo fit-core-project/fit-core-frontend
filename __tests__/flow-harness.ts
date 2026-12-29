@@ -427,3 +427,9 @@ export const focusedField = () => (page.activeElement as unknown as { name?: str
 export const fieldValue = (id: string) => page.getElementById(id)!.value
 export const valueOf = (label: string) =>
     fieldValue(walk(page.body).find((el) => el.nodeName === "LABEL" && el.textContent.startsWith(label))!.getAttribute("for")!)
+
+export const focusedName = () => nameOf(page.activeElement)
+/** For what the browser announces to the window, such as "beforeinstallprompt". */
+export async function announce(type: string, event: object = {}) {
+    await act(async () => fakeWindow.listeners.filter((item) => item.type === type).forEach((item) => item.run({ type, preventDefault: () => {}, ...event })))
+}
