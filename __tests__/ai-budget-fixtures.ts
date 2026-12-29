@@ -64,3 +64,23 @@ export const prepaidAnswer = (patch: object = {}) =>
         ],
         ...patch,
     })
+
+/**
+ * The example in the external test reservation contract: 44.08 approved, 1.00 held, 5.00 reserved. The reservation is
+ * already inside `externalUsd` and `usedPercent`, and already deducted from every `remainingUsd`.
+ */
+export const reservedAnswer = (patch: object = {}) =>
+    prepaidAnswer({
+        externalUsd: "5.00",
+        externalTestReservationUsd: "5.00",
+        reserveUsd: "0",
+        committedUsd: "0",
+        heldUsd: "1.00",
+        remainingUsd: "38.08",
+        usedPercent: 13.61,
+        pools: [
+            pool("MEMBER", { limitUsd: "44.08", committedUsd: "0", heldUsd: "1.00", remainingUsd: "38.08" }),
+            pool("TRAINER", { limitUsd: "44.08", committedUsd: "0", heldUsd: "0", remainingUsd: "38.08" }),
+        ],
+        ...patch,
+    })

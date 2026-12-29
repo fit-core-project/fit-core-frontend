@@ -11,7 +11,7 @@ import { parseAdminBudget, parseMemberBudget, type BudgetFeature } from "@/app/a
 import AiBudgetPage from "@/app/ai-budget/page"
 import { resolveView, type BudgetView } from "@/app/ai-budget/useBudget"
 import AxiosController from "@/lib/axios/AxiosController"
-import { adminAnswer, memberAnswer, NOW, pool, prepaidAnswer } from "./ai-budget-fixtures"
+import { adminAnswer, memberAnswer, NOW, pool, prepaidAnswer, reservedAnswer } from "./ai-budget-fixtures"
 
 const auth = vi.hoisted(() => ({ token: null as string | null, isLoading: false }))
 
@@ -261,6 +261,60 @@ describe("owner overview of a prepaid budget", () => {
         expect(markup).toContain("선불 공용 예산 · 차단")
         expect(markup).toContain("쓸 수 없음")
         expect(markup).not.toContain("$35.08")
+    })
+
+    describe("with money reserved for external QA runs", () => {
+        const reserved = (patch: object = {}) =>
+            html(<AdminBudgetView budget={parseAdminBudget(reservedAnswer(patch))} checkedAt={NOW} />)
+        const facts = (markup: string) =>
+            [...markup.matchAll(/<dt[^>]*>([^<]*)<\/dt><dd[^>]*>([^<]*)<\/dd>/g)].map(([, term, value]) => [term, value])
+
+        it("shows it as a part of the outside total, and the remainder as sent", () => {
+            expect(facts(reserved()).slice(0, 7)).toEqual([
+                ["끝난 요청", "$0.00"],
+                ["예약 중(결과 확인 전 최대 비용)", "$1.00"],
+                ["앱 밖 합계(외부 QA 예약 포함)", "$5.00"],
+                ["그중 외부 QA 예약액", "$5.00"],
+                ["QA용으로 미리 뺀 금액", "$0.00"],
+                ["예비(사용 금지)", "$0.00"],
+                ["앞으로 쓸 수 있는 추정액", "$38.08"],
+            ])
+        })
+
+        it("keeps other outside spending in the total only", () => {
+            const rows = facts(reserved({ externalUsd: "7.25", remainingUsd: "35.83", usedPercent: 18.72 }))
+            expect(rows).toContainEqual(["앱 밖 합계(외부 QA 예약 포함)", "$7.25"])
+            expect(rows).toContainEqual(["그중 외부 QA 예약액", "$5.00"])
+            expect(rows).toContainEqual(["앞으로 쓸 수 있는 추정액", "$35.83"])
+        })
+
+        it("never calls it spent or charged, in the rows, the percentage or the notice", () => {
+            const markup = reserved()
+            expect(markup).toContain("실제로 쓰거나 청구된 금액을 뜻하지 않아요")
+            expect(markup).toContain("사용·예약 비율(외부 QA 예약 포함) <span")
+            expect(markup).toContain('aria-label="선불 공용 사용·예약 비율"')
+            expect(markup).toContain("13.7%")
+            expect(markup).not.toMatch(/앱 밖에서 쓴 금액|사용률|집계한 사용 금액/)
+            const entry = html(<AdminEntryView view={ready(parseAdminBudget(reservedAnswer({ state: "WARN" })))} />)
+            expect(entry).toContain("집계한 사용·예약 금액")
+        })
+
+        it("still shows it when the server reports STOP", () => {
+            const rows = facts(reserved({ state: "STOP" }))
+            expect(rows).toContainEqual(["그중 외부 QA 예약액", "$5.00"])
+            expect(rows).toContainEqual(["앞으로 쓸 수 있는 추정액", "쓸 수 없음"])
+        })
+
+        it("keeps the earlier wording when the server does not send it, or outside the prepaid mode", () => {
+            const markup = view()
+            expect(facts(markup)).toContainEqual(["앱 밖에서 쓴 금액", "$0.00"])
+            for (const text of ["사용률(예약 포함) <span", 'aria-label="선불 공용 사용률"', "앱에서 집계한 사용 금액과"]) {
+                expect(markup).toContain(text)
+            }
+            expect(markup).not.toMatch(/외부 QA|앱 밖 합계|사용·예약/)
+            expect(view({ externalTestReservationUsd: null })).toBe(markup)
+            expect(view({ mode: undefined, externalTestReservationUsd: "5.00" })).toBe(view({ mode: undefined }))
+        })
     })
 })
 

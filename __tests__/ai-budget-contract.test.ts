@@ -3,7 +3,7 @@ import { formatUsd, percentLevel, summarize } from "@/app/admin/ai-budget/adminB
 import { parseAdminBudget, parseMemberBudget } from "@/app/ai-budget/contract"
 import { canUse, dayLabel, exhausted, memberLock, remainingLabel } from "@/app/ai-budget/memberBudget"
 import { ContractError } from "@/app/trainer/contract"
-import { adminAnswer, memberAnswer, NOW, pool, prepaidAnswer } from "./ai-budget-fixtures"
+import { adminAnswer, memberAnswer, NOW, pool, prepaidAnswer, reservedAnswer } from "./ai-budget-fixtures"
 
 describe("GET /api/trainer/ai-budget/me", () => {
     it("keeps only the contract's fields, in a fixed order", () => {
@@ -112,6 +112,44 @@ describe("GET /api/admin/ai-budget", () => {
         expect(parseAdminBudget(prepaidAnswer())).toMatchObject({ mode: "PREPAID", grantUsd: "44.08", remainingUsd: "35.08" })
         expect(() => parseAdminBudget(prepaidAnswer({ pools: [pool("MEMBER")] }))).toThrow(ContractError)
         expect(() => parseAdminBudget(prepaidAnswer({ remainingUsd: 35.08 }))).toThrow(ContractError)
+    })
+
+    it("reads the external QA reservation and leaves every other amount as sent", () => {
+        const parsed = parseAdminBudget(reservedAnswer())
+        expect(parsed).toMatchObject({
+            grantUsd: "44.08",
+            externalUsd: "5.00",
+            externalTestReservationUsd: "5.00",
+            committedUsd: "0",
+            heldUsd: "1.00",
+            remainingUsd: "38.08",
+            usedPercent: 13.61,
+        })
+        expect(parsed.pools.map((item) => [item.limitUsd, item.remainingUsd])).toEqual([
+            ["44.08", "38.08"],
+            ["44.08", "38.08"],
+        ])
+    })
+
+    it("does not count the external QA reservation a second time in the percentage", () => {
+        expect(summarize(parseAdminBudget(reservedAnswer()), NOW).total).toMatchObject({ percent: 13.7, level: "OK" })
+    })
+
+    it("accepts a prepaid answer without the external QA reservation", () => {
+        expect(prepaidAnswer()).not.toHaveProperty("externalTestReservationUsd")
+        for (const answer of [prepaidAnswer(), prepaidAnswer({ externalTestReservationUsd: null })]) {
+            expect(parseAdminBudget(answer).externalTestReservationUsd).toBeNull()
+        }
+    })
+
+    it.each([5, "-1", "", "$5.00", "soon", false, {}])("rejects the external QA reservation %j", (externalTestReservationUsd) => {
+        expect(() => parseAdminBudget(prepaidAnswer({ externalTestReservationUsd }))).toThrow(/externalTestReservationUsd/)
+    })
+
+    it("ignores the external QA reservation outside the prepaid mode", () => {
+        for (const externalTestReservationUsd of ["5.00", "soon"]) {
+            expect(parseAdminBudget(adminAnswer({ externalTestReservationUsd }))).toEqual(parseAdminBudget(adminAnswer()))
+        }
     })
 
     it.each([undefined, null, "FREE"])("reads an answer with mode %s exactly as before", (mode) => {

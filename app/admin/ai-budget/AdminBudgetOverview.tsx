@@ -32,6 +32,7 @@ export function AdminBudgetOverview() {
 export function AdminBudgetView({ budget, checkedAt }: { budget: AdminBudget; checkedAt: number }) {
     const prepaid = budget.mode === "PREPAID"
     const { level, title, body, total } = summarize(budget, checkedAt)
+    const testReservation = budget.externalTestReservationUsd
     // The last 5% is never spendable, so an amount there would be misleading.
     const available = (value: string, ...gauges: (Gauge | null)[]) =>
         level === "OFF" || gauges.some((gauge) => gauge?.level === "STOP") ? "쓸 수 없음" : formatUsd(value, "down")
@@ -49,17 +50,29 @@ export function AdminBudgetView({ budget, checkedAt }: { budget: AdminBudget; ch
                     내려서 보여요.
                 </p>
                 <Surface className="flex flex-col gap-5">
-                    {total && <UsageMeter gauge={total} />}
+                    {total && <UsageMeter gauge={total} testReserved={testReservation !== null} />}
                     <Facts
                         items={[
                             ["끝난 요청", formatUsd(budget.committedUsd, "up")],
                             ["예약 중(결과 확인 전 최대 비용)", formatUsd(budget.heldUsd, "up")],
-                            ["앱 밖에서 쓴 금액", formatUsd(budget.externalUsd, "up")],
+                            // The reservation is a part of `externalUsd`, so the two rows stay together.
+                            ...(testReservation === null
+                                ? [["앱 밖에서 쓴 금액", formatUsd(budget.externalUsd, "up")] as [string, string]]
+                                : ([
+                                      ["앱 밖 합계(외부 QA 예약 포함)", formatUsd(budget.externalUsd, "up")],
+                                      ["그중 외부 QA 예약액", formatUsd(testReservation, "up")],
+                                  ] as [string, string][])),
                             ["QA용으로 미리 뺀 금액", formatUsd(budget.qaHeldUsd, "up")],
                             ["예비(사용 금지)", formatUsd(budget.reserveUsd, "up")],
                             ["앞으로 쓸 수 있는 추정액", available(budget.remainingUsd, total)],
                         ]}
                     />
+                    {testReservation !== null && (
+                        <p className="text-body-sm text-ink-2">
+                            외부 QA 예약액은 앱 밖 테스트용으로 따로 잡아 둔 돈이에요. 실제로 쓰거나 청구된 금액을 뜻하지 않아요. 앞으로 쓸 수 있는
+                            추정액에서는 이미 뺐어요.
+                        </p>
+                    )}
                 </Surface>
             </Section>
 
@@ -124,19 +137,23 @@ export function AdminBudgetView({ budget, checkedAt }: { budget: AdminBudget; ch
     )
 }
 
-/** The level is always written out, never shown by colour alone. */
-function UsageMeter({ gauge: { label, percent, level, tag } }: { gauge: Gauge }) {
+/**
+ * The level is always written out, never shown by colour alone. `testReserved` says the percentage also counts money set
+ * aside for external QA runs, which must not read as use.
+ */
+function UsageMeter({ gauge: { label, percent, level, tag }, testReserved = false }: { gauge: Gauge; testReserved?: boolean }) {
+    const name = testReserved ? "사용·예약 비율" : "사용률"
     return (
         <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-body-sm text-ink">
-                    사용률(예약 포함) <span className="font-bold tabular-nums">{percent}%</span>
+                    {name}({testReserved ? "외부 QA 예약 포함" : "예약 포함"}) <span className="font-bold tabular-nums">{percent}%</span>
                 </p>
                 <Tag tone={level === "OK" ? "neutral" : "danger"}>{tag ?? LEVEL_TAG[level]}</Tag>
             </div>
             <div
                 role="meter"
-                aria-label={`${label} 사용률`}
+                aria-label={`${label} ${name}`}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={Math.min(percent, 100)}

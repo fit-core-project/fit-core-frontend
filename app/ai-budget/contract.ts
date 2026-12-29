@@ -55,6 +55,12 @@ export interface AdminBudget {
     grantUsd: string
     externalUsd: string
     qaHeldUsd: string
+    /**
+     * PREPAID only: money set aside for external QA runs, not a spent charge. It is a part of `externalUsd` and
+     * `usedPercent`, and `remainingUsd` already excludes it, so it is for display and never added or subtracted again.
+     * Null when the server does not send it.
+     */
+    externalTestReservationUsd: string | null
     reserveUsd: string
     committedUsd: string
     heldUsd: string
@@ -165,14 +171,18 @@ export function parseAdminBudget(data: unknown): AdminBudget {
     const enabled = flag(d.enabled, "enabled")
     const pools = distinct(list(d.pools, "pools").map(parsePool), (item) => item.pool, "pools")
     if (enabled && pools.length < POOLS.length) fail("pools")
+    const mode = d.mode === "PREPAID" ? "PREPAID" : null
+    // Older servers leave the field out. Once sent, it is checked as strictly as every other amount.
+    const testReservation = mode === "PREPAID" ? (d.externalTestReservationUsd ?? null) : null
     return {
-        mode: d.mode === "PREPAID" ? "PREPAID" : null,
+        mode,
         enabled,
         cycleId: nullableText(d.cycleId, "cycleId"),
         expiresAt: d.expiresAt === null ? null : utcInstant(d.expiresAt, "ai-budget expiresAt"),
         grantUsd: usd(d.grantUsd, "grantUsd"),
         externalUsd: usd(d.externalUsd, "externalUsd"),
         qaHeldUsd: usd(d.qaHeldUsd, "qaHeldUsd"),
+        externalTestReservationUsd: testReservation === null ? null : usd(testReservation, "externalTestReservationUsd"),
         reserveUsd: usd(d.reserveUsd, "reserveUsd"),
         committedUsd: usd(d.committedUsd, "committedUsd"),
         heldUsd: usd(d.heldUsd, "heldUsd"),

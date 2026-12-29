@@ -110,7 +110,8 @@ export function summarize(budget: AdminBudget, now: number): BudgetSummary {
         return {
             level: total.level,
             title: `선불 공용 예산 · ${total.tag}`,
-            body: "앱에서 집계한 사용 금액과 서버의 현재 이용 상태예요.",
+            // With an external QA reservation the amounts are not only spending, so they must not be called that.
+            body: `앱에서 집계한 ${budget.externalTestReservationUsd === null ? "사용" : "사용·예약"} 금액과 서버의 현재 이용 상태예요.`,
             total,
         }
     }
