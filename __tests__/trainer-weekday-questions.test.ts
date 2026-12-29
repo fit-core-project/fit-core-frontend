@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest"
 import { contextOf, parseCoachAnswer } from "@/app/trainer/help/helpContract"
-import { coachBasis, isRoster } from "@/app/trainer/help/helpText"
+import { coachBasis, isRoster, mayNeedMember } from "@/app/trainer/help/helpText"
 
 describe("coach answer scope and date", () => {
     it.each(["LOW_ATTENDANCE", "ROSTER_PLATEAU"])("does not put %s under a selected member", (topic) => {
         const reply = parseCoachAnswer({ mode: "LOCAL", topic, period: "THIS_MONTH", answer: "목록" })
         expect(isRoster(reply.topic)).toBe(true)
+        expect(mayNeedMember(reply)).toBe(false)
         expect(contextOf(reply)).toEqual({ topic, period: "THIS_MONTH" })
     })
     it.each(["THIS", "NEXT"])("keeps the exact weekday in %s week", (week) => {

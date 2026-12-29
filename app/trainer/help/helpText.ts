@@ -116,11 +116,9 @@ export function coachBasis({ topic, period }: Pick<CoachAnswer, "topic" | "perio
 export const isRoster = (topic: CoachTopic): boolean =>
     topic === "PT_UNSCHEDULED" || topic === "INACTIVE" || topic === "LOW_ATTENDANCE" || topic === "ROSTER_PLATEAU"
 
-const WITHOUT_MEMBER: ReadonlySet<CoachTopic> = new Set<CoachTopic>(["GUIDE", "PT_UNSCHEDULED", "INACTIVE", "AGENDA"])
-
 /** The question was sent without a member and may need one. Then the answer comes with the list to pick from. */
 export const mayNeedMember = ({ mode, topic }: Pick<CoachAnswer, "mode" | "topic">): boolean =>
-    !WITHOUT_MEMBER.has(topic) && (mode === "CLARIFY" || topic !== "UNKNOWN")
+    !isRoster(topic) && topic !== "GUIDE" && topic !== "AGENDA" && (mode === "CLARIFY" || topic !== "UNKNOWN")
 
 /** Where an answer comes from. A guide or a screen of this app becomes a link. Any other address stays plain text. */
 export function coachSources(sources: CoachAnswer["sources"], guides: readonly Guide[]): { cited: { title: string; guide: Guide | null }[]; screens: string[] } {
