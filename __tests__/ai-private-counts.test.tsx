@@ -157,6 +157,22 @@ describe("the member's screens", () => {
         expect(text()).not.toContain("오늘 남은 AI 횟수")
     })
 
+    it.each([
+        ["TRAINER", "ACCOUNT", 3400, "3,400"],
+        ["TRAINER", "ACCOUNT", 0, "0"],
+        ["TRAINER", "ACCOUNT", undefined, null],
+        ["TRAINER", "ACCOUNT", -1, null],
+        ["MEMBER", "ACCOUNT", 3400, null],
+        ["ADMIN", "ACCOUNT", 3400, null],
+        ["TRAINER", "SANDBOX_TRAINER", 3400, null],
+    ] as const)("limits shared balance to the real trainer: %s %s %s", async (role, quotaScope, sharedAvailableCredits, expected) => {
+        server["get /api/trainer/me"] = () => ({ role, applicationStatus: "NONE" })
+        server[BUDGET] = () => member({ limits: allowance().limits, sharedAvailableCredits, quotaScope })
+        await mount(<AiBudgetCard />)
+        if (expected === null) expect(text()).not.toContain("공유 크레딧 잔액")
+        else expect(text()).toContain("공유 크레딧 잔액 " + expected)
+    })
+
     it("hide the numbers of a sandbox member too", async () => {
         const { limits } = allowance()
         server[BUDGET] = () => member({ limits, unlimited: true, quotaScope: "SANDBOX_MEMBER" })

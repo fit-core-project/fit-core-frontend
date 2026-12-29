@@ -120,7 +120,7 @@ describe("withdrawing", () => {
     })
 
     it("stands next to the new notice when that ended the earlier consent, and only its own button waits", async () => {
-        let finish = (_: unknown) => {}
+        let finish: (value: unknown) => void = () => {}
         const stored = { reconsentRequired: true, grantedAt: GRANTED.grantedAt, countedFrom: GRANTED.countedFrom, version: "2027-01-01.1" }
         await open({ [`GET ${ROOT}`]: overview(stored), [`DELETE ${ROOT}/TRAINING`]: () => new Promise((resolve) => (finish = resolve)) }, "예전 동의는 효력이 없어요")
         expect(input(BOX).getAttribute("checked")).toBeNull()

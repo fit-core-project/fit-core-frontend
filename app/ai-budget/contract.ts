@@ -31,6 +31,8 @@ export type Availability = "available" | "closed"
 
 /** One account's own allowance: a member, a trainer or an admin. */
 export interface MemberBudget {
+    /** Only populated for the trainer's own real ACCOUNT response. Missing is not zero. */
+    sharedAvailableCredits?: number
     /** Still part of the DTO and checked for shape. It does not lock AI: `enabled`, `blockReason` and `availability` do. */
     approved: boolean
     enabled: boolean

@@ -27,8 +27,11 @@ function loaderFor<T>(roles: readonly TrainerRole[], url: string, parse: (data: 
 }
 
 /** What the account may still use today. Every role has one, and a member's comes without any count. */
-export const loadMemberBudget = loaderFor(["MEMBER", "TRAINER", "ADMIN"], "/api/trainer/ai-budget/me", (data, role) =>
-    forRole(parseMemberBudget(data), role),
-)
+export const loadMemberBudget = loaderFor(["MEMBER", "TRAINER", "ADMIN"], "/api/trainer/ai-budget/me", (data, role) => {
+    const budget = forRole(parseMemberBudget(data), role)
+    if (role !== "TRAINER" || budget.quotaScope !== "ACCOUNT") return budget
+    const amount = (data as { sharedAvailableCredits?: unknown }).sharedAvailableCredits
+    return typeof amount === "number" && Number.isSafeInteger(amount) && amount >= 0 ? { ...budget, sharedAvailableCredits: amount } : budget
+})
 /** The whole AI budget in USD, for the owner only. A delegated admin does not see any amount. */
 export const loadAdminBudget = loaderFor(["ADMIN"], "/api/admin/ai-budget", parseAdminBudget, true)

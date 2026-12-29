@@ -32,7 +32,7 @@ vi.mock("next/link", () => ({
 }))
 
 const { storage } = dom.installDom()
-const { screen, has, input, names } = dom
+const { screen, input, names } = dom
 
 const ME = "/api/trainer/me"
 const MODE = "/api/v1/auth/mode"

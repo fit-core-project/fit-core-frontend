@@ -251,7 +251,7 @@ describe("the menus", () => {
     })
 
     it("have no bar with personal tabs under an admin screen until the role is known, or for an account without it", async () => {
-        let resolve = (_: unknown) => {}
+        let resolve: (value: unknown) => void = () => {}
         get.mockReturnValue(new Promise((done) => (resolve = done)))
         await open("/admin/accounts")
         expect([menus(), modes()]).toEqual([[PERSONAL], []])
@@ -279,7 +279,7 @@ describe("the menus", () => {
 describe("switching", () => {
     it("opens the screen at once, tells the server, and keeps the mode on shared screens", async () => {
         get.mockResolvedValue({ ...OWNER, mode: "MEMBER" })
-        let resolve = (_: unknown) => {}
+        let resolve: (value: unknown) => void = () => {}
         put.mockReturnValue(new Promise((done) => (resolve = done)))
         await open("/")
         await choose("관리자")

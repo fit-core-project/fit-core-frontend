@@ -197,12 +197,9 @@ describe("why it did not work", () => {
 
 it("sends the code in the body only, and without a login when there is none", async () => {
     vi.stubEnv("NEXT_PUBLIC_BASE_URL", "https://backend.example.invalid")
-    const fetch = vi.fn(async (_url: string, _init: RequestInit) => ({
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        json: async () => ({ kind: "MEMBER", inviterName: "코치", expiresAt: null }),
-    }))
+    const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () =>
+        Response.json({ kind: "MEMBER", inviterName: "코치", expiresAt: null }),
+    )
     vi.stubGlobal("fetch", fetch)
     await invitationApi.preview(CODE, null)
     const [url, init] = fetch.mock.calls[0]

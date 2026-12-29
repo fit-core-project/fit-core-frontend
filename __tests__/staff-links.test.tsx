@@ -110,7 +110,7 @@ describe("how often it asks", () => {
     })
 
     it("still uses the answer when the screen was left before it came", async () => {
-        let finish = (_: unknown) => {}
+        let finish: (value: unknown) => void = () => {}
         answer(http, { [MODE]: () => new Promise((resolve) => (finish = resolve)) })
         await open(<StrictMode><StaffLinks /></StrictMode>)
         await unmount()
@@ -130,7 +130,7 @@ describe("how often it asks", () => {
         await open()
         expect(sent(http)).toHaveLength(1)
 
-        let finish = (_: unknown) => {}
+        let finish: (value: unknown) => void = () => {}
         answer(http, { [MODE]: () => new Promise((resolve) => (finish = resolve)) })
         clock.mockReturnValue(now + 6 * 60_000)
         await open()
@@ -158,7 +158,7 @@ describe("whose grants they are", () => {
 
         state.auth.token = OTHER
         signIn(OTHER)
-        let finish = (_: unknown) => {}
+        let finish: (value: unknown) => void = () => {}
         answer(http, { [MODE]: () => new Promise((resolve) => (finish = resolve)) })
         await open()
         expect(links()).toEqual([])

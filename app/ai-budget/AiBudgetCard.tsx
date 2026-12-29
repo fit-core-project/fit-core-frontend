@@ -113,6 +113,12 @@ function FeatureCounts({ budget, checkedAt }: { budget: MemberBudget; checkedAt:
     return (
         <>
             {lock && <LockNotice budget={budget} lock={lock} />}
+            {budget.sharedAvailableCredits !== undefined && budget.quotaScope === "ACCOUNT" && (
+                <Surface tone="sunken">
+                    <p className="text-body font-bold text-ink">공유 크레딧 잔액 {budget.sharedAvailableCredits.toLocaleString("ko-KR")}</p>
+                    <p className="text-body-sm text-ink-2">활성 회원과 함께 쓰는 잔액이에요. 아래 횟수는 내 계정의 일일 한도예요.</p>
+                </Surface>
+            )}
             {budget.limits.length > 0 && (
                 <Surface padded={false}>
                     <ul className="divide-y divide-hairline">

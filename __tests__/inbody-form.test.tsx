@@ -9,7 +9,7 @@ import { buttons, focusedField, fold, installDom, isUnfolded, mount, press, rese
 const EXTRA = "다른 측정값과 기기 적기"
 const ASK = "입력한 내용을 버릴까요?"
 const onCancel = vi.fn()
-const onSave = vi.fn(async (_: BodyComposition) => {})
+const onSave = vi.fn<(value: BodyComposition) => Promise<void>>(async () => {})
 
 const open = (initialValue?: BodyComposition) =>
     mount(
