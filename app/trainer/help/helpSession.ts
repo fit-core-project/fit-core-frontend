@@ -88,7 +88,7 @@ export interface HelpState {
     /** The page was opened for a member who is not in the confirmed list, so nobody was selected. */
     unlisted: boolean
     /** What the next question follows up on. It leaves with its answer, and with the member it was about. */
-    followUp: { turnId: number; context: CoachContext } | null
+    followUp: { turnId: number; context: CoachContext; history?: CoachContext[] } | null
     /** Goes up whenever typed words had to go. The words in the input box have to go with them. */
     wordsEpoch: number
 }
@@ -425,7 +425,9 @@ export function createHelpSession(accountId: string, opened: string | null = nul
         const { member } = state
         const scoped = member !== null
         const sent = { text: text.slice(0, MAX_QUESTION_LENGTH), linkId: member?.linkId ?? null }
-        const context = state.followUp?.context ?? null
+        const prior = state.followUp
+        const context = prior?.context ?? null
+        const history = member ? prior?.history : undefined
         const others = state.turns.filter((turn) => turn.id !== replaces)
         set({ turns: addTurn(others, question, { kind: "asking", scoped }, sent), cleared: false, unlisted: false })
         const id = lastTurn
@@ -433,11 +435,13 @@ export function createHelpSession(accountId: string, opened: string | null = nul
             set({ turns: state.turns.map((turn) => (turn.id === id ? { ...turn, reply } : turn)), ...patch })
         run(
             "ask",
-            (signal) => helpApi.ask(accountId, { question: sent.text, linkId: sent.linkId, context }, signal),
+            (signal) => helpApi.ask(accountId, { question: sent.text, linkId: sent.linkId, context, history }, signal),
             (answer) => {
                 const next = contextOf(answer)
                 // Somebody was selected meanwhile: the next question is not a follow-up on this answer.
-                const followUp = next && state.member === member ? { turnId: id, context: next } : null
+                const previous = member && state.followUp === prior && context ? history ?? [context] : []
+                const trail = next && previous.length ? { history: [...previous.slice(-2), next] } : {}
+                const followUp = next && state.member === member ? { turnId: id, context: next, ...trail } : null
                 settle({ kind: "coach", scoped, answer, at: kstClock().time }, { followUp })
             },
             (error) => {

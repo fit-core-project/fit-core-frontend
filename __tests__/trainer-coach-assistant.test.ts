@@ -170,7 +170,15 @@ describe("what a question sends", () => {
         expect(sent()).toEqual([
             { question: "PT 몇 회 남았어?", linkId: SKY.linkId },
             { question: "지난달 출석은?", linkId: SKY.linkId, context: { topic: "PT_BALANCE", period: "THIS_MONTH" } },
-            { question: "그럼 이번 달은?", linkId: SKY.linkId, context: { topic: "ATTENDANCE", period: "LAST_MONTH" } },
+            {
+                question: "그럼 이번 달은?",
+                linkId: SKY.linkId,
+                context: { topic: "ATTENDANCE", period: "LAST_MONTH" },
+                history: [
+                    { topic: "PT_BALANCE", period: "THIS_MONTH" },
+                    { topic: "ATTENDANCE", period: "LAST_MONTH" },
+                ],
+            },
         ])
     })
 

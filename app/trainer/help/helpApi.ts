@@ -34,6 +34,7 @@ export interface CoachQuestion {
     /** The member who is selected right now. The server checks the link again for every question. */
     linkId: string | null
     context: CoachContext | null
+    history?: CoachContext[]
 }
 
 /** Nothing leaves the browser when the feature is off or in demo mode. */
@@ -65,9 +66,14 @@ const helpApi = {
         }),
 
     /** Has no `requestId`: with one, the shared client would send the question again by itself after renewing a login. */
-    ask: (accountId: string, { question, linkId, context }: CoachQuestion, signal?: AbortSignal): Promise<CoachAnswer> =>
+    ask: (accountId: string, { question, linkId, context, history }: CoachQuestion, signal?: AbortSignal): Promise<CoachAnswer> =>
         run(accountId, async () => {
-            const body = { question, linkId, ...(context && { context }) }
+            const body = {
+                question,
+                linkId,
+                ...(context && { context: { topic: context.topic, period: context.period } }),
+                ...(context && linkId && history?.length ? { history: history.slice(-3).map(({ topic, period }) => ({ topic, period })) } : {}),
+            }
             return parseCoachAnswer(await AxiosController.post<unknown>(`${BASE}/ask`, body, aiRequestConfig({ signal })))
         }),
 }

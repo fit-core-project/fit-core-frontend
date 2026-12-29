@@ -472,3 +472,49 @@ describe("contact details are never a way to pick a member", () => {
         expect(sent()).toEqual([{ linkId: SKY.linkId, question }])
     })
 })
+
+describe("coach v3 confirmed history", () => {
+    const records = [
+        { topic: "ATTENDANCE", period: "THIS_MONTH" },
+        { topic: "AGENDA", period: "NEXT_WEEK" },
+        { topic: "WORKOUT_DATES", period: "THIS_WEEK" },
+        { topic: "PROTEIN_GOAL", period: "TODAY" },
+    ]
+    const ask = async (session: HelpSession, data: object) => {
+        server.ask = answer({ ...data, answer: "개인 기록 110g", rows: [{ label: "기준", value: "가상 민감 정보" }] })
+        session.ask("그럼 지난 주는?")
+        await flush()
+    }
+    it("carries the last three confirmed labels, never a previous question, number or hidden data", async () => {
+        const session = await open(SKY.linkId)
+        for (const data of records) await ask(session, data)
+        await ask(session, records[0])
+        expect(sent().at(-1)).toEqual({
+            question: "그럼 지난 주는?",
+            linkId: SKY.linkId,
+            context: records[3],
+            history: records.slice(1),
+        })
+    })
+    it.each(["switch", "reset", "clarification", "revoke"] as const)("does not recover previous metadata after %s", async (event) => {
+        const session = await open(SKY.linkId)
+        for (const data of records) await ask(session, data)
+        if (event === "switch") session.pickMember(SEA.linkId)
+        if (event === "reset") session.dropFollowUp()
+        if (event === "clarification") await ask(session, { topic: "UNKNOWN", period: null, mode: "CLARIFY" })
+        if (event === "revoke") {
+            server.links = [SEA]
+            await vi.advanceTimersByTimeAsync(POLL_MS)
+            await flush()
+            expect(session.getState().member).toBeNull()
+            session.pickMember(SEA.linkId)
+        }
+        await ask(session, records[0])
+        expect(sent().at(-1)).toEqual({
+            question: "그럼 지난 주는?",
+            linkId: event === "switch" || event === "revoke" ? SEA.linkId : SKY.linkId,
+        })
+        await ask(session, records[1])
+        expect(sent().at(-1).history ?? [sent().at(-1).context]).toEqual([records[0]])
+    })
+})
