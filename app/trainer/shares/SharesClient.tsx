@@ -96,7 +96,7 @@ function AccountShares() {
         if (document.hidden) return
         let cancelled = false
         sharesApi
-            .me()
+            .actingMe()
             .then(async ({ role }) => ({ role, links: cancelled || role === "ADMIN" ? [] : await sharesApi.links() }))
             .then((loaded) => {
                 if (cancelled) return

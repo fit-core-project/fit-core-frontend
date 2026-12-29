@@ -4,6 +4,7 @@ export type CoachingRole = "MEMBER" | "TRAINER"
 /** GET /api/trainer/me and /api/trainer/links belong to the core contract (core.md). */
 export interface TrainerMe {
     role: "ADMIN" | "TRAINER" | "MEMBER"
+    owner?: boolean
     applicationStatus: "NONE" | "PENDING" | "APPROVED" | "REJECTED" | "REVOKED"
 }
 

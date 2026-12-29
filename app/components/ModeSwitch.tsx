@@ -7,7 +7,8 @@ import { cx } from "@/components/ui"
 import { MODE_HOME, MODE_LABEL } from "./modes"
 import { useViewMode } from "./useViewMode"
 
-const ITEM = "flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-control px-3 text-body-sm whitespace-nowrap transition-colors md:flex-none md:px-5"
+/** The owner has four of them. With this padding they are equally wide side by side from 320px on. */
+const ITEM = "flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-control px-2 text-body-sm whitespace-nowrap transition-colors md:flex-none md:px-5"
 const OTHER = "font-medium text-ink-2 hover:text-ink"
 
 /** Not there for an account with nothing to switch to, which is every ordinary member. */

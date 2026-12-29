@@ -97,7 +97,7 @@ function CareHome({ accountId, view }: HomeProps) {
 }
 
 function RoleGate({ accountId, view, onForbidden }: HomeProps & { onForbidden: () => void }) {
-    const me = useAccountResource(accountId, trainerApi.getMe)
+    const me = useAccountResource(accountId, trainerApi.getActingMe)
 
     if (me.data) return <CareContent me={me.data} accountId={accountId} view={view} onForbidden={onForbidden} />
     return (
@@ -116,7 +116,7 @@ function RoleGate({ accountId, view, onForbidden }: HomeProps & { onForbidden: (
     )
 }
 
-/** The role from GET /api/trainer/me decides. Only a trainer's screen asks for anybody's records. */
+/** The role from `getActingMe` decides. Only a trainer's screen asks for anybody's records. */
 function CareContent({ me, accountId, view, onForbidden }: HomeProps & { me: TrainerMe; onForbidden: () => void }): ReactNode {
     if (me.role !== "TRAINER") {
         return (

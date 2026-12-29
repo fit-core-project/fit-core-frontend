@@ -7,6 +7,7 @@ import { kstClock } from "@/app/pt-calendar/calendar"
 import AxiosController from "@/lib/axios/AxiosController"
 import { aiRequestConfig } from "@/lib/axios/requestPolicy"
 import { isDemoMode } from "@/utils/demoMode"
+import { actAsTrainer } from "../actingRole"
 import { parseLinks, parseMe, type TrainerLink, type TrainerMe } from "../contract"
 import { runForAccount } from "../session"
 import {
@@ -83,8 +84,12 @@ async function run<T>(accountId: string, request: () => Promise<T>): Promise<T> 
 }
 
 const helpApi = {
+    /** The role to show here, where the owner can be a trainer. */
     me: (accountId: string, signal?: AbortSignal): Promise<TrainerMe> =>
-        run(accountId, async () => parseMe(await AxiosController.get<unknown>("/api/trainer/me", { signal }))),
+        run(accountId, async () => {
+            const get = (path: string) => AxiosController.get<unknown>(path, { signal })
+            return actAsTrainer(parseMe(await get("/api/trainer/me")), get)
+        }),
 
     links: (accountId: string, signal?: AbortSignal): Promise<TrainerLink[]> =>
         run(accountId, async () => parseLinks(await AxiosController.get<unknown>("/api/trainer/links", { signal }))),

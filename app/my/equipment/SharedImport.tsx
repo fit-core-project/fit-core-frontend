@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Copy } from "lucide-react"
+import { useActingRole } from "@/app/trainer/actingRole"
 import trainerApi from "@/app/trainer/api"
 import { classifyTrainerError, trainerErrorMessage } from "@/app/trainer/errors"
 import { ResourceView } from "@/app/trainer/shared"
@@ -12,11 +13,11 @@ import { type Equipment, weightsSummary, type WeightUnit } from "./equipmentMode
 
 /**
  * Only for an account the server calls a trainer. While that is unknown nothing is shown: for everyone else it would be a
- * message about something they do not have.
+ * message about something they do not have. The owner has it in the trainer mode.
  */
 export function ImportEntry({ accountId, disabled, onOpen }: { accountId: string; disabled: boolean; onOpen: () => void }) {
-    const me = useAccountResource(accountId, trainerApi.getMe)
-    if (me.data?.role !== "TRAINER") return null
+    const me = useActingRole(useAccountResource(accountId, trainerApi.getMe).data)
+    if (me?.role !== "TRAINER") return null
     return (
         <Section title="회원이 공유한 장비">
             <Surface tone="sunken" className="flex flex-col gap-3">

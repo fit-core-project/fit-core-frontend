@@ -6,6 +6,7 @@ import { ChevronRight } from "lucide-react"
 import { Button, Section, Skeleton } from "@/components/ui"
 import { useAuthStore } from "@/store/authStore"
 import { ADMIN_AI_BUDGET_PATH } from "@/app/ai-budget/budgetApi"
+import { useActingRole } from "@/app/trainer/actingRole"
 import trainerApi from "@/app/trainer/api"
 import { trainerErrorMessage } from "@/app/trainer/errors"
 import { isTrainerEnabled, TRAINER_PATH } from "@/app/trainer/flag"
@@ -43,16 +44,20 @@ export default function RoleMenu() {
     )
 }
 
-/** Until the server has named the role, only the link that is the same for every role is shown. */
+/**
+ * Until the server has named the role, only the link that is the same for every role is shown. This is also what "더보기" of
+ * each mode opens, so the owner in the trainer mode gets the rest of the trainer's screens.
+ */
 export function AccountRoleMenu({ accountId }: { accountId: string }) {
     const me = useAccountResource(accountId, trainerApi.getMe)
+    const shown = useActingRole(me.data)
 
-    if (me.data) {
-        const links = roleLinks(me.data)
+    if (shown) {
+        const links = roleLinks(shown)
         return (
             <MenuList
                 label="계정 메뉴"
-                links={me.data.role === "ADMIN" ? (me.data.owner ? [...links, { href: ADMIN_AI_BUDGET_PATH, label: "AI 예산" }] : links) : [HOME, ...links]}
+                links={shown.role === "ADMIN" ? (shown.owner ? [...links, { href: ADMIN_AI_BUDGET_PATH, label: "AI 예산" }] : links) : [HOME, ...links]}
             />
         )
     }

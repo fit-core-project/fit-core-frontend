@@ -2,6 +2,7 @@
  * /api/trainer/pt client. The bearer token added by AxiosController is the only identity: no user id or role is sent.
  * Nothing is cached, stored or logged, and nothing is retried here.
  */
+import { actAsTrainer } from "@/app/trainer/actingRole"
 import { parseLinks, parseMe, type TrainerLink, type TrainerRole } from "@/app/trainer/contract"
 import { runForAccount } from "@/app/trainer/session"
 import AxiosController from "@/lib/axios/AxiosController"
@@ -25,7 +26,8 @@ async function run<T>(accountId: string, request: () => Promise<T>): Promise<T> 
 const ptApi = {
     account: (accountId: string): Promise<PtAccount> =>
         run(accountId, async () => {
-            const { role } = parseMe(await AxiosController.get<unknown>("/api/trainer/me"))
+            const get = (path: string) => AxiosController.get<unknown>(path)
+            const { role } = await actAsTrainer(parseMe(await get("/api/trainer/me")), get)
             return { role, links: role === "ADMIN" ? [] : parseLinks(await AxiosController.get<unknown>("/api/trainer/links")) }
         }),
 

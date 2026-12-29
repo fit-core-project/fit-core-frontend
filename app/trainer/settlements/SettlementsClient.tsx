@@ -62,9 +62,12 @@ export default function SettlementsClient() {
     )
 }
 
-/** The role from GET /api/trainer/me is the only thing that picks a view. ADMIN gets neither, and no settlement is asked for. */
+/**
+ * Only the role from `getActingMe` picks a view. An ADMIN gets neither, unless it is the owner as a trainer, and no
+ * settlement is asked for.
+ */
 function RoleGate({ accountId, onRecheck }: { accountId: string; onRecheck: () => void }) {
-    const me = useAccountResource(accountId, trainerApi.getMe)
+    const me = useAccountResource(accountId, trainerApi.getActingMe)
     if (me.data?.role === "ADMIN") {
         return <EmptyState title="관리자 계정이에요" body="PT 정산은 그 연결의 회원과 트레이너만 볼 수 있어요." />
     }

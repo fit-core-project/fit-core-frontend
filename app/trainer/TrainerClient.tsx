@@ -123,7 +123,7 @@ function TrainerHome({ accountId }: { accountId: string }) {
 }
 
 function RoleGate({ accountId, onForbidden }: { accountId: string; onForbidden: () => void }) {
-    const me = useAccountResource(accountId, trainerApi.getMe)
+    const me = useAccountResource(accountId, trainerApi.getActingMe)
     useForgetRoster(me.data !== null && me.data.role !== "TRAINER")
 
     if (me.data) {
@@ -160,7 +160,7 @@ function RoleGate({ accountId, onForbidden }: { accountId: string; onForbidden: 
     return <LoadingBlock />
 }
 
-/** The role from GET /api/trainer/me is the only thing that picks a view. ADMIN gets neither. */
+/** Only the role from `getActingMe` picks a view. An ADMIN gets neither, unless it is the owner as a trainer. */
 export function RoleContent({ me, accountId, onForbidden }: { me: TrainerMe; accountId: string; onForbidden: () => void }): ReactNode {
     switch (me.role) {
         case "TRAINER":

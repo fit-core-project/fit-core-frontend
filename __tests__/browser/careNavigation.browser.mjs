@@ -254,3 +254,49 @@ describe("the other screens of a member", { concurrency: true }, () => {
             assert.equal(await page.evaluate(() => document.querySelectorAll('[aria-label="회원 고르기"] [aria-pressed=true]').length), 0)
         }))
 })
+
+describe("invitation gate and owner trainer access", () => {
+    for (const [route, expected, width] of [
+        ["/", "/login", 360],
+        ["/admin/accounts", "/login", 1440],
+        ["/trainer/members", "/login", 390],
+        ["/my", "/login", 390],
+        ["/invite", "/invite", 360],
+        ["/signup", "/signup", 390],
+        ["/password-reset", "/password-reset", 390],
+        ["/terms", "/terms", 360],
+        ["/privacy", "/privacy", 390],
+    ]) {
+        it(`shows ${expected} to a guest opening ${route} at ${width}px without account requests`, async () => {
+            const page = await chrome.openPage(app.origin, [], { width, height: 844 })
+            try {
+                await page.goto(route)
+                await page.waitFor("guest screen", (path) => location.pathname === path && document.body.innerText.length > 30, expected)
+                assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false)
+                assert(!page.requests.some((url) => /\/api\/(admin\/|trainer\/care|profile\/me)/.test(url)))
+            } finally {
+                await page.close()
+            }
+        })
+    }
+
+    for (const width of [320, 1440]) {
+        it(`keeps real trainer members and test personas separate for the owner at ${width}px`, async () => {
+            const page = await chrome.openPage(app.origin, [
+                ["localStorage", "fitcore_account_cutover:v1", "done"],
+                ["sessionStorage", "fitcore_account_cutover:v1", "done"],
+                ["localStorage", "auth-storage", JSON.stringify({ state: { token: syntheticLogin({ owner: true }), renewable: false }, version: 0 })],
+            ], { width, height: 844 })
+            try {
+                await page.goto("/trainer/members")
+                await page.waitFor("own members", () => document.querySelector('[aria-label="활성 목록"]'))
+                const links = await page.evaluate(() => [...document.querySelectorAll('nav[aria-label="모드 전환"] a')].map((a) => a.getAttribute("href")))
+                assert.deepEqual(links, ["/", "/trainer", "/admin/accounts", "/admin/sandbox"])
+                assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false)
+                assert(!page.requests.some((url) => url.includes("/api/v1/admin/sandbox")))
+            } finally {
+                await page.close()
+            }
+        })
+    }
+})

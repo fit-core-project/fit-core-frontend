@@ -131,6 +131,17 @@ export async function serveApp(dir, versions) {
             response.end(JSON.stringify(body))
         }
         if (request.method !== "GET") return answer(405, {})
+        if (request.headers.authorization?.endsWith(".syntheticowner")) {
+            if (url.pathname === "/api/trainer/me") return answer(200, { role: "ADMIN", owner: true, applicationStatus: "NONE" })
+            if (url.pathname === "/api/v1/auth/mode") {
+                return answer(200, {
+                    availableModes: ["MEMBER", "TRAINER", "ADMIN"],
+                    access: { personal: true, trainer: true, admin: true },
+                    mode: "TRAINER",
+                    owner: true,
+                })
+            }
+        }
         for (const [pattern, build] of ANSWERS) {
             const match = pattern.exec(url.pathname)
             if (!match) continue
@@ -152,9 +163,9 @@ export async function serveApp(dir, versions) {
 }
 
 /** Not signed by anybody: it only has to look like a login to this browser. */
-export function syntheticLogin() {
+export function syntheticLogin({ owner = false } = {}) {
     const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url")
     const now = Math.floor(Date.now() / 1000)
     const claims = { uid: "00000000-0000-4000-a000-000000000001", sub: "trainer@example.invalid", auth: "ROLE_USER", iat: now, exp: now + 3600 }
-    return `${encode({ alg: "none" })}.${encode(claims)}.synthetic`
+    return `${encode({ alg: "none" })}.${encode(claims)}.${owner ? "syntheticowner" : "synthetic"}`
 }

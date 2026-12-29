@@ -6,6 +6,7 @@ import AxiosController from "@/lib/axios/AxiosController"
 import routineApiClient from "@/lib/api/routine/routineApiClient"
 import type { Page } from "@/types/project"
 import type { RoutineFinalResponse } from "@/types/routine"
+import { actAsTrainer } from "./actingRole"
 import {
     type AcceptedInvite,
     type CreatedInvite,
@@ -28,6 +29,10 @@ const ROUTINE_PAGE_SIZE = 20
 const trainerApi = {
     getMe: (accountId: string): Promise<TrainerMe> =>
         runForAccount(accountId, async () => parseMe(await AxiosController.get<unknown>(`${BASE}/me`))),
+
+    /** For the screens of the trainer area only: the owner is a trainer there. Everywhere else `getMe` is the answer. */
+    getActingMe: async (accountId: string): Promise<TrainerMe> =>
+        actAsTrainer(await trainerApi.getMe(accountId), (path) => runForAccount(accountId, () => AxiosController.get<unknown>(path))),
 
     listOwnRoutines: (accountId: string, page = 0): Promise<Page<RoutineFinalResponse>> =>
         runForAccount(accountId, () => routineApiClient.getMyFinals(page, ROUTINE_PAGE_SIZE)),

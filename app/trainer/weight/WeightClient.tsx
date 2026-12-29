@@ -84,7 +84,7 @@ function WeightHome({ accountId }: { accountId: string }) {
 }
 
 function RoleGate({ accountId, onForbidden }: { accountId: string; onForbidden: () => void }) {
-    const me = useAccountResource(accountId, trainerApi.getMe)
+    const me = useAccountResource(accountId, trainerApi.getActingMe)
 
     if (me.data) return <WeightContent me={me.data} accountId={accountId} onForbidden={onForbidden} />
     if (me.error) {
@@ -100,7 +100,7 @@ function RoleGate({ accountId, onForbidden }: { accountId: string; onForbidden: 
     return <GateMessage gate="loading" />
 }
 
-/** The role from GET /api/trainer/me is the only thing that picks a view. ADMIN gets neither. */
+/** Only the role from `getActingMe` picks a view. An ADMIN gets neither, unless it is the owner as a trainer. */
 export function WeightContent({ me, accountId, onForbidden }: { me: TrainerMe; accountId: string; onForbidden: () => void }): ReactNode {
     switch (me.role) {
         case "TRAINER":

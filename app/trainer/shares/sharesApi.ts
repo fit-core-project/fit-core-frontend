@@ -1,9 +1,11 @@
 import AxiosController from "@/lib/axios/AxiosController"
+import { actAsTrainer } from "../actingRole"
 
 export type ShareItemType = "ROUTINE" | "WORKOUT" | "DIET"
 
 export interface TrainerMe {
     role: "ADMIN" | "TRAINER" | "MEMBER"
+    owner?: boolean
 }
 
 export interface TrainerLink {
@@ -92,6 +94,8 @@ const receivedPath = (linkId: string) => `${BASE}/received/${encodeURIComponent(
  */
 export const sharesApi = {
     me: () => AxiosController.get<TrainerMe>("/api/trainer/me"),
+    /** The role to show on the sharing page, where the owner can be a trainer. */
+    actingMe: async () => actAsTrainer(await sharesApi.me(), (path) => AxiosController.get<unknown>(path)),
     links: () => AxiosController.get<TrainerLink[]>("/api/trainer/links"),
 
     consent: (linkId: string) => AxiosController.get<ShareConsent>(`${linkPath(linkId)}/consent`),

@@ -1,6 +1,7 @@
 import AxiosController from "@/lib/axios/AxiosController"
 import { isDemoMode } from "@/utils/demoMode"
 import { isCoachingEnabled } from "@/app/coaching/coachingLogic"
+import { actAsTrainer } from "@/app/trainer/actingRole"
 import type {
     CheckIn,
     CheckInScores,
@@ -31,7 +32,8 @@ async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
 }
 
 const coachingApi = {
-    me: (signal?: AbortSignal) => read<TrainerMe>("/api/trainer/me", signal),
+    /** The role to show here, where the owner can be a trainer. */
+    me: async (signal?: AbortSignal) => actAsTrainer(await read<TrainerMe>("/api/trainer/me", signal), (path) => read<unknown>(path, signal)),
     links: (signal?: AbortSignal) => read<TrainerLink[]>("/api/trainer/links", signal),
 
     threads: (linkId: string, signal?: AbortSignal) => read<CoachingThread[]>(`${linkPath(linkId)}/threads`, signal),

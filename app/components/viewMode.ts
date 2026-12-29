@@ -44,8 +44,9 @@ function modeNamed(value: unknown, name: string): Mode {
 }
 
 /**
- * `availableModes` alone is not enough: the owner has TRAINER in it although trainer data stays closed to them, and an
- * operator has ADMIN without any screen of this app being open. Only `access` says what would answer.
+ * `availableModes` alone is not enough: it has every mode up to the highest one, so an operator has ADMIN and TRAINER
+ * without any screen of this app being open. Only `access` says what would answer. The owner is a trainer with it, and
+ * app/trainer/actingRole.ts makes the trainer screens show that.
  */
 export function parseViewMode(data: unknown): ViewMode {
     const { mode, availableModes, access, owner } = fields(data, "mode")
@@ -144,7 +145,8 @@ export async function chooseMode(login: string, accountId: string, mode: Mode): 
         const answer = await runForAccount(accountId, () => AxiosController.put<unknown>(VIEW_MODE_PATH, { mode: SERVER_NAME[mode] }))
         if (mine === press) settle(login, parseViewMode(answer))
     } catch {
-        // Not allowed any more, or not saved. What the account may open now decides what the menus show.
-        if (mine === press) await refreshViewMode(login, accountId, true)
+        // Not allowed any more, or not saved. What the account may open now decides what the menus show. If somebody else has
+        // signed in since, the menus are theirs and asking for this login would empty them.
+        if (mine === press && useViewModeStore.getState().login === login) await refreshViewMode(login, accountId, true)
     }
 }
