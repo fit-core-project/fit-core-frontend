@@ -13,10 +13,15 @@ import {
 import { parseSummary, type SessionWrite } from "@/app/pt-sessions/ptSessionContract"
 import { parseLinks } from "@/app/trainer/contract"
 import type { MemberShare, ShareConsent, SharePreview } from "@/app/trainer/shares/sharesApi"
+import type { WorkoutSaveRequest } from "@/lib/api/workout/workoutApiClient"
+import type { DietLogRequest } from "@/types/project"
 import type { PersonaSession } from "../_lib/sandboxSession"
 import {
     parseApprovedShare,
+    parseCatalog,
     parseConsents,
+    parseCreatedMeal,
+    parseCreatedWorkout,
     parseDiet,
     parseMemberShares,
     parseReceivedShare,
@@ -97,6 +102,10 @@ export function createPtApi({ call }: Pick<PersonaSession, "call">) {
         workouts: (page: number) => call("GET", `/api/workouts/recent?page=${page}&size=10`, parseWorkouts),
         diet: (date: string) =>
             call("GET", `/api/diet-logs/summary?date=${date}`, (data) => parseDiet(data, date)),
+        exercises: () => call("GET", "/api/exercises/catalog", parseCatalog),
+        /** The server takes no request id here or for a meal, so sending one again would store it twice. */
+        createWorkout: (body: WorkoutSaveRequest) => call("POST", "/api/workouts", parseCreatedWorkout, { body }),
+        createMeal: (body: DietLogRequest) => call("POST", "/api/diet-logs", parseCreatedMeal, { body: [body] }),
         preview: (linkId: string, asked: RecordRef) =>
             call("POST", `${SHARES}/preview`, (data) => parseSharePreview(data, linkId, asked), {
                 body: { linkId, itemType: asked.itemType, itemId: asked.itemId },

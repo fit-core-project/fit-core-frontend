@@ -34,6 +34,9 @@ const MEMBER: [string, string][] = [
     ["DELETE", `${SHARES}/${I}`],
     ["GET", "/api/workouts/recent?page=0&size=10"],
     ["GET", "/api/diet-logs/summary?date=2026-12-29"],
+    ["GET", "/api/exercises/catalog"],
+    ["POST", "/api/workouts"],
+    ["POST", "/api/diet-logs"],
 ]
 const MEMBERS = ["MEMBER_1", "MEMBER_2"] as const
 const EVERYONE: Persona[] = ["TRAINER", ...MEMBERS]
@@ -110,9 +113,13 @@ describe("permits", () => {
         ["GET", "/api/workouts/recent?page=-1&size=10"],
         ["GET", "/api/workouts/recent?page=00&size=10"],
         ["GET", "/api/workouts/recent"],
-        ["POST", "/api/workouts"],
+        ["DELETE", `/api/workouts/${I}`],
+        ["GET", "/api/workouts/prs"],
         ["GET", "/api/diet-logs/summary?date=today"],
-        ["POST", "/api/diet-logs"],
+        ["PATCH", `/api/diet-logs/${I}`],
+        ["DELETE", `/api/diet-logs/${I}`],
+        ["GET", "/api/exercises/1"],
+        ["POST", "/api/exercises"],
         ["GET", "/api/trainer/me"],
         ["POST", "/api/trainer/members/code"],
         ["DELETE", `/api/trainer/links/${L}`],

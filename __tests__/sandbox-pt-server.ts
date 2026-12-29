@@ -79,12 +79,38 @@ export class SandboxServer {
         {
             id: WORKOUT,
             workoutDate: "2026-12-28",
-            memo: "비공개 메모",
-            sets: [{ exerciseName: "스쿼트", setIndex: 1, setType: "working", reps: 8, weightKg: 60, restSec: 90 }],
+            durationMin: 40,
+            sessionNote: "비공개 메모",
+            sets: [
+                {
+                    exerciseOrder: 1,
+                    exerciseId: "1",
+                    exerciseNameSnapshot: "스쿼트",
+                    setIndex: 1,
+                    setType: "working",
+                    reps: 8,
+                    weightKg: 60,
+                    restSec: 90,
+                },
+            ],
         },
     ]
     meals: Fields[] = [
-        { id: MEAL, date: TODAY, foodName: "현미밥", mealType: "lunch", kcal: 300, memo: "비공개 메모" },
+        {
+            id: MEAL,
+            date: TODAY,
+            foodName: "현미밥",
+            mealType: "lunch",
+            kcal: 300,
+            proteinG: 6,
+            amountRaw: "비공개 메모",
+        },
+    ]
+    /** Ids are numbers here and texts in a workout, as on the server. */
+    catalog: Fields[] = [
+        { id: 1, nameKr: "스쿼트", nameEn: "Squat", primaryMuscle: "quads", equipment: "barbell", tier: 1 },
+        { id: 2, nameKr: "벤치프레스", nameEn: "Bench Press", primaryMuscle: "chest", equipment: "barbell", tier: 1 },
+        { id: 3, nameKr: "덤벨 벤치프레스", nameEn: "Dumbbell Bench Press", primaryMuscle: "chest", equipment: null, tier: 2 },
     ]
     private ledger = new Map<string, { version: number; grants: { quantity: number; at: number }[]; settled: Map<string, number> }>()
     private seen = new Set<string>()
@@ -158,19 +184,78 @@ export class SandboxServer {
             return this.share(method, persona, parts.slice(2), mine, body as Fields)
         }
         if (trainer) return fail(403)
-        if (route === "/api/workouts/recent") {
-            const page = Number(query.get("page"))
-            const size = Number(query.get("size"))
-            return {
-                content: this.workouts.slice(page * size, (page + 1) * size),
-                last: (page + 1) * size >= this.workouts.length,
+        switch (`${method} ${route}`) {
+            case "GET /api/workouts/recent": {
+                const page = Number(query.get("page"))
+                const size = Number(query.get("size"))
+                const newestFirst = [...this.workouts].sort((a, b) =>
+                    String(b.workoutDate).localeCompare(String(a.workoutDate)),
+                )
+                return {
+                    content: newestFirst.slice(page * size, (page + 1) * size),
+                    last: (page + 1) * size >= newestFirst.length,
+                }
             }
-        }
-        if (route === "/api/diet-logs/summary") {
-            const date = query.get("date")
-            return { date, items: this.meals.filter((meal) => meal.date === date) }
+            case "GET /api/diet-logs/summary": {
+                const date = query.get("date")
+                return { date, items: this.meals.filter((meal) => meal.date === date) }
+            }
+            case "GET /api/exercises/catalog":
+                return this.catalog
+            case "POST /api/workouts":
+                return this.createWorkout(body as Fields)
+            case "POST /api/diet-logs":
+                return this.createMeals(body)
         }
         return fail(404)
+    }
+
+    /** Neither create knows a repeated request: the same body twice is stored twice. */
+    private createWorkout(body: Fields) {
+        const sets = body.sets as Fields[]
+        const within = (value: unknown, min: number, max: number) =>
+            typeof value === "number" && value >= min && value <= max
+        const named = (value: unknown, max: number) =>
+            typeof value === "string" && value.trim() !== "" && value.length <= max
+        const valid =
+            /^\d{4}-\d{2}-\d{2}$/.test(String(body.workoutDate)) &&
+            String(body.splitLabel ?? "").length <= 64 &&
+            named(body.readinessLevel, 16) &&
+            (body.durationMin === null || within(body.durationMin, 0, 32_767)) &&
+            Array.isArray(sets) &&
+            within(sets.length, 1, 500) &&
+            new Set(sets.map(({ exerciseOrder, setIndex }) => `${exerciseOrder}:${setIndex}`)).size === sets.length &&
+            sets.every(
+                (set) =>
+                    within(set.exerciseOrder, 1, 100) &&
+                    within(set.setIndex, 1, 500) &&
+                    named(set.exerciseId, 128) &&
+                    named(set.exerciseNameSnapshot, 128) &&
+                    within(set.reps, 1, 50) &&
+                    (set.weightKg === null || within(set.weightKg, 0.01, 500)) &&
+                    (set.restSec === null || within(set.restSec, 0, 600)) &&
+                    typeof set.isFailure === "boolean",
+            )
+        if (!valid) return fail(400)
+        const workout: Fields = { ...body, id: uuid() }
+        this.workouts.push(workout)
+        return workout
+    }
+
+    private createMeals(body: unknown) {
+        if (!Array.isArray(body) || body.length < 1 || body.length > 100) return fail(400)
+        const created = (body as Fields[]).map((item): Fields => {
+            const macros = [item.proteinG, item.carbsG, item.fatG] as (number | null)[]
+            const [protein, carbs, fat] = macros.map((value) => value ?? 0)
+            const calculated = macros.some((value) => value !== null) ? Math.round(protein * 4 + carbs * 4 + fat * 9) : null
+            const kcal = (item.kcal as number | null) ?? calculated
+            const name = item.foodName
+            if (typeof name !== "string" || name.trim() === "" || name.length > 255) return fail(400)
+            if (kcal === null || item.source !== "manual" || (item.kcal as number) > 5000) return fail(400)
+            return { ...item, id: uuid(), date: item.logDate, kcal }
+        })
+        this.meals.push(...created)
+        return created
     }
 
     private appointment(
@@ -286,16 +371,22 @@ export class SandboxServer {
         const none = { date: null, minutes: null, exercises: null, food: null }
         if (itemType === "WORKOUT") {
             const workout = this.workouts.find(({ id }) => id === itemId) ?? fail(404)
-            const exercises = (workout.sets as Fields[]).map(({ exerciseName, ...set }) => ({
-                name: exerciseName,
-                sets: [set],
-            }))
-            return { ...none, date: workout.workoutDate, minutes: 40, exercises }
+            const exercises = new Map<unknown, { name: unknown; sets: Fields[] }>()
+            for (const { exerciseOrder, exerciseId, exerciseNameSnapshot, ...set } of workout.sets as Fields[]) {
+                // A name the member typed is never given to the trainer, only one of the catalog. The id decides first.
+                const known =
+                    this.catalog.find(({ id }) => String(id) === exerciseId) ??
+                    this.catalog.find(({ nameKr }) => nameKr === exerciseNameSnapshot)
+                const exercise = exercises.get(exerciseOrder) ?? { name: known?.nameKr ?? "직접 입력한 운동", sets: [] }
+                const { setType, reps, weightKg, restSec } = set
+                exercise.sets.push({ setIndex: exercise.sets.length + 1, setType, reps, weightKg, restSec })
+                exercises.set(exerciseOrder, exercise)
+            }
+            return { ...none, date: workout.workoutDate, minutes: workout.durationMin, exercises: [...exercises.values()] }
         }
         const meal = this.meals.find(({ id }) => id === itemId) ?? fail(404)
-        const { mealType, foodName, kcal } = meal
-        const food = { mealType, name: foodName, amountG: null, kcal, proteinG: 6, carbsG: null, fatG: null }
-        return { ...none, date: meal.date, food }
+        const { mealType, foodName, kcal, amountG = null, proteinG = null, carbsG = null, fatG = null } = meal
+        return { ...none, date: meal.date, food: { mealType, name: foodName, amountG, kcal, proteinG, carbsG, fatG } }
     }
 
     private share(

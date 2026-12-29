@@ -18,23 +18,28 @@ import { Button, Section, Sheet, Surface } from "@/components/ui"
 import type { PtApi } from "./api"
 import { OwnRecords } from "./OwnRecords"
 import type { RecordRef } from "./parse"
-import { useServerState, useSingleFlight } from "./resource"
+import type { RecordBook } from "./recordBook"
+import { isUnanswered, useServerState, useSingleFlight } from "./resource"
 import { SensitiveConsent } from "./SensitiveConsent"
 
 const done = (text: string): Outcome => ({ tone: "info", text })
 const failed = (text: string): Outcome => ({ tone: "danger", text })
 
-/** No answer, or one that cannot be read. The server may have done it all the same. */
-const isUnanswered = (cause: unknown): boolean => {
-    const status = shareErrorStatus(cause)
-    return status === null || status >= 500
-}
-
 /**
  * Nothing is shared by default. It takes the sensitive-data consent, then the consent for this one trainer, and then
  * an approval of every single record as it will be seen. Mount with a key per link.
  */
-export function ShareRecords({ api, linkId, partner }: { api: PtApi; linkId: string; partner: string }) {
+export function ShareRecords({
+    api,
+    linkId,
+    partner,
+    book,
+}: {
+    api: PtApi
+    linkId: string
+    partner: string
+    book: RecordBook
+}) {
     // The two forms add the word themselves, and the sandbox trainer is called "샌드박스 트레이너".
     const formAlias = partner.replace(/\s*트레이너$/, "") || partner
     const sharing = useServerState(linkId, api.sharing)
@@ -42,17 +47,22 @@ export function ShareRecords({ api, linkId, partner }: { api: PtApi; linkId: str
     const [preview, setPreview] = useState<SharePreview | null>(null)
     const [withdrawing, setWithdrawing] = useState(false)
     const [outcome, setOutcome] = useState<Outcome | null>(null)
-    const [round, setRound] = useState(0)
 
     const refresh = () => {
-        setRound((n) => n + 1)
+        book.reload()
         sharing.reload()
+    }
+
+    /** What was said before is not about what starts now. */
+    const forget = () => {
+        setOutcome(null)
+        book.clearOutcome()
     }
 
     /** Every outcome closes what was asked and reads the server again, so a retry starts from what holds now. */
     const change = (request: () => Promise<Outcome>) =>
         run(async () => {
-            setOutcome(null)
+            forget()
             const settled = await request()
             setPreview(null)
             setWithdrawing(false)
@@ -110,7 +120,7 @@ export function ShareRecords({ api, linkId, partner }: { api: PtApi; linkId: str
 
     const pick = (record: RecordRef) =>
         run(async () => {
-            setOutcome(null)
+            forget()
             try {
                 setPreview(await api.preview(linkId, record))
             } catch (cause) {
@@ -125,7 +135,7 @@ export function ShareRecords({ api, linkId, partner }: { api: PtApi; linkId: str
             }
         })
 
-    const locked = busy || sharing.loading
+    const locked = busy || sharing.loading || book.saving
 
     return (
         <Section
@@ -157,8 +167,9 @@ export function ShareRecords({ api, linkId, partner }: { api: PtApi; linkId: str
                                 api={api}
                                 shared={new Set(shares.map(({ itemType, itemId }) => `${itemType}:${itemId}`))}
                                 locked={locked}
-                                round={round}
                                 onPick={(record) => void pick(record)}
+                                book={book}
+                                onSaving={forget}
                             />
                             <Button variant="danger-ghost" disabled={locked} onClick={() => setWithdrawing(true)}>
                                 이 트레이너에 대한 제공 동의 철회

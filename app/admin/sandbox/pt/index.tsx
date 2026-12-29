@@ -11,6 +11,7 @@ import type { PersonaSession } from "../_lib/sandboxSession"
 import { createPtApi } from "./api"
 import { Lessons } from "./Lessons"
 import { ReceivedRecords } from "./ReceivedRecords"
+import { useRecordBook } from "./recordBook"
 import { ShareRecords } from "./ShareRecords"
 
 /** PT proposals, lesson count and record sharing of one sandbox persona. Everything goes through `session.call`. */
@@ -29,6 +30,8 @@ function labelOf(link: TrainerLink, links: readonly TrainerLink[]): string {
 function Partners({ session, role }: { session: PersonaSession; role: ReturnType<typeof personaRole> }) {
     const api = useMemo(() => createPtApi(session), [session])
     const links = useAccountResource(session.id, api.links)
+    // Records belong to the member and not to one link, so another partner must not reset an uncertain save.
+    const book = useRecordBook(api)
     const [picked, setPicked] = useState<string | null>(null)
 
     const trainer = role === "TRAINER"
@@ -73,7 +76,7 @@ function Partners({ session, role }: { session: PersonaSession; role: ReturnType
                     {trainer ? (
                         <ReceivedRecords api={api} linkId={link.linkId} partner={link.partnerAlias} />
                     ) : (
-                        <ShareRecords api={api} linkId={link.linkId} partner={link.partnerAlias} />
+                        <ShareRecords api={api} linkId={link.linkId} partner={link.partnerAlias} book={book} />
                     )}
                 </div>
             )}

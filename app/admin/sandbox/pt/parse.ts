@@ -73,6 +73,9 @@ const optional = <T>(value: unknown, field: string, read: (value: unknown, field
 
 const day = (value: unknown, field: string): string => matching(value, /^\d{4}-\d{2}-\d{2}$/, field)
 
+/** A name the screen can do without. */
+const label = (value: unknown): string | null => (typeof value === "string" && value.trim()) || null
+
 /* Sharing */
 
 const ITEM_TYPES: readonly ShareItemType[] = ["ROUTINE", "WORKOUT", "DIET"]
@@ -238,6 +241,7 @@ export function parseConsents(data: unknown): ConsentState[] {
 
 export interface OwnRecord {
     id: string
+    date: string
     title: string
     meta: string
 }
@@ -247,16 +251,31 @@ export interface RecordPage {
     last: boolean
 }
 
+/** "스쿼트 외 1개", or null when the answer has no names. */
+function exerciseNames(sets: unknown[]): string | null {
+    const names = new Set<string>()
+    for (const set of sets) {
+        const name = label((set as Fields | null)?.exerciseNameSnapshot)
+        if (name !== null) names.add(name)
+    }
+    const [first] = names
+    if (first === undefined) return null
+    return names.size === 1 ? first : `${first} 외 ${names.size - 1}개`
+}
+
 export function parseWorkouts(data: unknown): RecordPage {
     const d = record(data, "workouts")
     return {
         last: flag(d.last, "last"),
         records: list(d.content, "content").map((item) => {
             const workout = record(item, "content[]")
+            const date = day(workout.workoutDate, "workoutDate")
+            const sets = list(workout.sets, "sets")
             return {
                 id: text(workout.id, "id"),
-                title: dayText(day(workout.workoutDate, "workoutDate")) ?? "운동 기록",
-                meta: `${list(workout.sets, "sets").length}세트`,
+                date,
+                title: dayText(date) ?? "운동 기록",
+                meta: [exerciseNames(sets), `${sets.length}세트`].filter(Boolean).join(" · "),
             }
         }),
     }
@@ -273,9 +292,39 @@ export function parseDiet(data: unknown, date: string): RecordPage {
             const kcal = optional(food.kcal, "kcal", amount)
             return {
                 id: text(food.id, "id"),
+                date,
                 title: text(food.foodName, "foodName"),
                 meta: kcal === null ? meal : `${meal} · ${kcal}kcal`,
             }
         }),
     }
+}
+
+/* Creating a record */
+
+export interface CatalogExercise {
+    id: string
+    name: string
+    nameEn: string | null
+}
+
+/** The server names a shared exercise by this id and in this order: the Korean name, or else the English one. */
+export function parseCatalog(data: unknown): CatalogExercise[] {
+    return list(data, "catalog").flatMap((item) => {
+        const d = record(item, "catalog[]")
+        const id = typeof d.id === "number" ? String(count(d.id, "id", 1)) : matching(d.id, /^[1-9]\d{0,17}$/, "id")
+        const nameEn = label(d.nameEn)
+        const name = label(d.nameKr) ?? nameEn
+        return name === null ? [] : [{ id, name, nameEn: nameEn === name ? null : nameEn }]
+    })
+}
+
+/* Only the id proves that it was stored. More conditions would report a stored record as an uncertain one. */
+
+export const parseCreatedWorkout = (data: unknown): string => text(record(data, "workout").id, "id")
+
+export function parseCreatedMeal(data: unknown): string {
+    const items = list(data, "meals")
+    if (items.length !== 1) throw new ContractError("meals")
+    return text(record(items[0], "meals[]").id, "id")
 }

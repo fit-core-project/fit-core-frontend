@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { classifyTrainerError } from "@/app/trainer/errors"
+import { shareErrorStatus } from "@/app/trainer/shares/shareText"
 import type { AccountResource } from "@/app/trainer/useAccountResource"
 
 /**
@@ -42,6 +43,12 @@ export function useServerState<T>(id: string, load: (id: string) => Promise<T>):
     }, [])
 
     return { ...state, reload, mutate }
+}
+
+/** No answer, or one that cannot be read. The server may have done it all the same. */
+export const isUnanswered = (cause: unknown): boolean => {
+    const status = shareErrorStatus(cause)
+    return status === null || status >= 500
 }
 
 /** One write at a time: a second press while the first is on its way does nothing. */

@@ -4,7 +4,10 @@ import { permits } from "@/app/admin/sandbox/pt/allow"
 import { createPtApi } from "@/app/admin/sandbox/pt/api"
 import { soonSlot } from "@/app/admin/sandbox/pt/lessonText"
 import {
+    parseCatalog,
     parseConsents,
+    parseCreatedMeal,
+    parseCreatedWorkout,
     parseDiet,
     parseMemberShares,
     parseReceivedShare,
@@ -13,6 +16,7 @@ import {
     parseSharePreview,
     parseWorkouts,
 } from "@/app/admin/sandbox/pt/parse"
+import { checkMeal, checkWorkout, newMeal, newWorkout } from "@/app/admin/sandbox/pt/recordDraft"
 import { slotProblem } from "@/app/pt-calendar/calendar"
 
 const L = "0a1b2c3d-0000-4000-8000-00000000000a"
@@ -72,6 +76,9 @@ describe("requests", () => {
         ["withdrawSharing", () => api.withdrawSharing(L), `DELETE /api/trainer/shares/links/${L}/consent`],
         ["workouts", () => api.workouts(2), "GET /api/workouts/recent?page=2&size=10"],
         ["diet", () => api.diet("2026-12-29"), "GET /api/diet-logs/summary?date=2026-12-29"],
+        ["exercises", () => api.exercises(), "GET /api/exercises/catalog"],
+        ["createWorkout", () => api.createWorkout({} as never), "POST /api/workouts"],
+        ["createMeal", () => api.createMeal({} as never), "POST /api/diet-logs"],
         ["preview", () => api.preview(L, { itemType: "DIET", itemId: I }), "POST /api/trainer/shares/preview"],
         ["share", () => api.share(preview as never), "POST /api/trainer/shares"],
         ["stopShare", () => api.stopShare(I), `DELETE /api/trainer/shares/${I}`],
@@ -177,16 +184,126 @@ describe("answers", () => {
     })
 
     it("lists own records with their titles", () => {
-        const page = { last: false, content: [{ id: I, workoutDate: "2026-12-28", sets: [{}, {}] }] }
-        expect(parseWorkouts(page)).toEqual({ last: false, records: [{ id: I, title: "12월 28일", meta: "2세트" }] })
+        const metaOf = (sets: unknown[]) => {
+            const { last, records } = parseWorkouts({ last: false, content: [{ id: I, workoutDate: "2026-12-28", sets }] })
+            expect(last).toBe(false)
+            expect(records).toEqual([{ id: I, date: "2026-12-28", title: "12월 28일", meta: expect.any(String) }])
+            return records[0].meta
+        }
+        const [squat, bench] = [{ exerciseNameSnapshot: " 스쿼트 " }, { exerciseNameSnapshot: "벤치프레스" }]
+        expect(metaOf([squat, squat])).toBe("스쿼트 · 2세트")
+        expect(metaOf([squat, bench, bench])).toBe("스쿼트 외 1개 · 3세트")
+        // A missing name must not hide the record.
+        expect(metaOf([{}, null])).toBe("2세트")
         const items = [
             { id: I, foodName: "현미밥", mealType: "lunch", kcal: 300 },
             { id: L, foodName: "물", mealType: null, kcal: null },
         ]
         expect(parseDiet({ date: "2026-12-29", items }, "2026-12-29").records).toEqual([
-            { id: I, title: "현미밥", meta: "점심 · 300kcal" },
-            { id: L, title: "물", meta: "기타" },
+            { id: I, date: "2026-12-29", title: "현미밥", meta: "점심 · 300kcal" },
+            { id: L, date: "2026-12-29", title: "물", meta: "기타" },
         ])
+    })
+
+    it("names an exercise as the trainer will see it", () => {
+        const rows = [
+            { id: 7, nameKr: " 스쿼트 ", nameEn: "Squat", tier: 1 },
+            { id: "8", nameKr: null, nameEn: "Row" },
+            { id: 9, nameKr: "", nameEn: null },
+        ]
+        expect(parseCatalog(rows)).toEqual([
+            { id: "7", name: "스쿼트", nameEn: "Squat" },
+            { id: "8", name: "Row", nameEn: null },
+        ])
+        for (const id of [0, 1.5, "abc", null]) expect(() => parseCatalog([{ id, nameKr: "스쿼트" }])).toThrow("id")
+    })
+
+    it("believes in a stored record only with its id", () => {
+        expect(parseCreatedWorkout({ id: I })).toBe(I)
+        expect(parseCreatedMeal([{ id: I }])).toBe(I)
+        for (const answer of [null, {}, [], { id: "" }]) expect(() => parseCreatedWorkout(answer)).toThrow()
+        for (const answer of [null, { id: I }, [], [{}], [{ id: I }, { id: L }]]) {
+            expect(() => parseCreatedMeal(answer)).toThrow()
+        }
+    })
+})
+
+describe("what the member typed", () => {
+    const TODAY = "2026-12-29"
+    const workoutDraft = {
+        date: TODAY,
+        exercise: { id: "7", name: "스쿼트", nameEn: null },
+        sets: "2",
+        reps: "10",
+        weightKg: "62.5",
+        restSec: "90",
+        minutes: "45",
+    }
+    const mealDraft = {
+        date: TODAY,
+        foodName: " 김밥 ",
+        mealType: "lunch" as const,
+        amountG: "230.5",
+        kcal: "420",
+        carbsG: "",
+        proteinG: "",
+        fatG: "",
+    }
+
+    it("starts without any value but the day", () => {
+        const { date, exercise, ...workoutFields } = newWorkout(TODAY)
+        expect([date, exercise, ...new Set(Object.values(workoutFields))]).toEqual([TODAY, null, ""])
+        const { date: day, mealType, ...mealFields } = newMeal(TODAY)
+        expect([day, mealType, ...new Set(Object.values(mealFields))]).toEqual([TODAY, null, ""])
+        expect(Object.keys(checkWorkout(newWorkout(TODAY), TODAY).problems).sort()).toEqual(
+            ["exercise", "minutes", "reps", "sets"],
+        )
+        expect(Object.keys(checkMeal(newMeal(TODAY), TODAY).problems).sort()).toEqual(["foodName", "kcal"])
+    })
+
+    it.each<[string, Partial<Record<keyof typeof workoutDraft, unknown>>, string]>([
+        ["a day to come", { date: "2026-12-30" }, "date"],
+        ["no day", { date: "" }, "date"],
+        ["no exercise", { exercise: null }, "exercise"],
+        ["no set", { sets: "0" }, "sets"],
+        ["too many sets", { sets: "21" }, "sets"],
+        ["half a repetition", { reps: "8.5" }, "reps"],
+        ["51 repetitions", { reps: "51" }, "reps"],
+        ["a weight of zero", { weightKg: "0" }, "weightKg"],
+        ["a weight over the limit", { weightKg: "500.5" }, "weightKg"],
+        ["a weight finer than the server keeps", { weightKg: "60.125" }, "weightKg"],
+        ["a number in another notation", { weightKg: "1e2" }, "weightKg"],
+        ["a rest over the limit", { restSec: "601" }, "restSec"],
+        ["no duration", { minutes: "" }, "minutes"],
+    ])("refuses a workout with %s", (_, patch, field) => {
+        const { problems, body } = checkWorkout({ ...workoutDraft, ...patch } as never, TODAY)
+        expect([Object.keys(problems), body]).toEqual([[field], null])
+    })
+
+    it.each<[string, Partial<Record<keyof typeof mealDraft, unknown>>, string]>([
+        ["a day to come", { date: "2026-12-30" }, "date"],
+        ["no name", { foodName: "  " }, "foodName"],
+        ["a name that is too long", { foodName: "가".repeat(256) }, "foodName"],
+        ["neither calories nor nutrients", { kcal: "" }, "kcal"],
+        ["part of a calorie", { kcal: "420.5" }, "kcal"],
+        ["too many calories", { kcal: "5001" }, "kcal"],
+        ["a negative amount", { amountG: "-1" }, "amountG"],
+        ["an amount finer than the server keeps", { amountG: "10.25" }, "amountG"],
+        ["too much protein", { proteinG: "1000.1" }, "proteinG"],
+        ["a word for a number", { fatG: "조금" }, "fatG"],
+    ])("refuses a meal with %s", (_, patch, field) => {
+        const { problems, body } = checkMeal({ ...mealDraft, ...patch } as never, TODAY)
+        expect([Object.keys(problems), body]).toEqual([[field], null])
+    })
+
+    it("takes the limits themselves, and leaves out what was not given", () => {
+        const heavy = checkWorkout({ ...workoutDraft, sets: "20", reps: "50", weightKg: "500", restSec: "600", minutes: "300" }, TODAY)
+        expect(heavy.body?.sets).toHaveLength(20)
+        const bare = checkWorkout({ ...workoutDraft, date: "2026-12-01", weightKg: " ", restSec: "" }, TODAY).body
+        expect(bare?.sets[1]).toMatchObject({ setIndex: 2, weightKg: null, restSec: 0 })
+        const fromNutrients = checkMeal({ ...mealDraft, mealType: null, amountG: "", kcal: "", carbsG: "1000" }, TODAY).body
+        expect(fromNutrients).toMatchObject({ mealType: null, amountG: null, kcal: null, carbsG: 1000, proteinG: null })
+        expect(checkMeal({ ...mealDraft, kcal: "0" }, TODAY).body?.kcal).toBe(0)
     })
 })
 

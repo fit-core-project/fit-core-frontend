@@ -47,6 +47,9 @@ const MEMBER: Route[] = [
     route("DELETE", `${SHARES}/${ID}`),
     route("GET", `/api/workouts/recent\\?page=${PAGE}&size=10`),
     route("GET", `/api/diet-logs/summary\\?date=${DATE}`),
+    route("GET", "/api/exercises/catalog"),
+    route("POST", "/api/workouts"),
+    route("POST", "/api/diet-logs"),
 ]
 
 const ALLOWED = new Map<Persona, Route[]>([
