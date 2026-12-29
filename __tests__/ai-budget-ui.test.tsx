@@ -11,7 +11,7 @@ import { parseAdminBudget, parseMemberBudget, type BudgetFeature } from "@/app/a
 import AiBudgetPage from "@/app/ai-budget/page"
 import { resolveView, type BudgetView } from "@/app/ai-budget/useBudget"
 import AxiosController from "@/lib/axios/AxiosController"
-import { adminAnswer, memberAnswer, NOW, pool } from "./ai-budget-fixtures"
+import { adminAnswer, memberAnswer, NOW, pool, prepaidAnswer } from "./ai-budget-fixtures"
 
 const auth = vi.hoisted(() => ({ token: null as string | null, isLoading: false }))
 
@@ -221,6 +221,46 @@ describe("owner overview", () => {
         expect(markup).toContain("트레이너 예산이 95% 차단 단계예요")
         expect(markup).toContain("$40.49")
         expect(markup).not.toContain("$0.40")
+    })
+})
+
+describe("owner overview of a prepaid budget", () => {
+    const view = (patch: object = {}) => html(<AdminBudgetView budget={parseAdminBudget(prepaidAnswer(patch))} checkedAt={NOW} />)
+    const times = (markup: string, text: string) => markup.split(text).length - 1
+
+    it("shows only the shared totals", () => {
+        const markup = view()
+        for (const text of ["선불 공용 예산", "$6.30", "$0.50"]) expect(markup).toContain(text)
+        for (const text of ["$44.08", "$35.08", 'role="meter"']) expect(times(markup, text)).toBe(1)
+        expect(markup).not.toMatch(/역할별|\$4\.21|\$1\.62/)
+        expect(markup).not.toMatch(/\$88\.16|\$70\.16|<dt[^>]*>(한도|남은 한도)</)
+    })
+
+    it("calls the amounts an estimate and does not know the real balance", () => {
+        const markup = view()
+        for (const text of ["앱이 계산한 추정액(USD)", "실제 선불 잔액", "이 화면에서 알 수 없음"]) expect(markup).toContain(text)
+    })
+
+    it.each<[string, object]>([
+        ["open", {}],
+        ["without a cycle", { cycleId: null }],
+        ["expired", { expiresAt: "2026-12-01T00:00:00Z" }],
+        ["off without pools", { enabled: false, state: "OFF", pools: [] }],
+    ])("never calls it free credit: %s", (_, patch) => {
+        expect(view(patch)).not.toMatch(/무료|지급/)
+    })
+
+    it("uses the server state without imposing a 95% freeze", () => {
+        const markup = view({ usedPercent: 96, state: "OK" })
+        expect(markup).toContain("선불 공용 예산 · 정상")
+        expect(markup).not.toMatch(/95% 차단|85% 제한/)
+    })
+
+    it("hides the remainder when the server reports STOP", () => {
+        const markup = view({ usedPercent: 95, state: "STOP" })
+        expect(markup).toContain("선불 공용 예산 · 차단")
+        expect(markup).toContain("쓸 수 없음")
+        expect(markup).not.toContain("$35.08")
     })
 })
 

@@ -3,7 +3,7 @@ import { formatUsd, percentLevel, summarize } from "@/app/admin/ai-budget/adminB
 import { parseAdminBudget, parseMemberBudget } from "@/app/ai-budget/contract"
 import { canUse, dayLabel, exhausted, memberLock, remainingLabel } from "@/app/ai-budget/memberBudget"
 import { ContractError } from "@/app/trainer/contract"
-import { adminAnswer, memberAnswer, NOW, pool } from "./ai-budget-fixtures"
+import { adminAnswer, memberAnswer, NOW, pool, prepaidAnswer } from "./ai-budget-fixtures"
 
 describe("GET /api/trainer/ai-budget/me", () => {
     it("keeps only the contract's fields, in a fixed order", () => {
@@ -108,6 +108,17 @@ describe("GET /api/admin/ai-budget", () => {
         expect(parsed).toMatchObject({ cycleId: null, expiresAt: null, pools: [] })
     })
 
+    it("reads the prepaid mode and keeps the shared amounts as sent", () => {
+        expect(parseAdminBudget(prepaidAnswer())).toMatchObject({ mode: "PREPAID", grantUsd: "44.08", remainingUsd: "35.08" })
+        expect(() => parseAdminBudget(prepaidAnswer({ pools: [pool("MEMBER")] }))).toThrow(ContractError)
+        expect(() => parseAdminBudget(prepaidAnswer({ remainingUsd: 35.08 }))).toThrow(ContractError)
+    })
+
+    it.each([undefined, null, "FREE"])("reads an answer with mode %s exactly as before", (mode) => {
+        expect(parseAdminBudget(adminAnswer({ mode }))).toEqual(parseAdminBudget(adminAnswer()))
+        expect(parseAdminBudget(adminAnswer({ mode })).mode).toBeNull()
+    })
+
     it.each<[string, object]>([
         ["a numeric amount", { grantUsd: 100 }],
         ["a formatted amount", { grantUsd: "$1,000.00" }],
@@ -167,6 +178,14 @@ describe("owner warnings", () => {
         expect(full.title).toContain("트레이너")
         expect(full.total?.level).toBe("OK")
         expect(summary({ pools: [pool("MEMBER", { limitUsd: "0" }), pool("TRAINER")] }).level).toBe("STOP")
+    })
+
+    it("warns about a prepaid budget as a whole, never about one role", () => {
+        const prepaid = (patch: object) => summarize(parseAdminBudget(prepaidAnswer(patch)), NOW)
+        const pools = [pool("MEMBER", { limitUsd: "44.08", committedUsd: "43" }), pool("TRAINER", { limitUsd: "0" })]
+        expect(prepaid({ pools }).level).toBe("OK")
+        expect(prepaid({ pools, usedPercent: 85 })).toMatchObject({ level: "OK", title: "선불 공용 예산 · 정상" })
+        expect(prepaid({ state: "STOP" }).level).toBe("STOP")
     })
 
     it.each<[string, object]>([

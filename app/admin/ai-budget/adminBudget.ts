@@ -17,6 +17,7 @@ export const LEVEL_TAG: Record<OpenLevel, string> = { OK: "정상", WARN: "70% �
 export const POOL_LABEL: Record<BudgetPool, string> = { MEMBER: "회원", TRAINER: "트레이너" }
 
 export interface Gauge {
+    tag?: string
     label: string
     /** One decimal, rounded up, so 94.96 reads as 95 and already counts as 95. */
     percent: number
@@ -37,6 +38,11 @@ function shareOf({ committedUsd, heldUsd }: Pick<PoolBudget, "committedUsd" | "h
  */
 function totalGauge(budget: AdminBudget): Gauge {
     const percent = roundUp(Math.max(budget.usedPercent, shareOf(budget, budget.grantUsd)))
+    if (budget.mode === "PREPAID") {
+        const level = budget.state === "OFF" ? "STOP" : budget.state
+        const tag = { OK: "정상", LIMIT: "제한", WARN: "경고", STOP: "차단" }[level]
+        return { label: "선불 공용", percent, level, tag }
+    }
     const level = percentLevel(percent)
     return { label: "전체", percent, level: budget.state === "OFF" ? level : worse(budget.state, level) }
 }
@@ -53,6 +59,13 @@ const CLOSED_BODY: Record<ClosedReason, string> = {
     expired: "무료 지급 주기가 끝났어요. 새 지급이 확인될 때까지 AI 호출을 막아요.",
     disabled: "서버에서 AI 호출이 꺼져 있어요.",
     blocked: "서버가 차단 사유를 보냈어요. 사유가 없어질 때까지 막힌 것으로 봐 주세요.",
+}
+
+/** Prepaid money is not a free grant, so these two must not be called one. */
+const PREPAID_CLOSED_BODY: Record<ClosedReason, string> = {
+    ...CLOSED_BODY,
+    cycle: "확인된 선불 공용 예산이 없어요. 예산이 확인될 때까지 AI 호출을 막아요.",
+    expired: "선불 공용 예산의 사용 기간이 끝났어요. 새 예산이 확인될 때까지 AI 호출을 막아요.",
 }
 
 /** Trusts nothing but a confirmed, unexpired grant: `enabled` or `state` alone never makes the budget look usable. */
@@ -80,12 +93,27 @@ export interface BudgetSummary {
     total: Gauge | null
 }
 
-/** The worst of the whole budget and each pool, because a full pool stops its users while the total still looks fine. */
+/**
+ * The worst of the whole budget and each pool, because a full pool stops its users while the total still looks fine.
+ * A prepaid budget is shared, so its pools have no limit of their own to warn about.
+ */
 export function summarize(budget: AdminBudget, now: number): BudgetSummary {
+    const prepaid = budget.mode === "PREPAID"
     const closed = closedReason(budget, now)
     const total = closed === "cycle" || closed === "expired" ? null : totalGauge(budget)
-    if (closed || !total) return { level: "OFF", title: "AI 호출이 막혀 있어요", body: CLOSED_BODY[closed ?? "cycle"], total }
+    if (closed || !total) {
+        const body = (prepaid ? PREPAID_CLOSED_BODY : CLOSED_BODY)[closed ?? "cycle"]
+        return { level: "OFF", title: "AI 호출이 막혀 있어요", body, total }
+    }
 
+    if (prepaid) {
+        return {
+            level: total.level,
+            title: `선불 공용 예산 · ${total.tag}`,
+            body: "앱에서 집계한 사용 금액과 서버의 현재 이용 상태예요.",
+            total,
+        }
+    }
     const top = [total, ...budget.pools.map(poolGauge)].reduce((a, b) => (worse(a.level, b.level) === a.level ? a : b))
     return {
         level: top.level,

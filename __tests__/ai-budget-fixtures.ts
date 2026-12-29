@@ -45,3 +45,22 @@ export const adminAnswer = (patch: object = {}) => ({
     blockReason: null,
     ...patch,
 })
+
+/** One shared budget: both pools repeat its limit and remainder, and their costs need not add up to the whole. */
+export const prepaidAnswer = (patch: object = {}) =>
+    adminAnswer({
+        mode: "PREPAID",
+        grantUsd: "44.08",
+        externalUsd: "0",
+        qaHeldUsd: "0",
+        reserveUsd: "2.20",
+        committedUsd: "6.30",
+        heldUsd: "0.50",
+        remainingUsd: "35.08",
+        usedPercent: 15.43,
+        pools: [
+            pool("MEMBER", { limitUsd: "44.08", committedUsd: "4.21", heldUsd: "0.31", remainingUsd: "35.08" }),
+            pool("TRAINER", { limitUsd: "44.08", committedUsd: "1.62", heldUsd: "0.12", remainingUsd: "35.08" }),
+        ],
+        ...patch,
+    })

@@ -30,6 +30,7 @@ export function AdminBudgetOverview() {
 }
 
 export function AdminBudgetView({ budget, checkedAt }: { budget: AdminBudget; checkedAt: number }) {
+    const prepaid = budget.mode === "PREPAID"
     const { level, title, body, total } = summarize(budget, checkedAt)
     // The last 5% is never spendable, so an amount there would be misleading.
     const available = (value: string, ...gauges: (Gauge | null)[]) =>
@@ -62,66 +63,76 @@ export function AdminBudgetView({ budget, checkedAt }: { budget: AdminBudget; ch
                 </Surface>
             </Section>
 
-            <Section title="무료 크레딧">
+            <Section title={prepaid ? "선불 공용 예산" : "무료 크레딧"}>
                 <Surface className="flex flex-col gap-4">
                     <Facts
                         items={[
-                            ["이번 주기에 지급된 금액", budget.cycleId === null ? "확인 전" : formatUsd(budget.grantUsd, "down")],
-                            ["지급 주기", budget.cycleId ?? "확인 전"],
+                            [
+                                prepaid ? "예산 기준 금액" : "이번 주기에 지급된 금액",
+                                budget.cycleId === null ? "확인 전" : formatUsd(budget.grantUsd, "down"),
+                            ],
+                            [prepaid ? "예산 주기" : "지급 주기", budget.cycleId ?? "확인 전"],
                             ["만료(한국 시간)", budget.expiresAt ? formatExpiry(budget.expiresAt) : "확인 전"],
-                            ["현재 남은 무료 크레딧", "이 화면에서 알 수 없음"],
+                            [prepaid ? "실제 선불 잔액" : "현재 남은 무료 크레딧", "이 화면에서 알 수 없음"],
                         ]}
                     />
                     <p className="text-body-sm text-ink-2">
-                        실제로 남은 무료 크레딧은 OpenAI 결제 화면에서만 볼 수 있어요. 그 화면은 늦게 갱신될 수 있어서 위 추정액과 다를 수 있어요.
+                        {prepaid ? "실제 선불 잔액은" : "실제로 남은 무료 크레딧은"} OpenAI 결제 화면에서만 볼 수 있어요. 그 화면은 늦게 갱신될 수
+                        있어서 위 추정액과 다를 수 있어요.
                     </p>
                 </Surface>
             </Section>
 
-            <Section title="회원·트레이너 한도">
-                <p className="text-body-sm text-ink-2">
-                    한도가 남아 있어도 전체 추정액을 넘겨 쓸 수 없어요. 트레이너가 늘어도 한도는 그대로예요.
-                </p>
-                {budget.pools.length === 0 ? (
-                    <Surface tone="sunken" className="text-body-sm text-ink-2">
-                        아직 정해진 한도가 없어요.
-                    </Surface>
-                ) : (
-                    <ul className="grid gap-3 sm:grid-cols-2">
-                        {budget.pools.map((pool) => (
-                            <li key={pool.pool} className="min-w-0">
-                                <Surface className="flex flex-col gap-4">
-                                    <h3 className="text-body font-bold text-ink">{POOL_LABEL[pool.pool]}</h3>
-                                    {total && <UsageMeter gauge={poolGauge(pool)} />}
-                                    <Facts
-                                        items={[
-                                            ["한도", formatUsd(pool.limitUsd, "down")],
-                                            ["끝난 요청", formatUsd(pool.committedUsd, "up")],
-                                            ["예약 중", formatUsd(pool.heldUsd, "up")],
-                                            ["남은 한도", available(pool.remainingUsd, total, poolGauge(pool))],
-                                        ]}
-                                    />
-                                </Surface>
-                            </li>
-                        ))}
-                    </ul>
-                )}
-            </Section>
+            {prepaid ? (
+                <p className="text-body-sm text-ink-2">회원·트레이너·관리자가 선불 공용 예산 하나를 함께 써요.</p>
+            ) : (
+                <Section title="회원·트레이너 한도">
+                    <p className="text-body-sm text-ink-2">
+                        한도가 남아 있어도 전체 추정액을 넘겨 쓸 수 없어요. 트레이너가 늘어도 한도는 그대로예요.
+                    </p>
+                    {budget.pools.length === 0 ? (
+                        <Surface tone="sunken" className="text-body-sm text-ink-2">
+                            아직 정해진 한도가 없어요.
+                        </Surface>
+                    ) : (
+                        <ul className="grid gap-3 sm:grid-cols-2">
+                            {budget.pools.map((pool) => (
+                                <li key={pool.pool} className="min-w-0">
+                                    <Surface className="flex flex-col gap-4">
+                                        <h3 className="text-body font-bold text-ink">{POOL_LABEL[pool.pool]}</h3>
+                                        {total && <UsageMeter gauge={poolGauge(pool)} />}
+                                        <Facts
+                                            items={[
+                                                ["한도", formatUsd(pool.limitUsd, "down")],
+                                                ["끝난 요청", formatUsd(pool.committedUsd, "up")],
+                                                ["예약 중", formatUsd(pool.heldUsd, "up")],
+                                                ["남은 한도", available(pool.remainingUsd, total, poolGauge(pool))],
+                                            ]}
+                                        />
+                                    </Surface>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </Section>
+            )}
 
-            <p className="text-body-sm text-ink-2">한도와 지급 주기는 이 화면에서 바꿀 수 없어요.</p>
+            <p className="text-body-sm text-ink-2">
+                {prepaid ? "예산 금액과 주기는" : "한도와 지급 주기는"} 이 화면에서 바꿀 수 없어요.
+            </p>
         </>
     )
 }
 
 /** The level is always written out, never shown by colour alone. */
-function UsageMeter({ gauge: { label, percent, level } }: { gauge: Gauge }) {
+function UsageMeter({ gauge: { label, percent, level, tag } }: { gauge: Gauge }) {
     return (
         <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-body-sm text-ink">
                     사용률(예약 포함) <span className="font-bold tabular-nums">{percent}%</span>
                 </p>
-                <Tag tone={level === "OK" ? "neutral" : "danger"}>{LEVEL_TAG[level]}</Tag>
+                <Tag tone={level === "OK" ? "neutral" : "danger"}>{tag ?? LEVEL_TAG[level]}</Tag>
             </div>
             <div
                 role="meter"
@@ -129,7 +140,7 @@ function UsageMeter({ gauge: { label, percent, level } }: { gauge: Gauge }) {
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={Math.min(percent, 100)}
-                aria-valuetext={`${percent}%, ${LEVEL_TAG[level]}`}
+                aria-valuetext={`${percent}%, ${tag ?? LEVEL_TAG[level]}`}
                 className="h-2 overflow-hidden rounded-full bg-hairline"
             >
                 <div className={level === "OK" ? "h-full bg-brand" : "h-full bg-danger"} style={{ width: `${Math.min(percent, 100)}%` }} />

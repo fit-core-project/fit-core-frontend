@@ -44,6 +44,11 @@ export interface PoolBudget {
 }
 
 export interface AdminBudget {
+    /**
+     * PREPAID: members, trainers and admins share one budget. Each pool then repeats the shared `limitUsd` and
+     * `remainingUsd`, so only its `committedUsd` and `heldUsd` say something about that role. Null for any other answer.
+     */
+    mode: "PREPAID" | null
     enabled: boolean
     cycleId: string | null
     expiresAt: string | null
@@ -161,6 +166,7 @@ export function parseAdminBudget(data: unknown): AdminBudget {
     const pools = distinct(list(d.pools, "pools").map(parsePool), (item) => item.pool, "pools")
     if (enabled && pools.length < POOLS.length) fail("pools")
     return {
+        mode: d.mode === "PREPAID" ? "PREPAID" : null,
         enabled,
         cycleId: nullableText(d.cycleId, "cycleId"),
         expiresAt: d.expiresAt === null ? null : utcInstant(d.expiresAt, "ai-budget expiresAt"),
