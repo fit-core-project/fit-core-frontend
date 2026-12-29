@@ -379,7 +379,12 @@ describe("guide documents", () => {
         expect(GUIDE_SCREENS.size).toBeGreaterThan(0)
         for (const path of GUIDE_SCREENS.keys()) expect(exists(path), path).toBe(true)
         expect(exists("/trainer/unknown")).toBe(false)
-        for (const path of GUIDE_SCREENS.keys()) expect(path).not.toMatch(/^\/admin|\/apply$|^\/challenge|budget/)
+        for (const path of GUIDE_SCREENS.keys()) expect(path).not.toMatch(/^\/admin|\/apply$|^\/challenge/)
+        for (const path of ["/nutrition", "/ai_quicklog", "/ai_supplement", "/ai_routine", "/ai-budget"]) {
+            expect(screenName(path)).toBeTruthy()
+            expect(screenName(path + "?next=/admin")).toBeNull()
+        }
+        expect(screenName("/admin/ai-budget")).toBeNull()
     })
 
     it("opens and focuses the guide a deep link names, and leaves the page alone otherwise", () => {
