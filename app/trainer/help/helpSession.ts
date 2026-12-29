@@ -11,6 +11,7 @@
  * never asked for again by itself: a question is sent once per press.
  */
 import { hasPrivateIdentifier } from "./helpPrivacy"
+import { isTimeoutError } from "@/lib/axios/requestPolicy"
 import { kstClock } from "@/app/pt-calendar/calendar"
 import type { TrainerLink } from "../contract"
 import { classifyTrainerError, type TrainerErrorKind } from "../errors"
@@ -25,6 +26,7 @@ import {
     type Insight,
     type InsightTopic,
     isCompound,
+    MAX_HISTORY,
     MAX_QUESTION_LENGTH,
     sameGuide,
 } from "./helpContract"
@@ -156,8 +158,11 @@ const isSameLink = (a: LinkKey, b: LinkKey | null): boolean => a.linkId === b?.l
 export const isAsking = ({ turns }: Pick<HelpState, "turns">): boolean => turns.some(({ reply }) => reply.kind === "asking")
 
 /** From the guide documents only, so it holds nothing about a member. A compound answer may only end with a guide. */
-const isGuideAnswer = ({ reply }: Turn): boolean =>
-    reply.kind === "guide" || (reply.kind === "coach" && reply.answer.topic === "GUIDE" && reply.answer.rows.length === 0 && !isCompound(reply.answer))
+const isGuideText = (answer: CoachAnswer): boolean =>
+    [answer, ...(answer.parts ?? [])].every(({ topic, rows }) => topic === "GUIDE" && rows.length === 0) && !isCompound(answer)
+
+/** From the guide documents only, so it holds nothing about a member. A compound answer may only end with a guide. */
+const isGuideAnswer = ({ reply }: Turn): boolean => reply.kind === "guide" || (reply.kind === "coach" && isGuideText(reply.answer))
 const isDataAnswer = (turn: Turn): boolean => turn.reply.kind === "coach" && !isGuideAnswer(turn)
 /** Typed words, or an answer to them, that mean nothing or too much once the words are gone. */
 const needsWords = (turn: Turn): boolean => ["who", "asking", "stopped"].includes(turn.reply.kind) || isDataAnswer(turn)
@@ -200,6 +205,7 @@ export function createHelpSession(accountId: string, opened: string | null = nul
     const forgetWords = (turns: Turn[]): Partial<HelpState> => ({
         turns: withoutWords(turns),
         cleared: state.cleared || state.turns.some(needsWords),
+        followUp: null,
         wordsEpoch: state.wordsEpoch + 1,
     })
 
@@ -212,7 +218,12 @@ export function createHelpSession(accountId: string, opened: string | null = nul
     }
 
     /** An aborted request changes nothing when it ends, whether or not the network honoured the abort. */
-    const run = <T>(key: string, load: (signal: AbortSignal) => Promise<T>, done: (value: T) => void, failed: (error: TrainerErrorKind) => void) => {
+    const run = <T>(
+        key: string,
+        load: (signal: AbortSignal) => Promise<T>,
+        done: (value: T) => void,
+        failed: (error: TrainerErrorKind, timedOut: boolean) => void,
+    ) => {
         inFlight.get(key)?.abort()
         const request = new AbortController()
         inFlight.set(key, request)
@@ -223,7 +234,7 @@ export function createHelpSession(accountId: string, opened: string | null = nul
         }
         load(request.signal).then(
             (value) => settle(() => done(value)),
-            (cause: unknown) => settle(() => failed(classifyTrainerError(cause))),
+            (cause: unknown) => settle(() => failed(classifyTrainerError(cause), isTimeoutError(cause))),
         )
     }
 
@@ -262,6 +273,7 @@ export function createHelpSession(accountId: string, opened: string | null = nul
                 .filter((turn) => !isDataAnswer(turn))
                 .map((turn) => (turn.reply.kind === "asking" ? { ...turn, reply: { kind: "stopped" } } : turn)),
             cleared: state.cleared || state.turns.some(isDataAnswer),
+            followUp: null,
         })
         refresh()
     }
@@ -459,7 +471,7 @@ export function createHelpSession(accountId: string, opened: string | null = nul
     const send = (question: string, text: string, replaces?: number, followUp = state.followUp) => {
         const { member } = state
         const scoped = member !== null
-        const sent = { text: text.slice(0, MAX_QUESTION_LENGTH), linkId: member?.linkId ?? null }
+        const sent = { text, linkId: member?.linkId ?? null }
         const prior = followUp
         const context = prior?.context ?? null
         const history = member ? prior?.history : undefined
@@ -475,13 +487,13 @@ export function createHelpSession(accountId: string, opened: string | null = nul
                 const next = contextOf(answer)
                 // Somebody was selected meanwhile: the next question is not a follow-up on this answer.
                 const previous = member && state.followUp === prior && context ? history ?? [context] : []
-                const trail = next && previous.length ? { history: [...previous.slice(-2), next] } : {}
+                const trail = next && previous.length ? { history: [...previous.slice(1 - MAX_HISTORY), next] } : {}
                 const followUp = next && state.member === member ? { turnId: id, context: next, ...trail } : null
                 settle({ kind: "coach", scoped, answer, at: kstClock().time }, { followUp })
             },
-            (error) => {
+            (error, timedOut) => {
                 if (closedBy(error)) return
-                settle(offer(question, error))
+                settle(offer(question, error), timedOut ? { followUp: null } : {})
                 if (error === "forbidden" || error === "notFound") reconfirm()
             },
         )

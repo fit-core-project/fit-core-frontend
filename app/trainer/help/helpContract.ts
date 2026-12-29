@@ -151,7 +151,7 @@ export function parseInsight(data: unknown, topic: InsightTopic, today: string, 
     }
 }
 
-/* ---------- POST /api/trainer/help/ask, coach assistant contract v2 ---------- */
+/* ---------- POST /api/trainer/help/ask, coach assistant contract v3: v2 with optional parts and history ---------- */
 
 export const COACH_TOPICS = [
     "GUIDE",
@@ -194,13 +194,16 @@ export type CoachPeriod = (typeof COACH_PERIODS)[number]
 const COACH_MODES = ["LOCAL", "AI", "GUIDE", "CLARIFY"] as const
 export type CoachMode = (typeof COACH_MODES)[number]
 
-/** All that a follow-up carries over from the last answer. Never any text. */
+/** All that a follow-up carries over from an answer. Never any text. */
 export interface CoachContext {
     topic: CoachTopic
     period: CoachPeriod
 }
+/** How many of them the server takes as history. The last one is the context itself. */
+export const MAX_HISTORY = 3
 
-export interface CoachAnswer {
+/** The answer to one thing that was asked. It has no parts of its own. */
+export interface CoachPart {
     text: string
     topic: CoachTopic
     /** null: the server named none that this screen knows, so none is shown and none is sent back. */
@@ -209,6 +212,11 @@ export interface CoachAnswer {
     sources: { title: string; path: string }[]
     rows: { label: string; value: string }[]
     suggestions: string[]
+}
+
+export interface CoachAnswer extends CoachPart {
+    /** Each thing that was asked, with its own topic and period. Never empty, and absent from a server that sends none. */
+    parts?: CoachPart[]
 }
 
 /** The server accepts 1 to 300 characters. */
@@ -232,7 +240,7 @@ function textPairs(value: unknown, field: string, first: string, second: string)
     })
 }
 
-export function parseCoachAnswer(data: unknown): CoachAnswer {
+function parsePart(data: unknown): CoachPart {
     const d = record(data, "answer")
     const topic = known(d.topic, COACH_TOPICS)
     const mode = known(d.mode, COACH_MODES)
@@ -251,11 +259,26 @@ export function parseCoachAnswer(data: unknown): CoachAnswer {
     }
 }
 
-/**
- * One paragraph for each thing that was asked, up to three, with an empty line between them. Sources and rows are those of
- * all of them, but topic and period only of the last: what they say about this answer is not true for the rest of it.
- */
-export const isCompound = ({ text }: Pick<CoachAnswer, "text">): boolean => /\n\s*\n/.test(text)
+/** One part that cannot be read refuses the whole answer: without it, the rest would look complete. */
+export function parseCoachAnswer(data: unknown): CoachAnswer {
+    const answer = parsePart(data)
+    const { parts } = record(data, "answer")
+    if (parts == null) return answer
+    if (!Array.isArray(parts)) throw new ContractError("parts")
+    return parts.length === 0 ? answer : { ...answer, parts: parts.map((part) => parsePart(part)) }
+}
 
-/** A question that has to be asked more clearly leaves nothing to follow up on. */
-export const contextOf = ({ mode, topic, period }: CoachAnswer): CoachContext | null => (mode === "CLARIFY" || period === null ? null : { topic, period })
+/**
+ * Several things at once: in parts, or as one paragraph for each with an empty line between them. Sources and rows are those
+ * of all of them, but topic and period only of the last: what they say about this answer is not true for the rest of it.
+ */
+export const isCompound = ({ text, parts = [] }: Pick<CoachAnswer, "text" | "parts">): boolean => parts.length > 1 || /\n\s*\n/.test(text)
+
+/**
+ * What the next question can follow up on: the last thing that was answered. A question that has to be asked more clearly, or
+ * one about nothing that this assistant looks up, leaves nothing.
+ */
+export function contextOf(answer: CoachAnswer): CoachContext | null {
+    const contexts = (answer.parts ?? [answer]).flatMap(({ mode, topic, period }) => (mode === "CLARIFY" || topic === "UNKNOWN" || period === null ? [] : { topic, period }))
+    return contexts.at(-1) ?? null
+}
