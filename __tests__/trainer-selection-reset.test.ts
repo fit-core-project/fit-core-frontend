@@ -142,7 +142,7 @@ const typed = (session: HelpSession) => session.getState().turns.flatMap(({ ques
 /** What the trainer can see and press. */
 function screen(session: HelpSession) {
     const html = renderToStaticMarkup(createElement(HelpChat, { state: session.getState(), session }))
-    const buttons = [...html.matchAll(/<button([^>]*)>(.*?)<\/button>/gs)].map(([, attributes, inside]) => ({ attributes, text: inside.replace(/<[^>]*>/g, "") }))
+    const buttons = [...html.matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)].map(([, attributes, inside]) => ({ attributes, text: inside.replace(/<[^>]*>/g, "") }))
     const topics = availableTopics().map((topic) => TOPIC_LABEL[topic])
     return {
         html,

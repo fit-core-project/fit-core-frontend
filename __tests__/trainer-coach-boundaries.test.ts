@@ -238,6 +238,131 @@ describe("a question that names a member", () => {
     })
 })
 
+describe("the page opened for one member", () => {
+    const at = (search: string, hash = "") => void Object.assign(fakeWindow.location, { search, hash })
+    afterEach(() => at(""))
+
+    it.each<[string, string, string]>([
+        [`?linkId=${TWIN}`, "", "/trainer/help"],
+        [`?linkId=${TWIN}&from=shares`, "#guide-approve", "/trainer/help?from=shares#guide-approve"],
+    ])("%s%s selects them, takes only that out of the address and asks nothing", async (search, hash, left) => {
+        at(search, hash)
+        server.links = [link(LINK), link(TWIN, "튼튼", "2026-12-20T03:00:00Z")]
+        await mount(h(HelpClient))
+        expect(pressed()).toEqual([nameOf(people()[1])])
+        expect(fakeWindow.history.replaceState.mock.calls).toEqual([[null, "", left]])
+        expect([questions(), asked()]).toEqual([[], []])
+        // What is shown about them is read under their own link.
+        expect(new Set(summaryReads())).toEqual(new Set([TWIN]))
+    })
+
+    it("selects nobody for a link that is not in the list, and leaves an address without one alone", async () => {
+        at("?linkId=link-of-another-trainer")
+        await mount(h(HelpClient))
+        expect([pressed(), summaryReads(), questions(), asked()]).toEqual([[], [], [], []])
+        expect(text()).toContain("열려던 회원을 목록에서 찾지 못했어요")
+        expect(text()).not.toContain("link-of-another-trainer")
+        expect(JSON.stringify([...http.get.mock.calls, ...http.post.mock.calls].map(([url]) => url))).not.toContain("another")
+        await unmount()
+
+        fakeWindow.history.replaceState.mockClear()
+        at("?from=shares")
+        await mount(h(HelpClient))
+        expect(pressed()).toEqual([])
+        expect(text()).not.toContain("열려던 회원을")
+        expect(fakeWindow.history.replaceState).not.toHaveBeenCalled()
+    })
+})
+
+describe("the question box", () => {
+    const key = async (init: Record<string, unknown>) => {
+        let event!: FakeEvent
+        await act(async () => void (event = dispatch(named("TEXTAREA", "질문"), "keydown", { key: "Enter", keyCode: 13, shiftKey: false, isComposing: false, ...init })))
+        await settle()
+        return event.defaultPrevented
+    }
+
+    it("sends with Enter, but not while a syllable is being put together and not for a new line", async () => {
+        await mount(h(HelpClient))
+        await type("질문", "오늘 PT 일정 알려 줘")
+        expect(await key({ isComposing: true })).toBe(false)
+        expect(await key({ keyCode: 229 })).toBe(false)
+        expect(await key({ shiftKey: true })).toBe(false)
+        expect(await key({ key: "a" })).toBe(false)
+        expect(questions()).toEqual([])
+        expect(await key({})).toBe(true)
+        expect(questions()).toEqual([{ question: "오늘 PT 일정 알려 줘", linkId: null }])
+        expect(named("TEXTAREA", "질문").value).toBe("")
+    })
+
+    it("sends one line, so that a name cannot be split over two", async () => {
+        server.links = [link(LINK), link("link-c", "김철수")]
+        await mount(h(HelpClient))
+        await type("질문", "오늘 일정이랑\n\n  내일 일정")
+        await key({})
+        expect(questions()).toEqual([{ question: "오늘 일정이랑 내일 일정", linkId: null }])
+        await type("질문", "김\n철수 PT 몇 회야?")
+        await key({})
+        expect(chat().textContent).toContain("누구에 대한 질문인지 골라 주세요")
+        expect(questions()).toHaveLength(1)
+    })
+
+    it("keeps what is typed while an answer is on its way, and Enter sends nothing then", async () => {
+        const late = deferred()
+        server.ask = late.promise
+        await mount(h(HelpClient))
+        await type("질문", "오늘 PT 일정 알려 줘")
+        await key({})
+        await type("질문", "내일은?")
+        await key({})
+        expect(questions()).toHaveLength(1)
+        expect(named("TEXTAREA", "질문").value).toBe("내일은?")
+        await press("그만 받기")
+        expect(named("TEXTAREA", "질문").value).toBe("내일은?")
+        expect(questions()).toHaveLength(1)
+        late.resolve(503)
+        await settle()
+        expect(chat().textContent).toContain("답변을 그만 받았어요")
+    })
+})
+
+describe("on a narrow screen", () => {
+    /** What the class names say is visible below the wide layout. */
+    const shown = (label: string) => {
+        const el = walk(page.body).find((node) => node.getAttribute("aria-label") === label)!
+        return !(el.getAttribute("class") ?? "").includes("max-lg:hidden")
+    }
+    const view = () => ({ chat: shown("비서와 대화"), side: shown("회원과 안내") })
+
+    it("shows the conversation or the panel, and comes back after a choice", async () => {
+        server.ask = { answer: "한 건이에요.", topic: "AGENDA", period: "TODAY", mode: "LOCAL", sources: [], rows: [], suggestions: [] }
+        await mount(h(HelpClient))
+        expect(view()).toEqual({ chat: true, side: false })
+        await press("회원 고르기")
+        expect(view()).toEqual({ chat: false, side: true })
+        expect(page.activeElement.getAttribute("aria-label")).toBe("회원과 안내")
+        await click(people()[0])
+        expect(view()).toEqual({ chat: true, side: false })
+        expect(page.activeElement.getAttribute("aria-label")).toBe("비서와 대화")
+        expect(text()).toContain("회원 변경")
+
+        await press("안내")
+        expect(view()).toEqual({ chat: false, side: true })
+        await press("대화로 돌아가기")
+        expect(view()).toEqual({ chat: true, side: false })
+        expect([questions(), asked()]).toEqual([[], []])
+    })
+
+    it("opens the guides for a link to one of them", async () => {
+        fakeWindow.location.hash = "#guide-approve"
+        await mount(h(HelpClient))
+        expect(view()).toEqual({ chat: false, side: true })
+        fakeWindow.location.hash = ""
+        await act(async () => fakeWindow.emit("hashchange"))
+        expect(view()).toEqual({ chat: true, side: false })
+    })
+})
+
 describe("members with the same name", () => {
     it("reads nobody until the trainer picks one, also when the question names them", async () => {
         server.links = [link(LINK), link(TWIN, "튼튼", "2026-12-20T03:00:00Z")]
@@ -702,6 +827,9 @@ class FakeDocument extends FakeNode {
     createElement(tag: string) {
         return new FakeElement(1, tag.toUpperCase(), this)
     }
+    getElementById() {
+        return null
+    }
     createTextNode(value: string) {
         const node = new FakeNode(3, "#text", this)
         node.nodeValue = value
@@ -712,7 +840,8 @@ class FakeDocument extends FakeNode {
 const page = new FakeDocument()
 const fakeWindow = Object.assign(new FakeTarget(), {
     document: page,
-    location: { protocol: "http:", hash: "", reload: () => {} },
+    location: { protocol: "http:", pathname: "/trainer/help", search: "", hash: "", reload: () => {} },
+    history: { replaceState: vi.fn() },
     localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => void storage.set(key, value) },
     HTMLIFrameElement: class {},
 })
@@ -726,6 +855,7 @@ beforeAll(async () => {
     vi.stubGlobal("window", fakeWindow)
     vi.stubGlobal("document", page)
     vi.stubGlobal("localStorage", fakeWindow.localStorage)
+    vi.stubGlobal("HTMLDetailsElement", class {})
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
     // React DOM looks for a document while it loads, so it must come after the globals.
     const client = await import("react-dom/client")
@@ -779,7 +909,7 @@ function named(tag: string, name: string): FakeElement {
 }
 const button = (name: string) => named("BUTTON", name)
 
-function dispatch(target: FakeNode, type: string) {
+function dispatch(target: FakeNode, type: string, init: Record<string, unknown> = {}) {
     const path: FakeNode[] = []
     for (let node: FakeNode | null = target; node; node = node.parentNode) path.push(node)
     let stopped = false
@@ -792,12 +922,14 @@ function dispatch(target: FakeNode, type: string) {
         defaultPrevented: false,
         preventDefault: () => void (event.defaultPrevented = true),
         stopPropagation: () => void (stopped = true),
+        ...init,
     }
     const visit = (nodes: FakeNode[], capture: boolean) => {
         for (const node of nodes) for (const item of [...node.listeners]) if (!stopped && item.type === type && item.capture === capture) item.run(event)
     }
     visit([...path].reverse(), true)
     visit(path, false)
+    return event
 }
 
 async function click(el: FakeElement) {
