@@ -126,6 +126,7 @@ export default function ConsentCenter() {
                 }
             >
                 <p className="text-body-sm text-ink-2">{target?.notice.withdrawal}</p>
+                {target?.purpose === "SERVICE" && <p className="mt-2 text-body-sm font-bold text-ink">앞으로 잡힌 PT는 자동 취소돼요.</p>}
             </Sheet>
         </div>
     )

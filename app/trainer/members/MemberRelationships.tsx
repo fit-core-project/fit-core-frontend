@@ -25,7 +25,7 @@ function copyFor(asked: Asked): { title: string; confirmLabel: string; about: st
             about: `지금 ${from.alias} → 새로 ${partnerAlias}`,
             notes: [
                 `${partnerAlias} 트레이너가 승인하는 순간 ${from.alias} 트레이너와 연결이 끊겨요. 그 전까지는 지금 그대로예요.`,
-                "공유한 기록과 댓글, 코칭 일정은 지워지고 새 트레이너에게 넘어가지 않아요.",
+                "공유한 기록과 댓글, 코칭 일정은 지워지고 새 트레이너에게 넘어가지 않아요. 기존 트레이너와의 향후 PT는 자동 취소돼요.",
                 "내가 쓴 운동·식단 기록과 저장한 루틴은 그대로 남아요.",
                 "승인 전에는 동의를 취소할 수 있어요.",
             ],
@@ -38,7 +38,7 @@ function copyFor(asked: Asked): { title: string; confirmLabel: string; about: st
             confirmLabel: "비활성으로 바꾸기",
             about,
             notes: [
-                "트레이너가 내 공유 기록을 볼 수 없고, 코칭과 PT가 닫혀요. 앞으로 잡힌 수업은 트레이너에게 먼저 알려 주세요.",
+                "트레이너가 내 공유 기록을 볼 수 없고, 코칭과 PT가 닫혀요. 앞으로 잡힌 PT는 자동 취소돼요.",
                 "공유 동의와 공유한 기록, 거기 달린 댓글은 지워져요. 다시 활성으로 바꿔도 돌아오지 않아요.",
                 "PT 횟수와 받은 루틴, 내가 쓴 기록은 남아요.",
                 "다시 활성으로 바꾸려면 트레이너에게 남은 자리가 있어야 해요.",
@@ -49,7 +49,7 @@ function copyFor(asked: Asked): { title: string; confirmLabel: string; about: st
         title: "트레이너와 연결을 끊을까요?",
         confirmLabel: "연결 끊기",
         about,
-        notes: ["연결이 바로 끊기고, 공유하던 기록도 더는 보이지 않아요.", "이미 저장한 루틴과 내 기록은 그대로 남아요.", "다시 연결하려면 새 초대를 받거나 다시 신청해야 해요."],
+        notes: ["연결이 바로 끊기고, 공유하던 기록도 더는 보이지 않아요. 앞으로 잡힌 PT는 자동 취소돼요.", "이미 저장한 루틴과 내 기록은 그대로 남아요.", "다시 연결하려면 새 초대를 받거나 다시 신청해야 해요."],
     }
 }
 

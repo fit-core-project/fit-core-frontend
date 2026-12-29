@@ -67,7 +67,7 @@ const DECISION_COPY: Record<DecisionKind, { title: string; confirmLabel: string;
         confirmLabel: "연결 끊기",
         notes: [
             "바로 끊기고, 공유받던 기록과 내 메모도 더는 볼 수 없어요.",
-            "앞으로 잡힌 PT는 진행할 수 없어요. 남은 횟수는 새 연결이나 다른 트레이너에게 넘어가지 않아요.",
+            "앞으로 잡힌 PT는 자동 취소돼요. 남은 횟수는 새 연결이나 다른 트레이너에게 넘어가지 않아요.",
             "회원이 저장한 루틴은 회원에게 그대로 남아요.",
             "다시 연결하려면 새로 초대하거나 신청을 승인해야 해요.",
         ],
@@ -77,7 +77,7 @@ const DECISION_COPY: Record<DecisionKind, { title: string; confirmLabel: string;
         confirmLabel: "비활성으로 바꾸기",
         notes: [
             "바로 정원에서 빠지고 한 자리가 비어요.",
-            "공유 기록, 코칭, PT가 닫혀요. 앞으로 잡힌 수업은 회원에게 먼저 알려 주세요.",
+            "공유 기록, 코칭, PT가 닫혀요. 앞으로 잡힌 PT는 자동 취소돼요.",
             "공유 동의와 공유한 기록, 거기 단 댓글은 지워져요. PT 횟수와 보낸 루틴은 남아요.",
             "다시 활성으로 바꾸는 건 회원만 할 수 있고, 그때 남은 자리가 있어야 해요.",
         ],
