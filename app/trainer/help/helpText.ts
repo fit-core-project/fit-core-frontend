@@ -4,6 +4,7 @@ import type { TrainerLink } from "../contract"
 import { type TrainerErrorKind, trainerErrorMessage } from "../errors"
 import { formatKstDateTime } from "../format"
 import { type CoachAnswer, type CoachMode, type CoachPeriod, type CoachTopic, type Guide, type Insight, type InsightTopic, rangeDays } from "./helpContract"
+import type { NamedQuestion } from "./helpNames"
 import type { OfferReason } from "./helpQuestion"
 import { HELP_PATH, isPtEnabled, screenName } from "./helpRoutes"
 
@@ -21,7 +22,20 @@ export const MISSING_GUIDE_TEXT = `이 안내의 근거를 지금 확인하지 �
 
 export const COACH_NAME = "코치 AI 비서"
 
-export const WHO_TEXT = "질문에 회원 이름이 있는 것 같아요. 별명은 겹칠 수 있어서 이름만으로 회원을 고르지 않아요. 누구에 대한 질문인지 골라 주세요."
+/** Why a question with a name in it waits. It says only what the list shows: not whether that person exists elsewhere. */
+export function whoText({ same, similar, several }: Pick<NamedQuestion, "same" | "similar" | "several">, hasMember: boolean): string[] {
+    const found =
+        same.length > 0
+            ? "질문에 적은 이름과 맞는 회원이에요. 별명은 겹칠 수 있어서 이름만으로 정하지 않아요."
+            : similar.length > 0
+              ? "똑같은 이름으로 연결된 회원은 없어요. 비슷한 이름은 다른 사람일 수 있어요."
+              : "질문에 적은 이름과 맞는 회원을 연결된 회원 중에서 찾지 못했어요. 다른 별명으로 연결된 회원일 수 있어요."
+    return [
+        `${found} 누구에 대한 질문인지 골라 주세요.`,
+        ...(several ? ["이름이 여럿이에요. 한 번에 한 회원만 물어볼 수 있어요."] : []),
+        `아직 보내지 않았어요. 고르면 이름을 빼고 물어봐요.${hasMember ? " 다른 회원을 고르면 질문 대상이 바뀌고 앞 회원의 답변은 지워져요." : ""}`,
+    ]
+}
 export const STOPPED_TEXT = "연결을 다시 확인하느라 답변을 멈췄어요."
 export const CLEARED_TEXT = "연결을 다시 확인하는 동안 회원 기록이 있을 수 있는 대화를 지웠어요. 필요한 내용은 다시 물어봐 주세요."
 export const NO_SOURCE_TEXT = "이 답변에는 근거가 함께 오지 않았어요. 해당 화면에서 직접 확인해 주세요."

@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ContractError, type TrainerLink } from "@/app/trainer/contract"
 import { HelpContent } from "@/app/trainer/help/HelpClient"
 import { MAX_QUESTION_LENGTH, parseCoachAnswer } from "@/app/trainer/help/helpContract"
-import { mayNameAnother, withoutName, withoutNames } from "@/app/trainer/help/helpNames"
-import { createHelpSession, type HelpSession, type HelpState, POLL_MS } from "@/app/trainer/help/helpSession"
-import { starters } from "@/app/trainer/help/helpText"
+import { readNames } from "@/app/trainer/help/helpNames"
+import { CHECK_MS, createHelpSession, type HelpSession, type HelpState, POLL_MS } from "@/app/trainer/help/helpSession"
+import { memberLabels, starters } from "@/app/trainer/help/helpText"
 import AxiosController from "@/lib/axios/AxiosController"
 
 /*
@@ -120,7 +120,7 @@ afterEach(() => {
     expect(setItem).not.toHaveBeenCalled()
     for (const method of ["put", "patch", "delete"] as const) expect(http[method]).not.toHaveBeenCalled()
     for (const [url, body] of [...http.get.mock.calls, ...http.post.mock.calls]) {
-        expect(JSON.stringify([url, body?.question ?? null])).not.toMatch(/하늘|바다|example\.invalid/)
+        expect(JSON.stringify([url, body?.question ?? null])).not.toMatch(/하늘|바다|철수|철호|영희|헬스왕|example\.invalid/)
     }
     vi.useRealTimers()
     vi.unstubAllEnvs()
@@ -254,60 +254,138 @@ describe("what a question sends", () => {
 })
 
 describe("names in a question", () => {
-    it.each<[string, string, string]>([
-        ["하늘 이번 달 운동 며칠 했어?", "하늘", "회원 이번 달 운동 며칠 했어?"],
-        ["하늘님은 PT 몇 회 남았어?", "하늘", "회원님은 PT 몇 회 남았어?"],
-        ["김하늘 회원 출석", "하늘", "회원 회원 출석"],
-        ["하늘이 출석, 하늘 PT", "김하늘", "회원이 출석, 회원 PT"],
+    const linked = (...aliases: string[]) => aliases.map((alias, index) => link(`member-${index}`, alias))
+    /** What the screen reads in a question while these members are linked, with their nicknames instead of the links. */
+    const read = (text: string, ...aliases: string[]) => {
+        const { same, similar, ...rest } = readNames(text, linked(...aliases))
+        return { ...rest, same: same.map((item) => item.partnerAlias), similar: similar.map((item) => item.partnerAlias) }
+    }
+
+    it.each<[string, string, string, "exact" | "ask"]>([
+        ["김철수 회원 PT 몇회 남았어?", "김철수", "회원 PT 몇회 남았어?", "exact"],
+        ["하늘 이번 달 운동 며칠 했어?", "하늘", "회원 이번 달 운동 며칠 했어?", "exact"],
+        ["하늘님은 PT 몇 회 남았어?", "하늘", "회원님은 PT 몇 회 남았어?", "exact"],
         // Typed on macOS, where Hangul arrives in parts.
-        ["하늘 출석".normalize("NFD"), "하늘", "회원 출석"],
-        ["회원 1 출석이랑 회원 10명 출석", "회원 1", "회원 출석이랑 회원 10명 출석"],
-        ["SKY의 PT, skyline", "sky", "회원의 PT, skyline"],
-        ["수 PT 수업은 몇 개야", "수", "회원 PT 수업은 몇 개야"],
-        ["a+b (님) 출석", "a+b", "회원 (님) 출석"],
-    ])("%s with %s becomes %s", (text, alias, expected) => {
-        const member = link("a", alias)
-        expect(withoutNames(text, [member])).toBe(expected)
-        expect(withoutName(text, member)).toBe(expected)
-        // Clear while that member is selected. Otherwise the trainer has to say who is meant.
-        expect(mayNameAnother(text, [member], member)).toBe(false)
-        expect(mayNameAnother(text, [member], undefined)).toBe(true)
-        expect(mayNameAnother(text, [member, SEA], SEA)).toBe(true)
+        ["하늘 출석".normalize("NFD"), "하늘", "회원 출석", "exact"],
+        ["회원 1 출석이랑 회원 10명 출석", "회원 1", "회원 출석이랑 회원 10명 출석", "exact"],
+        ["SKY의 PT, skyline", "sky", "회원의 PT, skyline", "exact"],
+        ["수 PT 수업은 몇 개야", "수", "회원 PT 수업은 몇 개야", "exact"],
+        ["a+b (님) 출석", "a+b", "회원 (님) 출석", "exact"],
+        // Without the spaces.
+        ["이번달하늘 출석", "하늘", "이번달회원 출석", "exact"],
+        ["김철수PT 몇회", "김철수", "회원PT 몇회", "exact"],
+        // An ordinary word is a name when it is addressed as one.
+        ["운동님 PT 몇 회야", "운동", "회원님 PT 몇 회야", "exact"],
+        // Another form of the name can be somebody else's, so that needs a choice also while this member is selected.
+        ["김하늘 회원 출석", "하늘", "회원 출석", "ask"],
+        ["하늘이 출석, 하늘 PT", "김하늘", "회원이 출석, 회원 PT", "ask"],
+        ["김철수 PT", "김철수 2", "회원 PT", "ask"],
+        ["하늘별 PT", "하늘", "회원 PT", "ask"],
+    ])("%s with %s goes out as %s", (text, alias, expected, kind) => {
+        const [member, other] = linked(alias, "바다")
+        const names = readNames(text, [member, other])
+        expect(names).toMatchObject({ text: expected, named: true, several: false })
+        expect([...names.same, ...names.similar]).toEqual([member])
+        expect(names.isOnly(member)).toBe(kind === "exact")
+        expect(names.isOnly(other)).toBe(false)
+        expect(names.isOnly(undefined)).toBe(false)
     })
 
     it.each<[string, string]>([
+        ["체질량지수 변화", "지수"],
+        ["체질량 지수는 어때?", "지수"],
+        ["체질량지수 변화", "김지수"],
         ["수업 몇 개 남았어?", "수"],
         ["회원 10명", "회원 1"],
         ["이름 없는 사용자 출석", "이름 없는 사용자"],
         ["PT 몇 회 남았어?", " "],
         ["회원 신청은 어디에서 승인해?", "회원"],
         ["운동 기록이 없는 회원은 누구야?", "김회원"],
+        ["운동 기록이 없는 회원은 누구야?", "운동"],
     ])("%s does not name %s", (text, alias) => {
-        const member = link("a", alias)
-        for (const selected of [member, undefined]) expect(mayNameAnother(text, [member], selected)).toBe(false)
-        expect(withoutName(text, member)).toBe(text)
-        expect(withoutNames(text, [member])).toBe(text)
+        expect(read(text, alias)).toMatchObject({ text, named: false, same: [], similar: [] })
     })
 
-    it.each<[string, string, string]>([
-        ["이번달하늘 출석", "하늘", "이번달회원 출석"],
-        ["이번달하늘 출석", "김하늘", "이번달회원 출석"],
-        ["체질량지수 변화", "지수", "체질량회원 변화"],
-    ])("%s may name %s inside a word: it asks, also while that one is selected", (text, alias, picked) => {
-        const member = link("a", alias)
-        for (const selected of [member, undefined]) expect(mayNameAnother(text, [member], selected)).toBe(true)
-        expect(mayNameAnother(text, [member, SEA], SEA)).toBe(true)
-        // Only the trainer can tell a name from a word, so it depends on the button that is pressed.
-        expect(withoutNames(text, [member])).toBe(picked)
-        expect(withoutName(text, member)).toBe(text)
+    it("puts the best fit first, then what is only close, and leaves everybody else out", () => {
+        expect(read("김철수 회원 PT 몇회 남았어?", "바다", "김철호", "철수", "김철수 2", "김철수", "박철수", "이민지")).toMatchObject({
+            same: ["김철수", "김철수 2"],
+            similar: ["철수", "김철호", "박철수"],
+            certain: true,
+        })
+        expect(read("철수 PT 몇회 남았어?", "바다", "박철수", "김철수", "철수")).toMatchObject({ same: ["철수", "박철수", "김철수"], similar: [] })
     })
 
-    it("takes the longer of two names that start the same", () => {
-        const [sky, star] = [link("a", "하늘"), link("b", "하늘별")]
-        expect(withoutNames("하늘별 출석", [sky, star])).toBe("회원 출석")
-        expect(mayNameAnother("하늘별 출석", [sky, star], star)).toBe(false)
-        expect(mayNameAnother("하늘별 출석", [sky, star], sky)).toBe(true)
-        expect(mayNameAnother("하늘 출석", [sky, star], star)).toBe(true)
+    it("never takes a member with another family name or a shorter or longer name for the one that was typed", () => {
+        const links = linked("박철수", "김철", "김철수짱")
+        const names = readNames("김철수 PT 몇회 남았어?", links)
+        expect(names).toMatchObject({ same: [], similar: links, named: true })
+        for (const member of links) expect(names.isOnly(member)).toBe(false)
+
+        const [sky, star] = linked("하늘", "하늘별")
+        expect(readNames("하늘별 출석", [sky, star]).isOnly(star)).toBe(true)
+        expect(readNames("하늘별 출석", [sky, star]).isOnly(sky)).toBe(false)
+        expect(readNames("하늘 출석", [sky, star]).isOnly(star)).toBe(false)
+    })
+
+    it("notices when a question is about more than one person", () => {
+        expect(read("하늘이랑 바다 출석 비교", "하늘", "바다")).toMatchObject({ several: true, text: "회원이랑 회원 출석 비교", same: ["하늘", "바다"] })
+        expect(read("하늘 출석이랑 하늘 PT", "하늘", "바다")).toMatchObject({ several: false, same: ["하늘"] })
+    })
+
+    it.each<[string, string]>([
+        ["박영희 회원 PT 몇 회 남았어?", "회원 PT 몇 회 남았어?"],
+        ["박영희 PT 몇 회 남았어?", "회원 PT 몇 회 남았어?"],
+        ["PT 박영희 몇 회 남았어?", "PT 회원 몇 회 남았어?"],
+        ["이번달박영희 출석", "이번달회원 출석"],
+        ["영희님 출석은?", "회원님 출석은?"],
+        ["영희 씨 출석은?", "회원 씨 출석은?"],
+        ["Tom 회원 출석은?", "회원 출석은?"],
+        ["남궁민수 출석은?", "회원 출석은?"],
+        ["허준 회원 출석은?", "회원 출석은?"],
+    ])("%s names nobody who is linked, and that name does not go out either: %s", (text, expected) => {
+        expect(read(text, "헬스왕", "바다")).toMatchObject({ text: expected, named: true, certain: false, same: [], similar: [] })
+    })
+
+    it.each([
+        ...starters(true),
+        ...starters(false),
+        "그럼 지난달은?",
+        "그럼 이번 달은?",
+        "다음 주 일정이 없는 회원은?",
+        "일정이 없는 회원은 누구야?",
+        "신규 회원은 몇 명이야?",
+        "우리 회원 중에 쉬는 회원 있어?",
+        "이번 달 안 나온 회원 알려 줘",
+        "오늘 오신 회원은 누구야?",
+        "이번 주에 운동 안 한 회원은?",
+        "PT가 제일 많이 남은 회원은 누구야?",
+        "회원을 어떻게 초대해?",
+        "이렇게 회원을 고르면 돼?",
+        "공유한 회원은 누구야?",
+        "신청한 회원 승인은 어디서 해?",
+        "연결된 회원은 몇 명이야?",
+        "이번 주 유산소 며칠 했어?",
+        "한동안 정체된 거야?",
+        "이정도면 단백질 충분해?",
+        "최근에 이상한 기록 있어?",
+        "전체 회원 출석률은?",
+        "체성분은 어떻게 변했어?",
+        "PT 예약 취소하는 방법",
+        "회원 연결 해제 방법",
+        "초대 코드 어떻게 보내?",
+        "회원가입은 어떻게 해?",
+        "오늘날씨 어때",
+        "트레이너님은 뭘 할 수 있어?",
+        "이번 달 동안 한 운동 며칠이야?",
+        "만약 덜 먹었다면 이번 주 적자가 얼마야?",
+        "주의할 점은?",
+        "안 한 지 오래된 운동은?",
+        "하지만 이번 주는?",
+        "조금씩 늘고 있어?",
+        "정확히 몇 회야?",
+        "남은 횟수 하나도 없어?",
+    ])("sees no name in: %s", (text) => {
+        expect(read(text, "김지수", "김회원", "운동", "헬스왕", "바다")).toMatchObject({ text, named: false })
     })
 
     it("never asks who is meant by a first question of this screen because a member is called 김회원", async () => {
@@ -319,38 +397,158 @@ describe("names in a question", () => {
         expect(sent().map(({ question }) => question)).toEqual(starters(false))
     })
 
-    it("lets the trainer say that it was no name, and then sends the words as they are about the same selection", async () => {
-        const JISU = link("link-jisu", "지수")
-        const session = await open([JISU, SEA])
-        session.ask("체질량지수는 어디에서 봐?")
+    const EXAMPLE = "김철수 회원 PT 몇회 남았어?"
+    const CHEOLSU = link("link-cs", "김철수")
+    const NAMESAKE = link("link-cs2", "김철수", "2026-12-10T05:30:00.000Z")
+
+    it(`${EXAMPLE} shows who may be meant, best fit first, and sends nothing until one of them is picked`, async () => {
+        const [short, close] = [link("link-c", "철수"), link("link-ho", "김철호")]
+        const links = [SEA, close, short, CHEOLSU, NAMESAKE]
+        const session = await open(links)
+        session.ask(EXAMPLE)
+        await flush()
+        await poll()
+        expect([kinds(session), sent()]).toEqual([["who"], []])
+
+        const text = chat(session)
+        const labels = memberLabels(links)
+        const inOrder = ["이름이 맞는 회원", labels.get("link-cs")!, labels.get("link-cs2")!, "비슷한 이름의 회원", labels.get("link-c")!, labels.get("link-ho")!, "다른 회원 1명 보기"]
+        expect(new Set(inOrder).size).toBe(inOrder.length)
+        const places = inOrder.map((part) => text.indexOf(`>${part}<`))
+        expect(places).not.toContain(-1)
+        expect(places).toEqual([...places].sort((a, b) => a - b))
+        expect(text).not.toContain("바다")
+
+        // It is certainly about a member, so there is no way around the choice.
+        expect(text).not.toContain("회원을 고르지 않고 물어보기")
+        session.askAboutNobody(lastId(session))
         await flush()
         expect([kinds(session), sent()]).toEqual([["who"], []])
-        expect(chat(session)).toContain("회원 이름이 아니에요")
-        session.askAnyway(lastId(session))
-        await flush()
-        expect(sent()).toEqual([{ question: "체질량지수는 어디에서 봐?", linkId: null }])
-        expect(kinds(session)).toEqual(["coach"])
 
-        session.pickMember(SEA.linkId)
-        // The selected member's own name still goes, whatever was said about the other word.
-        session.ask("바다 체질량지수 변화는?")
-        session.askAnyway(lastId(session))
+        session.askAbout(NAMESAKE.linkId, lastId(session))
         await flush()
-        expect(sent()[1]).toEqual({ question: "회원 체질량지수 변화는?", linkId: SEA.linkId })
+        expect(sent()).toEqual([{ question: "회원 PT 몇회 남았어?", linkId: NAMESAKE.linkId }])
+        expect(chat(session)).toContain(labels.get("link-cs2"))
+        expect(chat(session)).not.toContain(labels.get("link-cs"))
     })
 
-    it("does not ask again who was meant when that question is retried", async () => {
-        const session = await open([link("link-jisu", "지수"), SEA])
-        server.ask = 503
-        session.ask("체질량지수는 어디에서 봐?")
-        session.askAnyway(lastId(session))
+    it("changes from the selected member to the one who was named, without the old answer or its context, and stays there", async () => {
+        const session = await open([SEA, CHEOLSU])
+        session.pickMember(SEA.linkId)
+        session.ask("PT 몇 회 남았어?")
         await flush()
-        expect(kinds(session)).toEqual(["offer"])
-        server.ask = answer()
+        expect(chat(session)).toContain("7회")
+
+        session.ask("김철수 회원 이번 달 출석은?")
+        await flush()
+        expect(sent()).toHaveLength(1)
+        expect(session.getState().member).toMatchObject({ linkId: SEA.linkId })
+        expect(chat(session)).toContain("질문 대상이 바뀌고 앞 회원의 답변은 지워져요")
+
+        server.ask = answer({ answer: "4번 왔어요.", topic: "ATTENDANCE", rows: [] })
+        session.askAbout(CHEOLSU.linkId, lastId(session))
+        expect(chat(session)).not.toContain("7회")
+        await flush()
+        expect(sent()[1]).toEqual({ question: "회원 이번 달 출석은?", linkId: CHEOLSU.linkId })
+        expect(kinds(session)).toEqual(["coach"])
+        expect(html(session)).toMatch(/질문 대상 <\/span><strong>김철수 · /)
+
+        session.ask("그럼 지난달은?")
+        await flush()
+        expect(sent()[2]).toEqual({ question: "그럼 지난달은?", linkId: CHEOLSU.linkId, context: { topic: "ATTENDANCE", period: "THIS_MONTH" } })
+        expect(kinds(session)).toEqual(["coach", "coach"])
+    })
+
+    it("does not follow up on the answer before a question that still waits for its member", async () => {
+        const session = await open([SEA, CHEOLSU])
+        session.pickMember(SEA.linkId)
+        session.ask("PT 몇 회 남았어?")
+        await flush()
+        session.ask(EXAMPLE)
+        session.ask("그럼 지난달은?")
+        await flush()
+        expect(sent()[1]).toEqual({ question: "그럼 지난달은?", linkId: SEA.linkId })
+    })
+
+    it("asks which one is meant when two have the same name, also while one of them is selected", async () => {
+        const links = [CHEOLSU, NAMESAKE]
+        const session = await open(links)
+        session.pickMember(CHEOLSU.linkId)
+        session.ask(EXAMPLE)
+        await flush()
+        expect([kinds(session), sent()]).toEqual([["who"], []])
+        const chips = [...chat(session).matchAll(/aria-pressed="(true|false)"[^>]*>([^<]*)</g)].map((match) => [match[2], match[1]])
+        const labels = memberLabels(links)
+        // Neither looks chosen already, although one is selected.
+        expect(chips).toEqual([
+            [labels.get("link-cs"), "false"],
+            [labels.get("link-cs2"), "false"],
+        ])
+        expect(new Set(labels.values()).size).toBe(2)
+        session.askAbout(CHEOLSU.linkId, lastId(session))
+        await flush()
+        expect(sent()).toEqual([{ question: "회원 PT 몇회 남았어?", linkId: CHEOLSU.linkId }])
+    })
+
+    it("says that a name fits nobody, and sends it neither before nor after another member is picked", async () => {
+        const session = await open([SEA, link("link-king", "헬스왕"), SKY])
+        session.pickMember(SEA.linkId)
+        session.ask("박영희 회원 PT 몇 회 남았어?")
+        await flush()
+        expect([kinds(session), sent()]).toEqual([["who"], []])
+        const text = chat(session)
+        expect(text).toContain("연결된 회원 중에서 찾지 못했어요")
+        expect(text).toMatch(/지금 고른 회원<[\s\S]*바다 · /)
+        expect(text).toContain("다른 회원 2명 보기")
+        expect(text).not.toMatch(/헬스왕|하늘/)
+        session.askAbout("link-king", lastId(session))
+        await flush()
+        expect(sent()).toEqual([{ question: "회원 PT 몇 회 남았어?", linkId: "link-king" }])
+    })
+
+    it("does not say that there are no members because none of them fits", async () => {
+        const session = await askedAbout(null, "박영희 회원 PT 몇 회 남았어?")
+        expect(chat(session)).not.toContain("연결된 회원이 없어요")
+        expect(chat(session)).toContain("다른 회원 2명 보기")
+    })
+
+    it("asks about nobody on request, still without the name, and lets the selected member go", async () => {
+        const session = await askedAbout(SEA.linkId)
+        session.ask("하늘 말고 이번 주 일정이 없는 회원은?")
+        expect(chat(session)).toContain("회원을 고르지 않고 물어보기")
+        session.askAboutNobody(lastId(session))
+        await flush()
+        expect(sent()[1]).toEqual({ question: "회원 말고 이번 주 일정이 없는 회원은?", linkId: null })
+        expect(session.getState().member).toBeNull()
+        expect(kinds(session)).toEqual(["coach"])
+    })
+
+    it("does not ask again who was meant when the question is retried, unless somebody else was selected since", async () => {
+        const session = await open()
+        server.ask = 503
+        session.ask("하늘 말고 이번 주 일정이 없는 회원은?")
+        session.askAboutNobody(lastId(session))
+        await flush()
         session.retry(lastId(session))
         await flush()
+        expect(kinds(session)).toEqual(["offer"])
         expect(sent()).toEqual([sent()[0], sent()[0]])
-        expect(kinds(session)).toEqual(["coach"])
+        session.pickMember(SEA.linkId)
+        session.retry(lastId(session))
+        await flush()
+        expect(kinds(session)).toEqual(["who"])
+        expect(sent()).toHaveLength(2)
+    })
+
+    it("sends 체질량지수 as it is, whether or not a member called 지수 is selected", async () => {
+        const session = await open([link("link-jisu", "지수"), SEA])
+        for (const linkId of [null, "link-jisu", SEA.linkId]) {
+            if (linkId) session.pickMember(linkId)
+            session.ask("체질량지수 변화는?")
+            await flush()
+            expect(sent().at(-1)).toMatchObject({ question: "체질량지수 변화는?", linkId })
+        }
+        expect(sent()).toHaveLength(3)
     })
 
     it("asks instead of answering about the selected member when another name is written onto a word", async () => {
@@ -581,6 +779,45 @@ describe("an answer about a member leaves the screen", () => {
         await flush()
         await poll()
         expect(kinds(session)).toEqual([])
+        expect(sent()).toHaveLength(1)
+    })
+
+    it.each(ENDINGS)("and so does a question that waits for its member when %s", async (_name, expected, end) => {
+        const session = await askedAbout(SKY.linkId, "하늘이랑 바다 PT 몇 회 남았어?")
+        expect(kinds(session)).toEqual(["who"])
+        await end(session)
+        expect(session.getState()).toMatchObject({ ...expected, turns: [] })
+        expect(html(session)).not.toContain("하늘이랑")
+        await poll()
+        expect(sent()).toEqual([])
+    })
+
+    it("and so does the list of members when a check takes too long", async () => {
+        const session = await askedAbout(SKY.linkId)
+        const late = deferred()
+        server.links = late.promise
+        await poll()
+        expect(kinds(session)).toEqual(["coach"])
+        // Coming back to the window starts another check, which gives the old data no more time.
+        window.dispatchEvent(new Event("focus"))
+        await vi.advanceTimersByTimeAsync(CHECK_MS)
+        const gone = () => {
+            expect(session.getState()).toMatchObject({ links: null, accessError: "unavailable", member: null, turns: [] })
+            expect(html(session)).not.toMatch(/하늘|바다|남은 PT/)
+        }
+        gone()
+        late.resolve([SKY, SEA])
+        await flush()
+        gone()
+    })
+
+    it("before anything is checked again after the device slept", async () => {
+        const session = await askedAbout(SKY.linkId)
+        vi.setSystemTime(Date.now() + 3_600_000)
+        window.dispatchEvent(new Event("focus"))
+        expect(session.getState()).toMatchObject({ links: null, member: null, turns: [] })
+        await flush()
+        expect(session.getState()).toMatchObject({ links: [SKY, SEA], accessError: null, member: null, turns: [], cleared: true })
         expect(sent()).toHaveLength(1)
     })
 

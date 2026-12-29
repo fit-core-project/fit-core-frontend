@@ -196,7 +196,7 @@ function Composer({ state, session }: Props) {
                 // Only for a box that replaces the one being typed in. React reads it once, when the element is made.
                 autoFocus={draft.focused}
                 label="질문"
-                hint="질문하기를 누를 때만 보내고, 이 기기에 저장하지 않아요. 연결된 회원의 별명은 ‘회원’으로 바꿔 보내요. 실명이나 연락처는 적지 마세요."
+                hint="질문하기를 누를 때만 보내고, 이 기기에 저장하지 않아요. 회원 별명을 적으면 누구인지 먼저 확인하고, 별명은 빼고 물어봐요. 연결된 별명이 아닌 실명이나 연락처는 적지 마세요."
                 value={draft.words}
                 onChange={(event) => write(event.target.value)}
                 maxLength={MAX_QUESTION_LENGTH}

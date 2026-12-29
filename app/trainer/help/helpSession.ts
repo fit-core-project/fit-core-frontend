@@ -24,18 +24,24 @@ import {
     MAX_QUESTION_LENGTH,
     sameGuide,
 } from "./helpContract"
-import { mayNameAnother, withoutName, withoutNames } from "./helpNames"
+import { readNames } from "./helpNames"
 import { type OfferReason, readQuestion } from "./helpQuestion"
 import { availableTopics } from "./helpRoutes"
 
 export const POLL_MS = 30_000
+/** How long a check may take before what it confirmed last leaves the screen. A request alone may wait for 30 seconds. */
+export const CHECK_MS = 10_000
+const VALID_MS = POLL_MS + CHECK_MS
 const MAX_TURNS = 30
 
 /** A link that ended and started again is another link, also if the server reused its id. */
 type LinkKey = Pick<TrainerLink, "linkId" | "createdAt">
 
 export type Reply =
-    /** The typed question names a member who is not selected. It is not sent until the trainer says who is meant. */
+    /**
+     * The typed question has a name in it that is not certainly the selected member's. It is not sent until the trainer
+     * says who is meant. Who may be meant is read from the words and the current list each time it is shown.
+     */
     | { kind: "who" }
     | { kind: "asking"; scoped: boolean }
     /** Given up while the link was being confirmed again. */
@@ -53,8 +59,8 @@ export interface Turn {
     id: number
     /** What was typed, or null when a button was pressed. */
     question: string | null
-    /** What was sent for it, without names. It leaves together with the question. */
-    outbound: string | null
+    /** What was sent for it, without names, and about whom. It leaves together with the question. */
+    sent: { text: string; linkId: string | null } | null
     reply: Reply
 }
 
@@ -106,8 +112,8 @@ export interface HelpSession {
     retry: (turnId: number) => void
     /** Selects a member and sends the question of that turn about them. */
     askAbout: (linkId: string, turnId: number) => void
-    /** The trainer says that the question names nobody else: sends it with the selection as it is. */
-    askAnyway: (turnId: number) => void
+    /** The trainer says that the question is not about one member: selects nobody and sends it, still without the names. */
+    askAboutNobody: (turnId: number) => void
     askGuide: (guideId: string) => void
     /** Only the guides. Checking the links again would take the answers about members away. */
     reloadGuides: () => void
@@ -131,7 +137,7 @@ const isDataAnswer = (turn: Turn): boolean => turn.reply.kind === "coach" && !is
 const needsWords = (turn: Turn): boolean => ["who", "asking", "stopped"].includes(turn.reply.kind) || isDataAnswer(turn)
 
 /** Typed words can name any member, so they stay only as long as the names they were typed next to. */
-const withoutWords = (turns: Turn[]): Turn[] => turns.filter((turn) => !needsWords(turn)).map((turn) => ({ ...turn, question: null, outbound: null }))
+const withoutWords = (turns: Turn[]): Turn[] => turns.filter((turn) => !needsWords(turn)).map((turn) => ({ ...turn, question: null, sent: null }))
 
 /** What may stay when the selected member changes: guide answers. */
 const withoutMember = (turns: Turn[]): Turn[] => withoutWords(turns.filter(isGuideAnswer))
@@ -145,7 +151,10 @@ const withoutInsights = (turns: Turn[]): Turn[] =>
 export function createHelpSession(accountId: string): HelpSession {
     let state = EMPTY
     let lastTurn = 0
+    /** The next check, or during one the end of the time it may take. */
     let timer: ReturnType<typeof setTimeout> | undefined
+    /** Until when the last successful check counts. A device that slept may be late with every timer. */
+    let validUntil = 0
     const listeners = new Set<() => void>()
     /** The newest request per subject: "access", "guides", "ask", "search:<guide>", "insight:<topic>". */
     const inFlight = new Map<string, AbortController>()
@@ -267,6 +276,10 @@ export function createHelpSession(accountId: string): HelpSession {
     /** Role, then links, then every answer on screen. The next round starts only after this one succeeded. */
     function refresh() {
         clearTimeout(timer)
+        const left = validUntil - Date.now()
+        if (state.links && left <= 0) hideMembers()
+        // Starting over, as every focus does, does not add to the time.
+        if (state.links) timer = setTimeout(() => hideMembers("unavailable"), Math.min(left, CHECK_MS))
         run(
             "access",
             async (signal) => {
@@ -296,7 +309,9 @@ export function createHelpSession(accountId: string): HelpSession {
                 for (const { reply } of state.turns) {
                     if (reply.kind === "insight" && reply.error === null && state.member) loadInsight(reply.topic, state.member)
                 }
+                clearTimeout(timer)
                 timer = setTimeout(refresh, POLL_MS)
+                validUntil = Date.now() + VALID_MS
             },
             (error) => {
                 if (closedBy(error)) return
@@ -333,8 +348,8 @@ export function createHelpSession(accountId: string): HelpSession {
         }
     }
 
-    const addTurn = (turns: Turn[], question: string | null, reply: Reply, outbound: string | null = null): Turn[] =>
-        [...turns, { id: ++lastTurn, question, outbound, reply }].slice(-MAX_TURNS)
+    const addTurn = (turns: Turn[], question: string | null, reply: Reply, sent: Turn["sent"] = null): Turn[] =>
+        [...turns, { id: ++lastTurn, question, sent, reply }].slice(-MAX_TURNS)
 
     const showGuide = (guideId: string) => {
         const guide = state.guides?.find((item) => item.id === guideId)
@@ -389,15 +404,15 @@ export function createHelpSession(accountId: string): HelpSession {
     const send = (question: string, text: string, replaces?: number) => {
         const { member } = state
         const scoped = member !== null
+        const sent = { text: text.slice(0, MAX_QUESTION_LENGTH), linkId: member?.linkId ?? null }
         const context = last !== null && state.turns.some((turn) => turn.id === last?.turnId) ? last.context : null
         const others = state.turns.filter((turn) => turn.id !== replaces)
-        const outbound = text.slice(0, MAX_QUESTION_LENGTH)
-        set({ turns: addTurn(others, question, { kind: "asking", scoped }, outbound), cleared: false })
+        set({ turns: addTurn(others, question, { kind: "asking", scoped }, sent), cleared: false })
         const id = lastTurn
         const settle = (reply: Reply) => set({ turns: state.turns.map((turn) => (turn.id === id ? { ...turn, reply } : turn)) })
         run(
             "ask",
-            (signal) => helpApi.ask(accountId, { question: outbound, linkId: member?.linkId ?? null, context }, signal),
+            (signal) => helpApi.ask(accountId, { question: sent.text, linkId: sent.linkId, context }, signal),
             (answer) => {
                 const next = contextOf(answer)
                 // Somebody was selected meanwhile: the next question is not a follow-up on this answer.
@@ -412,20 +427,29 @@ export function createHelpSession(accountId: string): HelpSession {
         )
     }
 
-    /** A name in the question never picks a member. If it is not the selected one's, the trainer has to say who is meant. */
+    /** A name in the question never picks a member. Unless it can only be the selected one's, the trainer says who is meant. */
     const submit = (question: string, replaces?: number) => {
-        const { links } = state
+        const { links, member } = state
         const others = state.turns.filter((turn) => turn.id !== replaces)
         if (!links) return set({ turns: addTurn(others, question, offer(question, "unsent")) })
-        if (mayNameAnother(question, links, selectedLink())) return set({ turns: addTurn(others, question, { kind: "who" }), cleared: false })
-        send(question, withoutName(question, selectedLink()), replaces)
+        const names = readNames(question, links)
+        if (!names.named || names.isOnly(links.find((link) => isSameLink(link, member)))) return send(question, names.text, replaces)
+        // This may be about somebody else, so what is asked next is no follow-up on the answer before it.
+        last = null
+        set({ turns: addTurn(others, question, { kind: "who" }), cleared: false })
     }
 
-    const selectedLink = () => state.links?.find((link) => isSameLink(link, state.member))
-    /** The turn of a question that can go out now, with its words. */
+    /** A question that can go out now: its words, and the names in them. */
     const askable = (turnId: number) => {
         const turn = state.turns.find((item) => item.id === turnId)
-        return turn && turn.question !== null && !isAsking(state) ? { question: turn.question, outbound: turn.outbound } : null
+        if (!turn || turn.question === null || !state.links || isAsking(state)) return null
+        return { question: turn.question, sent: turn.sent, names: readNames(turn.question, state.links) }
+    }
+
+    const leaveMember = () => {
+        if (!state.member) return
+        cut("insight:")
+        set({ member: null, ended: false, cleared: false, turns: withoutMember(state.turns) })
     }
 
     return {
@@ -449,29 +473,26 @@ export function createHelpSession(accountId: string): HelpSession {
         retry: (turnId) => {
             const turn = askable(turnId)
             if (!turn) return
-            // Who is meant was settled when it was sent. Only a question that never went out still has to be checked.
-            if (turn.outbound !== null && state.links) send(turn.question, turn.outbound, turnId)
+            // Who is meant was settled when it was sent, but only for that member. Somebody may have been selected since.
+            if (turn.sent && turn.sent.linkId === (state.member?.linkId ?? null)) send(turn.question, turn.sent.text, turnId)
             else submit(turn.question, turnId)
         },
         askAbout: (linkId, turnId) => {
             const turn = askable(turnId)
-            const { links } = state
-            if (turn && links && select(linkId)) send(turn.question, withoutNames(turn.question, links), turnId)
+            if (turn && select(linkId)) send(turn.question, turn.names.text, turnId)
         },
-        askAnyway: (turnId) => {
+        askAboutNobody: (turnId) => {
             const turn = askable(turnId)
-            if (turn && state.links) send(turn.question, withoutName(turn.question, selectedLink()), turnId)
+            if (!turn || turn.names.certain) return
+            leaveMember()
+            send(turn.question, turn.names.text, turnId)
         },
         askGuide: (guideId) => showGuide(guideId),
         reloadGuides: () => {
             if (state.access === "ready") loadGuides()
         },
         pickMember: (linkId) => void select(linkId),
-        leaveMember: () => {
-            if (!state.member) return
-            cut("insight:")
-            set({ member: null, ended: false, cleared: false, turns: withoutMember(state.turns) })
-        },
+        leaveMember,
         askMember: (topic, linkId, offerId) => {
             if (!availableTopics().includes(topic)) return
             const member = select(linkId)

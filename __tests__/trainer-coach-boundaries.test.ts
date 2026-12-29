@@ -189,10 +189,11 @@ afterEach(async () => {
     for (const method of ["put", "patch", "delete"] as const) expect(http[method]).not.toHaveBeenCalled()
     for (const [url, body] of http.post.mock.calls) {
         if (url !== ASK_URL) expect(url).toMatch(INSIGHTS)
-        expect(Object.keys(body)).toEqual(url === ASK_URL ? ["question", "linkId"] : ["topic"])
+        // A follow-up also has the topic and the period of the last answer, both from a fixed list.
+        expect(Object.keys(body).filter((key) => url !== ASK_URL || key !== "context")).toEqual(url === ASK_URL ? ["question", "linkId"] : ["topic"])
     }
     for (const [url, body] of [...http.get.mock.calls, ...http.post.mock.calls]) {
-        expect(JSON.stringify([url, body?.topic ?? null, body?.question ?? null])).not.toMatch(/튼튼|새벽|example\.invalid/)
+        expect(JSON.stringify([url, body?.topic ?? null, body?.question ?? null])).not.toMatch(/튼튼|새벽|철수|example\.invalid/)
         if (url !== ASK_URL) expect(JSON.stringify([url, body?.topic ?? null])).not.toContain("며칠")
     }
     expect([...storage.keys()]).toEqual(["auth-storage"])
@@ -206,6 +207,36 @@ async function ask(...topics: InsightTopic[]) {
     await click(people()[0])
     for (const topic of topics) await press(ASK[topic])
 }
+
+describe("a question that names a member", () => {
+    it("김철수 회원 PT 몇회 남았어?: the two with that name come first, a press picks one, and the next question stays with them", async () => {
+        const answer = { answer: "남은 PT는 3회예요.", topic: "PT_BALANCE", period: "THIS_MONTH", mode: "LOCAL", sources: [], rows: [], suggestions: [] }
+        server.links = [link(LINK, "새벽"), link("link-c", "김철수"), link("link-d", "김철수", "2026-12-20T03:00:00Z")]
+        server.sessions["link-d"] = summary(3)
+        server.ask = answer
+        await mount(h(HelpClient))
+        await type("질문", "김철수 회원 PT 몇회 남았어?")
+        await press("질문하기")
+        const choices = () => buttons(chat())
+        expect(questions()).toEqual([])
+        expect(choices().map(nameOf)).toEqual([expect.stringMatching(/^김철수 · .* 연결$/), expect.stringMatching(/^김철수 · .* 연결$/), "다른 회원 1명 보기"])
+        expect(nameOf(choices()[0])).not.toBe(nameOf(choices()[1]))
+
+        await press("다른 회원 1명 보기")
+        expect(nameOf(choices()[2])).toMatch(/^새벽 · /)
+        expect(questions()).toEqual([])
+
+        const picked = nameOf(choices()[1])
+        await click(choices()[1])
+        expect(questions()).toEqual([{ question: "회원 PT 몇회 남았어?", linkId: "link-d" }])
+        expect(chat().textContent).toContain(picked)
+        expect(chat().textContent).toContain("남은 PT는 3회예요.")
+
+        await type("질문", "그럼 지난달은?")
+        await press("질문하기")
+        expect(questions()[1]).toEqual({ question: "그럼 지난달은?", linkId: "link-d", context: { topic: "PT_BALANCE", period: "THIS_MONTH" } })
+    })
+})
 
 describe("members with the same name", () => {
     it("reads nobody until the trainer picks one, also when the question names them", async () => {

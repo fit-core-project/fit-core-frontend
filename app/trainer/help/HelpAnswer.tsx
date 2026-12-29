@@ -6,6 +6,7 @@ import { Button, Notice, Skeleton, Tag, ToggleChip } from "@/components/ui"
 import type { TrainerLink } from "../contract"
 import { trainerErrorMessage } from "../errors"
 import type { Guide, Insight, InsightTopic } from "./helpContract"
+import { readNames } from "./helpNames"
 import { type HelpSession, type HelpState, isAsking, type Reply } from "./helpSession"
 import {
     basisLabel,
@@ -25,7 +26,7 @@ import {
     sourceView,
     STOPPED_TEXT,
     TOPIC_LABEL,
-    WHO_TEXT,
+    whoText,
 } from "./helpText"
 import { GuideText, openGuide, ScreenLink } from "./GuideLibrary"
 
@@ -55,16 +56,59 @@ export function Answer({ turnId, reply, state, session }: { turnId: number; repl
                 </>
             )
         case "who":
-            return (
-                <>
-                    <p>{WHO_TEXT}</p>
-                    <MemberChoices links={state.links} selected={null} disabled={isAsking(state)} onPick={(linkId) => session.askAbout(linkId, turnId)} />
-                    <Button variant="ghost" className="self-start" disabled={isAsking(state)} onClick={() => session.askAnyway(turnId)}>
-                        회원 이름이 아니에요. 그대로 물어보기
-                    </Button>
-                </>
-            )
+            return <Who turnId={turnId} state={state} session={session} />
     }
+}
+
+const questionOf = (state: HelpState, turnId: number): string => state.turns.find((turn) => turn.id === turnId)?.question ?? ""
+
+function Who({ turnId, state, session }: Omit<AnswerProps<"who">, "reply">) {
+    const names = readNames(questionOf(state, turnId), state.links ?? [])
+    const asking = isAsking(state)
+    return (
+        <>
+            {whoText(names, state.member !== null).map((text) => (
+                <p key={text}>{text}</p>
+            ))}
+            <MemberPicker turnId={turnId} state={state} disabled={asking} onPick={(linkId) => session.askAbout(linkId, turnId)} />
+            {!names.certain && (
+                <Button variant="ghost" className="self-start" disabled={asking} onClick={() => session.askAboutNobody(turnId)}>
+                    회원을 고르지 않고 물어보기
+                </Button>
+            )}
+        </>
+    )
+}
+
+/**
+ * Who a question is about. Members it may name come first, and the others only after a press, so that a wrong one is not
+ * a tap away. Without a name in it, all of them are equal.
+ */
+function MemberPicker({ turnId, state, disabled, onPick }: { turnId: number; state: HelpState; disabled?: boolean; onPick: (linkId: string) => void }) {
+    const [all, setAll] = useState(false)
+    const links = state.links ?? []
+    const names = readNames(questionOf(state, turnId), links)
+    // Nobody is marked as chosen, also not the selected member: this question still waits for a press.
+    const choices = { links: state.links, selected: null, disabled, onPick }
+    if (links.length === 0 || !names.named) return <MemberChoices {...choices} />
+    const matched = [...names.same, ...names.similar]
+    const current = matched.length > 0 ? [] : links.filter(({ linkId }) => linkId === state.member?.linkId)
+    const others = links.filter((link) => !matched.includes(link) && !current.includes(link))
+    return (
+        <>
+            {names.same.length > 0 && <MemberChoices {...choices} title="이름이 맞는 회원" only={names.same} />}
+            {names.similar.length > 0 && <MemberChoices {...choices} title="비슷한 이름의 회원" only={names.similar} />}
+            {current.length > 0 && <MemberChoices {...choices} title="지금 고른 회원" only={current} />}
+            {others.length > 0 &&
+                (all ? (
+                    <MemberChoices {...choices} title="다른 회원" only={others} />
+                ) : (
+                    <Button variant="ghost" className="self-start" disabled={disabled} onClick={() => setAll(true)}>
+                        다른 회원 {others.length}명 보기
+                    </Button>
+                ))}
+        </>
+    )
 }
 
 function Waiting({ label, shown = false }: { label: string; shown?: boolean }) {
@@ -150,7 +194,7 @@ function CoachReply({ turnId, reply: { answer, scoped, at }, state, session }: A
             {!scoped && !state.member && mayNeedMember(answer) && (
                 <div className="flex flex-col gap-2 border-t border-hairline pt-3">
                     <p className="text-body-sm text-ink-2">한 회원의 기록을 묻는 질문이면 회원을 골라 주세요. 같은 질문을 그 회원으로 다시 물어봐요.</p>
-                    <MemberChoices links={state.links} selected={null} disabled={asking} onPick={(linkId) => session.askAbout(linkId, turnId)} />
+                    <MemberPicker turnId={turnId} state={state} disabled={asking} onPick={(linkId) => session.askAbout(linkId, turnId)} />
                 </div>
             )}
             {/* Under an older answer they would follow up on the newest one instead. */}
@@ -328,7 +372,7 @@ function Offer({ turnId, reply, state, session }: AnswerProps<"offer">) {
                     {state.accessError ? (
                         <p>{RECHECK_TEXT}</p>
                     ) : (
-                        <MemberChoices links={state.links} selected={null} onPick={(linkId) => session.askMember(topic, linkId, turnId)} />
+                        <MemberPicker turnId={turnId} state={state} onPick={(linkId) => session.askMember(topic, linkId, turnId)} />
                     )}
                 </div>
             )}
@@ -336,13 +380,18 @@ function Offer({ turnId, reply, state, session }: AnswerProps<"offer">) {
     )
 }
 
+/** `only`: some of the `links`. The labels always come from the whole list, so a member is called the same everywhere. */
 export function MemberChoices({
     links,
+    only = links ?? [],
+    title,
     selected,
     disabled,
     onPick,
 }: {
     links: TrainerLink[] | null
+    only?: TrainerLink[]
+    title?: string
     selected: string | null
     disabled?: boolean
     onPick: (linkId: string) => void
@@ -351,12 +400,15 @@ export function MemberChoices({
     if (links.length === 0) return <Notice title="연결된 회원이 없어요">회원 신청을 승인하면 여기에서 고를 수 있어요.</Notice>
     const labels = memberLabels(links)
     return (
-        <div role="group" aria-label="회원 고르기" className="flex flex-wrap gap-2">
-            {links.map(({ linkId }) => (
-                <ToggleChip key={linkId} pressed={linkId === selected} disabled={disabled} onClick={() => onPick(linkId)}>
-                    {labels.get(linkId)}
-                </ToggleChip>
-            ))}
+        <div className="flex flex-col gap-2">
+            {title && <p className="text-body-sm font-bold text-ink">{title}</p>}
+            <div role="group" aria-label={title ?? "회원 고르기"} className="flex flex-wrap gap-2">
+                {only.map(({ linkId }) => (
+                    <ToggleChip key={linkId} pressed={linkId === selected} disabled={disabled} onClick={() => onPick(linkId)}>
+                        {labels.get(linkId)}
+                    </ToggleChip>
+                ))}
+            </div>
         </div>
     )
 }

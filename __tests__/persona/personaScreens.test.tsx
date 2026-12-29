@@ -2,8 +2,9 @@ import { act, createElement, Fragment, type ReactElement, type ReactNode } from 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { deferred } from "../admin-sandbox-server"
 import { AUTH_KEY, B } from "../auth/sessionHarness"
-import { all, button, check, click, dialog, installDom, mount, names, press, screen, settle, unmount } from "../sandbox-pt-dom"
-import { ENTER, openPersonaBrowser, OWNER, profileOf, RESET, UID,type LoadedPage, type PersonaBrowser, type Reply } from "./personaBrowser"
+import { all, button, check, click, dialog, FakeElement, installDom, mount, names, press, screen, settle, type, unmount } from "../sandbox-pt-dom"
+import { final as savedRoutine } from "../sandbox-routines-fixtures"
+import { ENTER, openPersonaBrowser, OWNER, profileOf, RESET, UID, type LoadedPage, type PersonaBrowser, type Reply } from "./personaBrowser"
 
 /*
  * The app as the owner sees it: the real root layout with the real pages in it, on the real React DOM, HTTP client, login
@@ -42,6 +43,9 @@ beforeEach(() => {
     vi.clearAllMocks()
     browser = openPersonaBrowser({ window: window as never, document: document as never })
     Object.assign(window, { matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }) })
+    // The small DOM has no selectors: the onboarding looks for a heading to focus, React for the other radios of a group.
+    Object.assign(document, { getElementById: () => null, querySelectorAll: () => [] })
+    Object.assign(FakeElement.prototype, { querySelector: () => null })
     const { fetch } = browser.server
     // The AI status in the header is public and asked without a login.
     vi.stubGlobal("fetch", async (url: string, init: RequestInit) =>
@@ -68,7 +72,9 @@ const ANSWERS: Record<string, unknown> = {
 const PAGES: Record<string, () => Promise<ReactElement>> = {
     "/": async () => createElement((await import("@/app/page")).default),
     "/my": async () => createElement((await import("@/app/my/page")).default),
+    "/onboarding": async () => createElement((await import("@/app/onboarding/page")).default),
     "/trainer": async () => createElement((await import("@/app/trainer/page")).default),
+    "/trainer/members": async () => createElement((await import("@/app/trainer/members/page")).default),
     "/trainer/help": async () => createElement((await import("@/app/trainer/help/page")).default),
     "/admin/sandbox": async () => {
         const Layout = (await import("@/app/admin/sandbox/layout")).default
@@ -109,6 +115,16 @@ async function enter(role: "트레이너" | "회원 1" | "회원 2") {
     await ready()
     await follow()
 }
+/** A step within the app: Next draws another screen, and the page load with its login stays the same one. */
+async function walk(path: string) {
+    const { pathname, search } = new URL(path, browser.location.origin)
+    Object.assign(browser.location, { pathname, search, href: `${browser.location.origin}${path}` })
+    await draw()
+}
+/** Presses the button whose name begins like this. */
+const choose = (start: string) => press(names().find((name) => name.startsWith(start)) ?? start)
+/** What the screens sent that changes something. */
+const writes = () => browser.server.sent.filter(({ call }) => !call.startsWith("GET "))
 const banner = () => all("SECTION").find((el) => el.getAttribute("aria-label") === "테스트 역할 안내")?.textContent ?? null
 const hrefs = () => all("A").map((el) => el.getAttribute("href"))
 const senders = () => new Set(browser.server.sent.map(({ as }) => as))
@@ -167,13 +183,6 @@ describe("from the owner's start page", () => {
         expect([browser.server.session.calls, browser.shared()]).toEqual([[], saved])
     })
 
-    it("a role without a finished profile starts with the real onboarding", async () => {
-        browser.server.on("GET /api/profile/me", ({ as }) => ({ data: as === "OWNER" ? profileOf(OWNER) : profileOf(UID.MEMBER_1, { goalType: null }) }))
-        await enter("회원 1")
-        expect(router.replace).toHaveBeenCalledWith("/onboarding")
-        expect(banner()).toContain("회원 1")
-    })
-
     it.each<[string, Reply, string]>([
         ["has no accounts", { status: 409, data: { code: "SANDBOX_NOT_READY" } }, "테스트 계정이 아직 없어요"],
         ["refuses", { status: 403 }, "소유자 계정인지 확인해 주세요"],
@@ -214,6 +223,140 @@ describe("from the owner's start page", () => {
         await open("/admin/sandbox")
         expect(names().filter((name) => /^(트레이너|회원 [12]|테스트)/.test(name))).toEqual([])
         expect(browser.server.controls).toEqual([])
+    })
+})
+
+describe("what a role does on the real screens", () => {
+    /** Accounts as they are after they were made or reset: a nickname and nothing else. PUT merges, as the server does. */
+    function freshProfiles() {
+        const profiles: Record<string, object> = { OWNER: profileOf(OWNER) }
+        for (const role of ["TRAINER", "MEMBER_1", "MEMBER_2"] as const) profiles[role] = profileOf(UID[role], { nickname: `${role} 닉네임`, goalType: null })
+        browser.server.on("GET /api/profile/me", ({ as }) => ({ data: profiles[as] }))
+        browser.server.on("PUT /api/profile/me", ({ as, body }) => ({ data: (profiles[as] = { ...profiles[as], ...JSON.parse(String(body)) }) }))
+        browser.server.on("PUT /api/nutrition-targets/me", ({ body }) => ({ data: JSON.parse(String(body)) }))
+        return profiles
+    }
+    /** The step the screen shows. All of them stay in the page. */
+    const step = () => all("DIV").find((el) => el.getAttribute("data-step") && el.getAttribute("hidden") === null)?.getAttribute("data-step")
+    async function chooseWorkout() {
+        for (const name of ["근력", "초급", "바벨"]) await choose(name)
+        await press("다음", 1)
+    }
+
+    it("a new member goes through the real onboarding, which is saved for the role alone", async () => {
+        await open("/admin/sandbox")
+        const saved = browser.shared()
+        const profiles = freshProfiles()
+        await enter("회원 1")
+        expect(router.replace.mock.calls).toEqual([["/onboarding"]])
+        browser.server.sent = []
+        await walk("/onboarding")
+        expect([step(), banner()]).toEqual(["profile", expect.stringContaining("테스트 역할: 회원 1")])
+
+        browser.server.on(`GET /api/profile/check-nickname/${encodeURIComponent("새 이름")}`, { data: false })
+        await type("닉네임", "새 이름")
+        await act(async () => void (await new Promise((done) => setTimeout(done, 450))))
+        await settle()
+        await press("다음", 0)
+        expect(step()).toBe("workout")
+        await chooseWorkout()
+        expect(step()).toBe("body")
+        await press("나중에 할게요")
+        await type("하루 칼로리 목표(선택)", "2000")
+        await press("저장하고 시작하기")
+        expect(step()).toBe("done")
+
+        expect(writes().map(({ call, as, header, cookies }) => [call, as, header, cookies])).toEqual([
+            ["PUT /api/profile/me", "MEMBER_1", null, false],
+            ["PUT /api/profile/me", "MEMBER_1", null, false],
+            ["PUT /api/nutrition-targets/me", "MEMBER_1", null, false],
+        ])
+        expect(profiles.MEMBER_1).toMatchObject({ nickname: "새 이름", goalType: "strength", equipmentAccess: ["BARBELL"] })
+        expect(browser.roleData().filter((key) => key.includes(`fitcore_onboarding_done:${UID.MEMBER_1}`))).toHaveLength(1)
+        expect([senders(), browser.shared()]).toEqual([new Set(["MEMBER_1"]), saved])
+        expect(browser.server.calls().filter((call) => call.includes("/api/v1/auth"))).toEqual([])
+
+        // On to the app, and not back to the setup, also after a reload.
+        await choose("홈으로 가기")
+        expect(router.push.mock.calls).toEqual([["/"]])
+        await walk("/")
+        expect(screen()).toContain("오늘의 운동")
+        await open("/")
+        expect([router.replace.mock.calls, banner()]).toEqual([[["/onboarding"]], expect.stringContaining("회원 1")])
+    })
+
+    it("a new trainer comes from the onboarding back to the trainer's screen", async () => {
+        freshProfiles()
+        await enter("트레이너")
+        expect(router.replace.mock.calls).toEqual([["/onboarding"]])
+        browser.server.sent = []
+        await walk("/onboarding")
+        await press("다음", 0)
+        await chooseWorkout()
+        await press("나중에 할게요")
+        await press("나중에 정하기")
+        expect(writes().map(({ call, as }) => [call, as])).toEqual([["PUT /api/profile/me", "TRAINER"], ["PUT /api/profile/me", "TRAINER"]])
+        await choose("보던 화면으로 돌아가기")
+        expect(router.push.mock.calls).toEqual([["/trainer"]])
+        await walk("/trainer")
+        expect(screen()).toContain("보낼 루틴 고르기")
+        expect([router.replace.mock.calls.length, banner()]).toEqual([1, expect.stringContaining("테스트 역할: 트레이너")])
+    })
+
+    it("a trainer makes an invite code from a saved routine", async () => {
+        const expiresAt = new Date(Date.now() + 86_400_000).toISOString()
+        const invites: object[] = []
+        browser.server.on("GET /api/routines/finals", { data: { content: [savedRoutine("final-1")], last: true } })
+        browser.server.on("GET /api/trainer/invites", () => ({ data: [...invites] }))
+        browser.server.on("POST /api/trainer/invites", ({ body }) => {
+            invites.push({ inviteId: "invite-1", expiresAt, status: "ACTIVE", ...JSON.parse(String(body)) })
+            return { data: { inviteId: "invite-1", code: "SYNTHETIC-CODE", expiresAt } }
+        })
+        await open("/admin/sandbox")
+        const saved = browser.shared()
+        await enter("트레이너")
+        browser.server.sent = []
+        await check(names("INPUT").find((name) => name.startsWith("저장된 final-1"))!)
+        await press("이 루틴으로 초대 코드 만들기")
+        await ready()
+        expect(writes()).toMatchObject([{ call: "POST /api/trainer/invites", as: "TRAINER", header: null, cookies: false }])
+        expect(JSON.parse(String(writes()[0].body))).toEqual({ routineFinalId: "final-1" })
+        expect(screen()).toContain("SYNTHETIC-CODE")
+        expect(screen()).toContain("사용 전")
+        expect([senders(), browser.shared()]).toEqual([new Set(["TRAINER"]), saved])
+    })
+
+    it("a member applies to the trainer, who sees it after a switch", async () => {
+        const row = { applicationId: "application-1", status: "PENDING", linkId: null, createdAt: "2026-12-29T03:00:00Z" }
+        const applied: object[] = []
+        const seenBy = (partnerAlias: string) => ({ data: applied.map((item) => ({ ...item, partnerAlias })) })
+        browser.server.on("GET /api/trainer/members/applications", () => seenBy("연습 트레이너"))
+        browser.server.on("GET /api/trainer/members", () => seenBy("연습 회원"))
+        browser.server.on("GET /api/trainer/members/capacity", { data: { maxMembers: 5, activeCount: 0, remaining: 5 } })
+        browser.server.on("POST /api/trainer/members/applications", () => {
+            applied.push(row)
+            return { data: { ...row, partnerAlias: "연습 트레이너" } }
+        })
+        await open("/admin/sandbox")
+        const saved = browser.shared()
+        await enter("회원 1")
+        browser.server.sent = []
+        await walk("/trainer/members")
+        expect(screen()).toContain("신청한 트레이너가 없어요")
+        await type("참여 코드", "SYNTHETIC-CODE")
+        await press("회원 신청하기")
+        await ready()
+        expect(writes()).toMatchObject([{ call: "POST /api/trainer/members/applications", as: "MEMBER_1", header: null, cookies: false }])
+        expect(JSON.parse(String(writes()[0].body))).toEqual({ code: "SYNTHETIC-CODE" })
+        expect(screen()).toContain("연습 트레이너 트레이너에게 신청했어요")
+
+        await press("트레이너")
+        await ready()
+        await follow()
+        browser.server.sent = []
+        await walk("/trainer/members")
+        expect(screen()).toContain("연습 회원")
+        expect([senders(), writes(), browser.shared()]).toEqual([new Set(["TRAINER"]), [], saved])
     })
 })
 

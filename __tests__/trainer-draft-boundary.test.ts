@@ -340,7 +340,7 @@ const sessionOf = (accountId: string): HelpSession => ({
     ask: () => {},
     retry: () => {},
     askAbout: () => {},
-    askAnyway: () => {},
+    askAboutNobody: () => {},
     askGuide: () => {},
     reloadGuides: () => {},
     pickMember: () => {},

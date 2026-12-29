@@ -29,7 +29,7 @@ const BASE = "/api/trainer/help"
 const MIDNIGHT_GRACE_MS = 5 * 60_000
 
 export interface CoachQuestion {
-    /** Without the names of linked members, see helpNames.ts. */
+    /** Without the names that were found in it, see helpNames.ts. */
     question: string
     /** The member who is selected right now. The server checks the link again for every question. */
     linkId: string | null

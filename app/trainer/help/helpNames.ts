@@ -1,90 +1,215 @@
 /**
- * Member names in a typed question. A name neither picks a member nor leaves this device: the screen asks who is meant,
- * and the name is replaced before the question is sent. Only the nicknames of linked members are known here, so any other
- * name a trainer types cannot be recognized.
+ * Member names in a typed question, read on this device from the nicknames of the linked members only. A name never picks a
+ * member: it only decides who comes first in the list the trainer chooses from. And it never leaves: every name found here
+ * is taken out of the question before it is sent, whichever button sends it.
+ *
+ * A name that belongs to no linked member is recognized by its shape (a family name and usual given-name syllables, or a
+ * title behind it). That is a guess, so it can miss a name, and it can take a word for one. Then the screen asks once more
+ * than needed.
  */
 import { NEUTRAL_ALIAS, type TrainerLink } from "../contract"
 
 /** What stands in for a name. The server gets the member as a link id, not as a word. */
 const SOMEONE = "회원"
 
-/** A look-behind would not run in Safari before 16.4, so what stands before a name is group 1 and is put back. */
-const BEFORE = "(^|[^\\p{L}\\p{N}])"
-/** A name of one letter is also the start of ordinary words, so it only counts with a title or a particle behind it. */
-const SHORT_END = "(?=(?:님|씨|회원)|(?:은|는|이|가|을|를|의|도|와|과)?(?:[^\\p{L}\\p{N}]|$))"
-
-interface Name {
-    alias: string
-    /** The nickname as it is. */
-    exact: string
-    /** "김하늘" for 하늘, and "하늘" for 김하늘: people type the family name or leave it out. */
-    family: string | null
-    given: string | null
-    end: string
-    short: boolean
-}
-
-const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-
-/** The longest first, or "하늘" would be found in "하늘별". The stand-in itself is no name, also not as the short form of 김회원. */
-function namesOf(links: readonly TrainerLink[]): Name[] {
-    const aliases = [...new Set(links.map((link) => link.partnerAlias))].filter((alias) => !["", SOMEONE, NEUTRAL_ALIAS].includes(alias.trim()))
-    return aliases
-        .sort((a, b) => b.length - a.length)
-        .map((alias) => {
-            const name = alias.normalize("NFC").trim()
-            const exact = name.split(/\s+/).map(escape).join("\\s*")
-            const short = [...name].length === 1
-            return {
-                alias,
-                exact,
-                family: /^[가-힣]{2,}/.test(name) ? `[가-힣]${exact}` : null,
-                given: /^[가-힣]{3}$/.test(name) && !name.endsWith(SOMEONE) ? name.slice(1) : null,
-                // "회원 1" is not in "회원 10명", nor "sky" in "skyline".
-                end: short ? SHORT_END : /\d$/.test(name) ? "(?!\\d)" : /[a-z]$/i.test(name) ? "(?![a-z])" : "",
-                short,
-            }
-        })
-}
-
-type Forms = (string | null)[]
-const pattern = (before: string, forms: Forms, end: string) => new RegExp(`${before}(?:${forms.filter((form) => form !== null).join("|")})${end}`, "giu")
-/** The name at the start of a word. */
-const asWord = ({ end }: Name, forms: Forms) => pattern(BEFORE, forms, end)
-/** Also inside a word: spaces are often left out ("이번달하늘"). One letter would be found everywhere. */
-const anywhere = ({ end, short }: Name, forms: Forms) => pattern(short ? BEFORE : "()", forms, end)
-
 /**
- * True when the trainer has to say who is meant: the question may name somebody other than the selected member, or it has
- * the selected one's name inside another word. It can be wrong, so the screen also lets them say that it is no name.
+ * Words of questions to the assistant. As a nickname, one of them only counts with a title behind it: "운동 기록" is not
+ * about the member called 운동. The others start with a family name and look like one ("유산소", "이정도").
  */
-export function mayNameAnother(question: string, links: readonly TrainerLink[], selected: TrainerLink | undefined): boolean {
-    const names = namesOf(links)
-    const own = names.find((name) => name.alias === selected?.partnerAlias)
-    let rest = question.normalize("NFC")
-    // Whole nicknames first: "하늘" is the member of that name, not a short form of 김하늘.
-    for (const name of names) {
-        if (name === own) rest = rest.replace(asWord(name, [name.exact]), "$1 ")
-        else if (anywhere(name, [name.exact]).test(rest)) return true
-    }
-    if (names.some((name) => name !== own && name.given !== null && anywhere(name, [name.given]).test(rest))) return true
-    if (!own) return false
-    return anywhere(own, [own.exact, own.given]).test(rest.replace(asWord(own, [own.family, own.exact, own.given]), "$1 "))
+const WORDS = new Set(
+    `회원 트레이너 코치 선생 강사 관장 고객 대표 담당 사람 누구 누가 여러분 전체 전부 모두 모든 우리 신규 기존 유료 무료 휴면 정지 탈퇴 우수
+    이름 오늘 내일 어제 모레 이번 지난 다음 최근 현재 지금 오전 오후 주말 주간 월간 하루 이달 한달 한주 이전 이후 이하 이상 이정도 정도 한동안 그동안
+    운동 기록 일정 출석 결석 지각 수업 횟수 잔여 예약 취소 변경 확정 대기 캘린더 벤치 벤치프레스 중량 볼륨 추이 변화 비교 정체 신기록 고강도 강도
+    유산소 유연성 유연 전완근 이두근 근육 체중 체성분 체지방 인바디 지방 칼로리 적자 단백질 목표 식단 섭취 소모 오운완 심박수 안정 안정기 안정화
+    기능 안내 방법 화면 메뉴 설정 사용 이용 이용자 신청 승인 거절 초대 코드 연결 해제 공유 동의 권한 전송 조회 확인 선택 등록 방문 상담 문의 문제 문자
+    전화 전환 전문가 주문 주의 조정 조건 고정 고민 유지 유효 진행 성공 허용 배정 구성 성인 성장 성별 성수기 남자 남성 나이 장소 정보 정리 정산 정상
+    원인 차이 이유 이동 이해 이미지 이자리 안전 양호 최대 최소 최초 우선 노하우 한의원
+    남은 남은지 없는 있는 안한 안한지 안하신 안온 안온지 안나온 나온 나온지 오신 하신 주신 심한 강한 원한 정한 구한 전한 나은 하나 하지만 하지마 하다가 하기전 오기전 한가지 pt ai vip app`.split(/\s+/),
+)
+const TAIL = /(?:하는|되는|한|된|할|될|해|인|은|는|이|가|을|를|의|도|만|에|로|과|와|별|일|자)$/
+const isWord = (text: string): boolean => [text, text.replace(TAIL, "")].some((word) => WORDS.has(word.toLowerCase()))
+
+const FAMILY = "(?:남궁|황보|제갈|선우|독고|사공|서문|[김이박최정강조윤장임한오서신권황안송류유홍전고문손양배백허남심노하곽성차주우구민진나엄채원천방공현])"
+const GIVEN =
+    "[가강건겸경관광규균근기길나남다단달담대덕도동두라란람래련령리린림마만명모무문미민범별병보복봉빈산상새서석선설섭성세소솔송수숙순승시식신아안애연영예온옥완용우욱운웅원월유윤율은의이익인일자장재전정제조종주준중지진찬창채천철초춘충태택평필하학한해향혁현협형혜호홍화환회효후훈휘희]"
+const FULL_NAME = new RegExp(`^(${FAMILY})([가-힣]{2})$`)
+const USUAL_NAME = new RegExp(`^${FAMILY}${GIVEN}{1,2}$`)
+
+/** Looks like a name, but is none. */
+const NO_NAME = /(?:체질량|체지방|비만|혈당|근육)\s*지수|날씨|글씨|솜씨|말씨|아저씨|아가씨/g
+
+const PARTICLE = "(?:이?(?:는|가|를|의|도|랑|네|만|나|야|한테|하고|에게|에서|에|보다|부터|까지|꺼|거)|은|을|과|와|이|아|께서?)?(?:요|이요|는|은|도|만|의)?"
+const EDGE = "(?![\\p{L}\\p{N}])"
+/** "회원권" and "회원가입" are words of their own. "회원수업" is not "회원수". */
+const MEMBER_TITLE = "\\s*회원(?!권|가입|관리|목록|수(?!업))"
+const POLITE_TITLE = `\\s*(?:님|씨)${PARTICLE}(?![가-힣])`
+const TITLE = `(?:${MEMBER_TITLE}|${POLITE_TITLE})`
+
+/** A look-behind would not run in Safari before 16.4, so what stands before a name is group 1 and is left where it is. */
+const OPEN = "(?:^|[^\\p{L}\\p{N}])"
+/** Spaces are often left out: "이번달하늘", "하늘출석". Any other word that a nickname is part of is that word ("체질량지수"). */
+const BEFORE = `(${OPEN}(?:(?:(?:이번|지난|다음)\\s*(?:달|주)|오늘|내일|어제|최근|그럼|그러면|그리고|우리|회원|pt|피티)\\s*)*)`
+const TOPIC = "(?:pt|피티|출석|운동|벤치|단백질|칼로리|체성분|체중|인바디|기록|일정|수업|식단|횟수|잔여|이번|지난|다음|오늘|몇)"
+const AFTER = `(?=${TITLE}|${TOPIC}|${PARTICLE}${EDGE})`
+/** One letter is also the start of ordinary words, so it stands alone or has a title or a plain particle behind it. */
+const AFTER_LETTER = `(?=${TITLE}|(?:은|는|이|가|을|를|의|도|와|과)?${EDGE})`
+
+const search = (before: string, name: string, after: string) => new RegExp(`${before}(?:${name})${after}`, "giu")
+const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+const nfc = (text: string): string => text.normalize("NFC")
+
+/** How well a nickname fits what was typed. Up to `SHORT` it is that name, after that it may well be somebody else's. */
+const EXACT = 0
+/** "김철수" for the nickname "김철수 2", or a shorter nickname inside a longer one. */
+const PART = 1
+/** "철수" for 김철수. */
+const SHORT = 2
+/** "김철수" for the nickname 철수. */
+const WITH_FAMILY = 3
+/** One syllable differs, or one is a part of the other. */
+const SIMILAR = 4
+const UNRELATED = 5
+
+/** The names inside a nickname: itself, or its words if it also has digits, spaces or signs. */
+function partsOf(alias: string): string[] {
+    const parts = alias.match(/\p{L}{2,}/gu) ?? []
+    return parts.filter((part) => !isWord(part))
 }
 
-/** Replaces the selected member's name where it stands as a word. */
-export function withoutName(question: string, selected: TrainerLink | undefined): string {
-    const plain = question.normalize("NFC")
-    return namesOf(selected ? [selected] : []).reduce((rest, own) => rest.replace(asWord(own, [own.family, own.exact, own.given]), `$1${SOMEONE}`), plain)
+function patternsOf(link: TrainerLink): { pattern: RegExp; rank: number }[] {
+    const alias = nfc(link.partnerAlias).trim()
+    if (["", SOMEONE, NEUTRAL_ALIAS].includes(alias)) return []
+    const exact = alias.split(/\s+/).map(escape).join("\\s*")
+    if ([...alias].length === 1) return [{ pattern: search(`(${OPEN})`, exact, AFTER_LETTER), rank: EXACT }]
+    if (isWord(alias)) return [{ pattern: search(BEFORE, exact, `(?=${TITLE})`), rank: EXACT }]
+    const parts = partsOf(alias)
+    const given = parts.flatMap((part) => FULL_NAME.exec(part)?.[2] ?? []).filter((name) => !isWord(name))
+    return [
+        { pattern: search(BEFORE, exact, AFTER), rank: EXACT },
+        ...parts.filter((part) => part !== alias).map((part) => ({ pattern: search(BEFORE, part, AFTER), rank: PART })),
+        ...given.map((name) => ({ pattern: search(BEFORE, name, AFTER), rank: SHORT })),
+        ...(/^[가-힣]{2,3}$/.test(alias) ? [{ pattern: search(BEFORE, `${FAMILY}${exact}`, AFTER), rank: WITH_FAMILY }] : []),
+    ]
 }
 
-/** Replaces every name of a linked member, also inside words. For a question that was said to name one. */
-export function withoutNames(question: string, links: readonly TrainerLink[]): string {
-    return namesOf(links).reduce(
-        (rest, name) =>
-            rest
-                .replace(asWord(name, [name.family, name.exact, name.given]), `$1${SOMEONE}`)
-                .replace(anywhere(name, [name.exact, name.given]), `$1${SOMEONE}`),
-        question.normalize("NFC"),
+interface Span {
+    start: number
+    end: number
+}
+
+function spansOf(text: string, pattern: RegExp): (Span & { word: string })[] {
+    return [...text.matchAll(pattern)].map((match) => {
+        const start = match.index + match[1].length
+        const end = match.index + match[0].length
+        return { start, end, word: text.slice(start, end) }
+    })
+}
+
+/** "쉬는 회원", "안 나온 회원", "이렇게 회원을": what ends like this describes a member or a verb and is no name. */
+const describes = (word: string): boolean => [4, 8].includes((word.charCodeAt(word.length - 1) - 0xac00) % 28) || /[에게서로고면히씩이가도만지]$/.test(word)
+
+/** Names that are no linked member's nickname. */
+function strangersIn(text: string): Span[] {
+    const beforeMember = spansOf(text, search(BEFORE, `${FAMILY}[가-힣]{1,2}|[a-z]{2,20}`, `(?=${MEMBER_TITLE})`)).filter(
+        ({ word }) => USUAL_NAME.test(word) || /^[a-z]/i.test(word) || (word.length > 2 && !describes(word)),
     )
+    const beforePolite = spansOf(text, search(BEFORE, "[가-힣]{2,4}|[a-z]{2,20}", `(?=${POLITE_TITLE})`))
+    const bare = spansOf(text, search(BEFORE, `${FAMILY}${GIVEN}{2}`, AFTER))
+    return [...beforeMember, ...beforePolite, ...bare].filter(({ word }) => !isWord(word))
+}
+
+/** "하늘별" while only 하늘 is linked: may be somebody else with a longer name. */
+function longerIn(text: string, links: readonly TrainerLink[]): Span[] {
+    const parts = new Set(links.flatMap((link) => partsOf(nfc(link.partnerAlias))).filter((part) => /^[가-힣]+$/.test(part)))
+    return [...parts].flatMap((part) => spansOf(text, search(BEFORE, `${part}[가-힣]`, AFTER))).filter(({ word }) => !isWord(word))
+}
+
+/** Close enough to be mistaken for the other one. */
+function isSimilar(typed: string, name: string): boolean {
+    const [a, b] = [typed.toLowerCase(), name.toLowerCase()]
+    if (a.length < 2 || b.length < 2) return false
+    if (a.includes(b) || b.includes(a)) return true
+    return a.length === b.length && a.length > 2 && [...a].filter((letter, index) => letter !== b[index]).length === 1
+}
+
+interface Name extends Span {
+    word: string
+    /** The best rank per member. */
+    ranks: Map<TrainerLink, number>
+}
+
+function namesIn(text: string, links: readonly TrainerLink[]): Name[] {
+    // Same length, so that the positions stay.
+    const readable = text.replace(NO_NAME, (word) => "·".repeat(word.length))
+    const members = links.flatMap((link) => patternsOf(link).flatMap(({ pattern, rank }) => spansOf(readable, pattern).map(({ start, end }) => ({ start, end, link, rank }))))
+    // "하늘은" is 하늘 with a particle, not a longer name.
+    const longer = longerIn(readable, links).filter(({ start, end }) => !members.some((member) => member.start < end && start < member.end))
+    const found: (Span & { link: TrainerLink | null; rank: number })[] = [
+        ...members,
+        ...[...strangersIn(readable), ...longer].map(({ start, end }) => ({ start, end, link: null, rank: SIMILAR })),
+    ].sort((a, b) => a.start - b.start)
+
+    // What overlaps is one name that can be read in more than one way.
+    const groups: (Span & { readings: typeof found })[] = []
+    for (const reading of found) {
+        const last = groups.at(-1)
+        if (last && reading.start < last.end) {
+            last.end = Math.max(last.end, reading.end)
+            last.readings.push(reading)
+        } else groups.push({ start: reading.start, end: reading.end, readings: [reading] })
+    }
+    return groups.map(({ start, end, readings }) => {
+        const word = text.slice(start, end)
+        const ranks = new Map<TrainerLink, number>()
+        const add = (link: TrainerLink, rank: number) => ranks.set(link, Math.min(rank, ranks.get(link) ?? rank))
+        for (const reading of readings) {
+            if (reading.link) add(reading.link, reading.rank === EXACT && reading.end - reading.start < end - start ? PART : reading.rank)
+        }
+        for (const link of links) if (partsOf(nfc(link.partnerAlias)).some((part) => isSimilar(word, part))) add(link, SIMILAR)
+        return { start, end, word, ranks }
+    })
+}
+
+export interface NamedQuestion {
+    /** The question without any of the names. The only form that may be sent. */
+    text: string
+    /** Has a name in it, so the trainer has to say who is meant, unless `isOnly`. */
+    named: boolean
+    /** More than one person. A question is about one member. */
+    several: boolean
+    /** Certainly about a linked member, so it cannot be asked about nobody. */
+    certain: boolean
+    /** Members with that name, the best fit first. The order of the list decides between equals. */
+    same: TrainerLink[]
+    /** Members whose name is only close to it. */
+    similar: TrainerLink[]
+    /** Every name is exactly this member's nickname, and no one else has the same. */
+    isOnly: (member: TrainerLink | undefined) => boolean
+}
+
+export function readNames(question: string, links: readonly TrainerLink[]): NamedQuestion {
+    const plain = nfc(question)
+    const names = namesIn(plain, links)
+    const best = (link: TrainerLink) => Math.min(UNRELATED, ...names.map(({ ranks }) => ranks.get(link) ?? UNRELATED))
+    const ranked = links.map((link) => ({ link, rank: best(link) })).sort((a, b) => a.rank - b.rank)
+    const isMember = ({ ranks }: Name) => [...ranks.values()].some((rank) => rank <= SHORT)
+    const hasTitle = ({ end }: Name) => new RegExp(`^${TITLE}`, "iu").test(plain.slice(end))
+
+    let text = ""
+    let from = 0
+    for (const { start, end } of names) {
+        text += plain.slice(from, start) + SOMEONE
+        // "김철수 회원" becomes "회원", not "회원 회원".
+        from = end + (new RegExp(`^${MEMBER_TITLE}`, "u").exec(plain.slice(end))?.[0].length ?? 0)
+    }
+    return {
+        text: text + plain.slice(from),
+        named: names.length > 0,
+        several: new Set(names.map(({ word }) => word)).size > 1 && !links.some((link) => names.every(({ ranks }) => (ranks.get(link) ?? SIMILAR) <= SHORT)),
+        certain: names.some((name) => isMember(name) && (hasTitle(name) || FULL_NAME.test(name.word))),
+        same: ranked.filter(({ rank }) => rank <= SHORT).map(({ link }) => link),
+        similar: ranked.filter(({ rank }) => rank === WITH_FAMILY || rank === SIMILAR).map(({ link }) => link),
+        isOnly: (member) =>
+            member !== undefined && names.every(({ ranks }) => ranks.get(member) === EXACT && [...ranks.values()].filter((rank) => rank === EXACT).length === 1),
+    }
 }
