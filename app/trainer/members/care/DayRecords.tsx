@@ -160,7 +160,7 @@ function CommentLink({ linkId, shareId, about }: { linkId: string; shareId: stri
     const href = commentHref(linkId, shareId)
     return (
         href && (
-            <ButtonLink href={href} prefetch={false} variant="ghost" className="shrink-0" aria-label={`${about}, 코멘트 남기기`} onClick={() => keepPlace(linkId)}>
+            <ButtonLink href={href} prefetch={false} variant="ghost" className="-mr-3 shrink-0" aria-label={`${about}, 코멘트 남기기`} onClick={() => keepPlace(linkId)}>
                 코멘트
             </ButtonLink>
         )

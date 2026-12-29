@@ -252,11 +252,18 @@ export function trendOf({ today, days, workouts, dietDays }: Pick<Care, "today" 
 
 /* What needs a look */
 
-const ATTENTION_TEXT: Record<Attention, (member: CareMember) => string> = {
+const ATTENTION_TEXT: Record<Exclude<Attention, "PENDING_PT">, (member: CareMember) => string> = {
     LOW_PT: ({ pt }) => (pt.remaining === null ? "PT 잔여 횟수 확인 필요" : pt.remaining === 0 ? "PT 잔여 횟수 소진" : `PT 잔여 ${pt.remaining}회`),
-    PENDING_PT: ({ pt }) => (pt.pendingCount > 0 ? `PT 수락 대기 ${pt.pendingCount}건` : "PT 수락 대기"),
     NO_SHARED_WORKOUT_7D: () => "최근 7일 공유된 운동 없음",
 }
 
+/** Waiting lessons are left to the PT panel, which stands right below and also says when they are. */
 export const attentionTexts = (member: CareMember, withPt: boolean): string[] =>
-    member.attention.filter((code) => withPt || code === "NO_SHARED_WORKOUT_7D").map((code) => ATTENTION_TEXT[code](member))
+    member.attention.flatMap((code) => (code === "PENDING_PT" || (code === "LOW_PT" && !withPt) ? [] : [ATTENTION_TEXT[code](member)]))
+
+/** The last shared week. When it was empty, the day of the last shared record says how long ago that is. */
+export function recentParts({ workouts7d, dietDays7d, lastWorkoutDate, lastDietDate }: CareMember, today: string): string[] {
+    const part = (name: string, count: number | null, unit: string, last: string | null) =>
+        count === null ? null : count === 0 && last !== null ? `${name} 없음, 마지막 ${dayLabel(last, today)}` : `${name} ${count}${unit}`
+    return [part("운동", workouts7d, "회", lastWorkoutDate), part("식단", dietDays7d, "일", lastDietDate)].filter((text): text is string => text !== null)
+}

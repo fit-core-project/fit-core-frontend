@@ -11,7 +11,7 @@ import { MEMBERS_PATH } from "../membersModel"
 import { BodyTrend, DataTable, TrendBars } from "./CareCharts"
 import { readCare } from "./careApi"
 import { type Care, CARE_DAYS, type CareMember, type CareSlot } from "./careContract"
-import { attentionTexts, type CareView, dayLabel, kcalText, minutesText, proteinText, slotLabel, totalsOf, trendOf, careHref } from "./careModel"
+import { attentionTexts, type CareView, dayLabel, kcalText, minutesText, proteinText, recentParts, slotLabel, totalsOf, trendOf, careHref } from "./careModel"
 import { DayRecords } from "./DayRecords"
 import { keepPlace, useKeptPlace } from "./keptPlace"
 
@@ -132,13 +132,12 @@ export function Untitled({ children }: { children: ReactNode }) {
 }
 
 function MemberHeader({ member, today, view }: { member: CareMember; today: string; view: CareView }) {
-    const { linkId, name, workouts7d, dietDays7d, lastWorkoutDate, lastDietDate } = member
+    const { linkId, name } = member
     const attention = attentionTexts(member, isPtCalendarEnabled())
-    const recent = [workouts7d === null ? null : `운동 ${workouts7d}회`, dietDays7d === null ? null : `식단 ${dietDays7d}일`].filter(Boolean)
-    const last = [lastWorkoutDate && `운동 ${dayLabel(lastWorkoutDate, today)}`, lastDietDate && `식단 ${dayLabel(lastDietDate, today)}`].filter(Boolean)
+    const recent = recentParts(member, today)
     const tools = [
         { path: WEIGHT_PATH, label: "무게 처방" },
-        { path: SHARES_PATH, label: "공유 원본" },
+        { path: SHARES_PATH, label: "기록 공유" },
         ...(isHelpEnabled() ? [{ path: HELP_PATH, label: "코치 AI 비서" }] : []),
     ]
     return (
@@ -146,7 +145,6 @@ function MemberHeader({ member, today, view }: { member: CareMember; today: stri
             <div className="flex min-w-0 flex-col gap-1.5">
                 <h1 className="page-title break-words">{name}</h1>
                 {recent.length > 0 && <p className="text-body-sm text-ink-2 tabular-nums">최근 7일 공유 · {recent.join(" · ")}</p>}
-                {last.length > 0 && <p className="text-body-sm text-ink-2 tabular-nums">마지막 공유 · {last.join(" · ")}</p>}
                 {attention.length > 0 && (
                     <ul aria-label="확인할 내용" className="mt-1 flex flex-wrap gap-2">
                         {attention.map((text) => (
@@ -189,7 +187,7 @@ function PtStatus({ member: { linkId, pt }, today, view }: { member: CareMember;
             }
         >
             <Surface className="flex flex-col gap-4">
-                <dl className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-[auto_auto_1fr_1fr] sm:gap-x-8">
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-[repeat(4,auto)] sm:justify-start sm:gap-x-12">
                     {figures.map(([label, value, detail]) => (
                         <div key={label} className="min-w-0">
                             <dt className="text-caption text-ink-2">{label}</dt>

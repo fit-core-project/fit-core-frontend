@@ -2,7 +2,7 @@ import { act, type ReactNode, useSyncExternalStore } from "react"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import CareClient from "@/app/trainer/members/care/CareClient"
 import { type Care, parseCare } from "@/app/trainer/members/care/careContract"
-import { byMeal, careHref, commentHref, compare, daysOf, readView, setCount, signed, totalsOf, trendOf } from "@/app/trainer/members/care/careModel"
+import { byMeal, careHref, commentHref, compare, daysOf, readView, recentParts, setCount, signed, totalsOf, trendOf } from "@/app/trainer/members/care/careModel"
 import { RECHECK_MS } from "@/app/trainer/members/care/MemberCare"
 import MemberCarePage from "@/app/trainer/members/care/page"
 import { button, buttons, countOf, held, installDom, local, mount, press, resetServer, sent, server, session, settle, showTab, status, text, timeout, TOKEN, unmount } from "./flow-harness"
@@ -320,7 +320,6 @@ describe("PT", () => {
         server[CARE()] = () => answer({ member: person({ attention: ["PENDING_PT", "SOMETHING_NEW"], pt: pt({ nextPending, pendingCount: 1 }) }) })
         await open()
         expect(text()).toContain("잔여13회완료7회다음 확정없음수락 대기1건2027년 1월 6일 (수) 15:00~15:50")
-        expect(text()).toContain("PT 수락 대기 1건")
         expect(text()).not.toContain("SOMETHING")
     })
 
@@ -493,6 +492,13 @@ describe("rules", () => {
         expect(setCount(parsed().workouts[0])).toBe(2)
         expect(daysOf(parsed(), "all").map(({ date }) => date)).toEqual([TODAY, "2026-12-26"])
         expect([signed(0.04, "kg"), signed(-1.25, "kg", 2)]).toEqual(["변화 없음", "-1.25kg"])
+    })
+
+    it("dates the last shared record only when the week was empty, and never turns unknown into none", () => {
+        const of = (over: object) => recentParts(parsed({ member: person(over) }).member, TODAY)
+        expect(of({})).toEqual(["운동 2회", "식단 1일"])
+        expect(of({ workouts7d: 0, lastWorkoutDate: "2025-12-01", dietDays7d: 0, lastDietDate: null })).toEqual(["운동 없음, 마지막 2025년 12월 1일 (월)", "식단 0일"])
+        expect(of({ workouts7d: null, dietDays7d: null })).toEqual([])
     })
 
     it("reads back every address it writes", () => {
