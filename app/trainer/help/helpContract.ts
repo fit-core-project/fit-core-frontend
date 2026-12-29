@@ -264,7 +264,7 @@ export function parseCoachAnswer(data: unknown): CoachAnswer {
     const answer = parsePart(data)
     const { parts } = record(data, "answer")
     if (parts == null) return answer
-    if (!Array.isArray(parts)) throw new ContractError("parts")
+    if (!Array.isArray(parts) || parts.length > 3) throw new ContractError("parts")
     return parts.length === 0 ? answer : { ...answer, parts: parts.map((part) => parsePart(part)) }
 }
 
@@ -272,7 +272,7 @@ export function parseCoachAnswer(data: unknown): CoachAnswer {
  * Several things at once: in parts, or as one paragraph for each with an empty line between them. Sources and rows are those
  * of all of them, but topic and period only of the last: what they say about this answer is not true for the rest of it.
  */
-export const isCompound = ({ text, parts = [] }: Pick<CoachAnswer, "text" | "parts">): boolean => parts.length > 1 || /\n\s*\n/.test(text)
+export const isCompound = ({ text, parts }: Pick<CoachAnswer, "text" | "parts">): boolean => (parts?.length ?? 0) > 1 || /\n\s*\n/.test(text)
 
 /**
  * What the next question can follow up on: the last thing that was answered. A question that has to be asked more clearly, or

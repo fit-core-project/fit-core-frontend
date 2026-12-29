@@ -129,6 +129,7 @@ describe("an answer in parts", () => {
     })
 
     it.each<[string, unknown]>([
+        ["too many separate results", Array(4).fill(answer())],
         ["parts that are no list", { 0: answer() }],
         ["a part that is nothing", [answer(), null]],
         ["a part without text", [answer(), answer({ answer: " " })]],

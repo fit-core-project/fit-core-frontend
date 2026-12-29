@@ -9,7 +9,7 @@ import type { TrainerLink } from "../contract"
 import { MemberChoices } from "./HelpAnswer"
 import { availableTopics } from "./helpRoutes"
 import type { HelpSession, HelpState } from "./helpSession"
-import { memberLabels, TOPIC_LABEL } from "./helpText"
+import { memberLabels, SWITCH_TEXT, TOPIC_LABEL } from "./helpText"
 
 /** Up to here the whole list is quicker to read than a search box is to fill in. */
 const SHORT_LIST = 6
@@ -27,7 +27,9 @@ export function MemberPanel({ state, session, className, onDone }: { state: Help
                 <h2 id="help-members" className="text-title-sm font-bold text-ink">
                     담당 회원{links && links.length > 0 && <span className="ml-1.5 text-body font-medium text-ink-2 tabular-nums">{links.length}명</span>}
                 </h2>
-                <p className="mt-0.5 text-caption text-ink-2">고른 회원에 대해 물어봐요. 다른 회원으로 바꾸면 대화가 새로 시작돼요.</p>
+                <p className="mt-0.5 text-caption text-ink-2">
+                    {member && state.turns.length > 0 ? SWITCH_TEXT : "고른 회원에 대해 물어봐요. 다른 회원으로 바꾸면 대화가 새로 시작돼요."}
+                </p>
             </div>
             {links && links.length > 0 ? (
                 // Typed search words can name a member as well, so they go whenever the words of the questions have to.
@@ -80,6 +82,8 @@ function MemberList({ links, selected, onPick }: { links: TrainerLink[]; selecte
     const labels = memberLabels(links)
     const found = links.filter(({ partnerAlias }) => plain(partnerAlias).includes(plain(search)))
     const long = links.length > SHORT_LIST
+    /** Not among what was searched for, but the next question is still about them. */
+    const unseen = selected !== null && !found.some(({ linkId }) => linkId === selected) ? labels.get(selected) : undefined
     return (
         <>
             {long && (
@@ -92,6 +96,11 @@ function MemberList({ links, selected, onPick }: { links: TrainerLink[]; selecte
                     spellCheck={false}
                     enterKeyHint="search"
                 />
+            )}
+            {unseen && (
+                <p className="text-body-sm break-words text-ink-2">
+                    지금 질문 대상은 <b className="font-semibold text-ink">{unseen}</b>이에요.
+                </p>
             )}
             <div
                 ref={list}

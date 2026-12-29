@@ -199,6 +199,9 @@ function Intro({ scoped }: { scoped: boolean }) {
             <p className="mt-2 max-w-[52ch] text-body-sm text-ink-2">
                 회원이 공유한 기록과 PT 일정, 기능 안내에서 찾아 드려요. 근거가 없으면 추측하지 않고, 승인이나 예약, 변경은 대신 하지 않아요.
             </p>
+            <p className="mt-2 max-w-[52ch] text-body-sm text-ink-2">
+                편하게 이어서 물어보세요. 두 기간을 한 번에 물어도 결과를 따로 보여 드리고, 답변마다 AI가 찾을 기록을 골랐는지 표시해요.
+            </p>
         </div>
     )
 }
@@ -322,7 +325,13 @@ function Composer({ state, session }: Props) {
                     aria-label="질문"
                     aria-describedby={hintId}
                     rows={1}
-                    placeholder={state.member ? "이 회원에 대해 물어보세요" : "전체 회원이나 내 일정을 물어보세요"}
+                    placeholder={
+                        state.member
+                            ? state.followUp
+                                ? "이 회원에 대해 이어서 물어보세요"
+                                : "이 회원에 대해 물어보세요"
+                            : "전체 회원이나 내 일정을 물어보세요"
+                    }
                     value={draft.words}
                     onChange={(event) => write(event.target.value)}
                     onKeyDown={(event) => {

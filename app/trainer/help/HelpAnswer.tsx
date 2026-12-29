@@ -1,32 +1,49 @@
 "use client"
 
-import { useContext, useState } from "react"
+import { useContext, useId, useState } from "react"
 import { dateLabel } from "@/app/coaching/coachingLogic"
 import { Button, Notice, Skeleton, Tag, ToggleChip } from "@/components/ui"
+import { cx } from "@/components/ui/cx"
 import type { TrainerLink } from "../contract"
 import { trainerErrorMessage } from "../errors"
-import { type Guide, type Insight, type InsightTopic, isCompound } from "./helpContract"
+import { type CoachAnswer, type Guide, type Insight, type InsightTopic, isCompound } from "./helpContract"
 import { readNames } from "./helpNames"
-import { type HelpSession, type HelpState, isAsking, type Reply } from "./helpSession"
+import { type HelpSession, type HelpState, isAsking, type Reply, type Turn } from "./helpSession"
 import {
     basisLabel,
+    CLARIFY_TEXT,
     coachBasis,
     coachErrorText,
+    type CoachPart,
     coachSources,
     describeInsight,
+    EMPTY_PART_TEXT,
+    followUpText,
+    HIDDEN_TEXT,
     insightErrorText,
-    isRoster,
+    isPlainGuide,
+    isUnanswered,
+    leadOf,
+    LOST_QUESTION_TEXT,
     mayNeedMember,
     memberLabels,
     MISSING_GUIDE_TEXT,
     MODE_LABEL,
+    modeLabel,
+    nextQuestions,
     NO_SOURCE_TEXT,
     OFFER_TEXT,
+    partsOf,
+    partTitle,
     rangeLabel,
+    scopeOf,
     sourceView,
+    starters,
     STOPPED_BY_TRAINER_TEXT,
     STOPPED_TEXT,
+    SWITCH_TEXT,
     TOPIC_LABEL,
+    UNANSWERED_TEXT,
     whoText,
 } from "./helpText"
 import { GuideText, openGuide, ScreenLink } from "./GuideLibrary"
@@ -155,62 +172,125 @@ function AskAgain({ turnId, state, session }: { turnId: number; state: HelpState
     )
 }
 
-const FIRST_ROWS = 8
+/**
+ * The label of the member an answer was asked about. Only while exactly that one is still selected and listed: under any
+ * other name the same words would be about somebody else.
+ */
+function ownerOf(turn: Turn | undefined, { links, member }: HelpState): string | undefined {
+    if (!links || !member || turn?.sent?.linkId !== member.linkId) return undefined
+    return memberLabels(links).get(member.linkId)
+}
 
-/** The server's words as plain text. Its addresses become links only when this app knows them. */
+/**
+ * The server's words as plain text. Its addresses become links only when this app knows them. An answer to several things
+ * shows every result by itself, each with its own topic, period, owner and evidence.
+ */
 function CoachReply({ turnId, reply: { answer, scoped, at }, state, session }: AnswerProps<"coach">) {
-    const [all, setAll] = useState(false)
+    const turn = state.turns.find(({ id }) => id === turnId)
+    const owner = ownerOf(turn, state)
     const guides = state.guides ?? []
-    const { cited, screens, withheld } = coachSources(answer.sources, guides)
-    const compound = isCompound(answer)
-    // Nothing was looked up for a question that has to be asked more clearly. The topic of several answers is only that of the last.
-    const basis = answer.mode === "CLARIFY" ? null : compound && answer.mode !== "GUIDE" ? "여러 항목" : coachBasis(answer)
-    const aboutMember = scoped && basis !== null && (compound || !isRoster(answer.topic))
-    const about = aboutMember && state.links && state.member ? memberLabels(state.links).get(state.member.linkId) : undefined
-    const rows = all ? answer.rows : answer.rows.slice(0, FIRST_ROWS)
-    const hidden = answer.rows.length - rows.length
-    const asking = isAsking(state)
-    const newest = state.turns.at(-1)?.id === turnId
+    const parts = partsOf(answer)
+    const results: CoachPart[] = parts.length > 0 ? parts : [answer]
+    // The words of a question go when names moved or are not confirmed. Then only guides may stay, whatever the answer ends with.
+    const unsure = !turn || turn.question === null || (scoped && !owner)
+    const shown = unsure ? results.filter(isPlainGuide) : results
+    if (shown.length < results.length) {
+        return (
+            <>
+                {shown.length > 0 && <Results results={shown} scoped={scoped} owner={owner} at={at} guides={guides} />}
+                <p>{HIDDEN_TEXT}</p>
+                {/* Without a member it would go out as a question about nobody. */}
+                {state.member && <AskAgain turnId={turnId} state={state} session={session} />}
+            </>
+        )
+    }
+
+    const lead = leadOf(answer, parts)
+    const followed = state.followUp?.turnId === turnId ? followUpText(state.followUp.context) : null
     return (
         <>
-            {about && (
-                <p className="text-body-sm font-bold break-words text-brand">
-                    {/* One part may be about all members, so this names who was selected and not whom the text is about. */}
-                    {compound && <span className="font-medium text-ink-2">고른 회원 </span>}
-                    {about}
-                </p>
-            )}
-            <p className="max-w-[60ch] break-words whitespace-pre-line">{answer.text}</p>
-            {rows.length > 0 && (
-                <dl className="flex flex-col divide-y divide-hairline rounded-control bg-surface px-4">
-                    {rows.map(({ label, value }, index) => (
-                        <div key={index} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2.5">
-                            <dt className="min-w-0 text-body-sm break-words text-ink-2">{label}</dt>
-                            <dd className="min-w-0 text-body-sm font-bold break-words text-ink tabular-nums">{value || "값 없음"}</dd>
-                        </div>
-                    ))}
-                </dl>
-            )}
-            {hidden > 0 && (
-                <Button variant="ghost" className="self-start" onClick={() => setAll(true)}>
-                    나머지 {hidden}개 보기
-                </Button>
-            )}
-            {/* How it was found, when, and where to check it: one block, the same under every answer. */}
-            <div className="flex flex-col gap-2 rounded-control border border-hairline px-4 py-3 text-body-sm text-ink-2">
-                <p className="flex flex-wrap items-center gap-2 tabular-nums">
-                    <Tag>{MODE_LABEL[answer.mode]}</Tag>
-                    {basis && (
-                        <span>
-                            {basis} · {at} 조회
-                        </span>
+            {parts.length === 0 ? (
+                <Result part={answer} several={isCompound(answer)} scoped={scoped} owner={owner} at={at} guides={guides} />
+            ) : (
+                <>
+                    {lead && scoped && <About scope="member" owner={owner} several />}
+                    <p className="max-w-[60ch] break-words whitespace-pre-line">{lead || `답을 ${parts.length}가지로 나눠 정리했어요.`}</p>
+                    <Results results={parts} scoped={scoped} owner={owner} at={at} guides={guides} />
+                    {followed && (
+                        <p className="text-body-sm text-ink-2">
+                            이어서 물으면 <b className="font-semibold text-ink">{followed}</b> 기준으로 찾아요. 다른 항목은 주제와 기간을 함께 적어 주세요.
+                        </p>
                     )}
-                </p>
+                </>
+            )}
+            <NextStep turnId={turnId} answer={answer} results={results} scoped={scoped} state={state} session={session} />
+        </>
+    )
+}
+
+type ResultProps = { scoped: boolean; owner: string | undefined; at: string; guides: Guide[] }
+
+/** Several results, one below the other. The screens to check them on come once, as two periods are often on the same one. */
+function Results({ results, ...rest }: ResultProps & { results: CoachPart[] }) {
+    const screens = [...new Set(results.flatMap(({ sources }) => coachSources(sources, rest.guides).screens))]
+    return (
+        <>
+            <ul aria-label="항목별 답변" className="flex min-w-0 flex-col gap-3">
+                {results.map((part, index) => (
+                    <li key={index} className="flex min-w-0 flex-col gap-3 rounded-panel border border-hairline p-4">
+                        <Result part={part} listed {...rest} />
+                    </li>
+                ))}
+            </ul>
+            <ScreenLinks paths={screens} />
+        </>
+    )
+}
+
+/** `listed`: one of several, with a title of its own. `several`: speaks of more than one thing, but came without parts. */
+function Result({ part, listed = false, several = false, scoped, owner, at, guides }: ResultProps & { part: CoachPart; listed?: boolean; several?: boolean }) {
+    const { cited, screens, withheld } = coachSources(part.sources, guides)
+    const mixed = several && part.mode !== "GUIDE" && part.mode !== "CLARIFY"
+    // Nothing was looked up for a question that has to be asked more clearly. The topic of several answers is only that of the last.
+    const basis = part.mode === "CLARIFY" ? null : mixed ? "여러 항목" : coachBasis(part)
+    const scope = mixed ? (scoped ? "member" : "nobody") : scopeOf(part, scoped)
+    const mode = <ModeTag ai={part.mode === "AI"}>{mixed ? MODE_LABEL[part.mode] : modeLabel(part)}</ModeTag>
+    // Two guides are told apart by their names. That one is a guide is already in the tag next to it.
+    const title = part.topic === "GUIDE" && cited.length === 1 ? cited[0].title : partTitle(part)
+    return (
+        <>
+            {listed && (
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+                    <h3 className="min-w-0 text-body font-bold break-words text-ink">{title}</h3>
+                    {mode}
+                </div>
+            )}
+            {scope && <About scope={scope} owner={owner} several={mixed} />}
+            <p className="max-w-[60ch] break-words whitespace-pre-line">{part.text || EMPTY_PART_TEXT}</p>
+            <Rows rows={part.rows} of={listed ? title : undefined} />
+            {/* How it was found, when, and where to check it: one block, the same under every result. */}
+            <div
+                className={cx(
+                    "flex flex-col gap-2 text-body-sm text-ink-2 empty:hidden",
+                    listed ? "border-t border-hairline pt-3" : "rounded-control border border-hairline px-4 py-3",
+                )}
+            >
+                {(!listed || basis) && (
+                    <p className="flex flex-wrap items-center gap-2 tabular-nums">
+                        {!listed && mode}
+                        {basis && (
+                            <span>
+                                {!listed && `${basis} · `}
+                                {at} 조회
+                            </span>
+                        )}
+                    </p>
+                )}
                 {cited.length > 0 && (
-                    <ul aria-label="근거" className="flex flex-col gap-1">
-                        {cited.map(({ title, guide }, index) => (
+                    <ul aria-label={listed ? `${title} 근거` : "근거"} className="flex flex-col gap-1">
+                        {cited.map(({ title: source, guide }, index) => (
                             <li key={index} className="flex flex-wrap items-center gap-x-3">
-                                <span className="min-w-0 break-words text-ink">출처: {title}</span>
+                                <span className="min-w-0 break-words text-ink">출처: {source}</span>
                                 {guide && <Tag>버전 {guide.version}</Tag>}
                                 {guide && <GuideSourceLink guide={guide} />}
                             </li>
@@ -218,32 +298,162 @@ function CoachReply({ turnId, reply: { answer, scoped, at }, state, session }: A
                     </ul>
                 )}
                 {withheld > 0 && <p>이 앱에서 확인할 수 없는 출처 {withheld}개는 보여 드리지 않아요.</p>}
-                {answer.sources.length === 0 && answer.mode !== "CLARIFY" && (basis || answer.topic === "GUIDE") && <p>{NO_SOURCE_TEXT}</p>}
-                {screens.length > 0 && (
-                    <div className="flex flex-wrap gap-2">
-                        {screens.map((path) => (
-                            <ScreenLink key={path} path={path} />
-                        ))}
-                    </div>
-                )}
+                {part.sources.length === 0 && part.mode !== "CLARIFY" && (basis || part.topic === "GUIDE") && <p>{NO_SOURCE_TEXT}</p>}
+                {!mixed && isUnanswered(part) && <p>{UNANSWERED_TEXT}</p>}
+                {!listed && <ScreenLinks paths={screens} />}
             </div>
-            {!scoped && !state.member && mayNeedMember(answer) && (
-                <div className="flex flex-col gap-2 border-t border-hairline pt-3">
-                    <p className="text-body-sm text-ink-2">한 회원의 기록을 묻는 질문이면 회원을 골라 주세요. 같은 질문을 그 회원으로 다시 물어봐요.</p>
-                    <MemberPicker turnId={turnId} state={state} disabled={asking} onPick={(linkId) => session.askAbout(linkId, turnId)} />
-                </div>
-            )}
-            {/* Under an older answer they would follow up on the newest one instead. */}
-            {newest && answer.suggestions.length > 0 && (
-                <div role="group" aria-label="이어서 물어보기" className="flex flex-wrap gap-2">
-                    {answer.suggestions.map((text) => (
-                        <Button key={text} variant="secondary" disabled={asking} onClick={() => session.ask(text)}>
-                            {text}
-                        </Button>
-                    ))}
-                </div>
+        </>
+    )
+}
+
+/** In words as well as in color: a model chose what to look up, or none was asked. */
+function ModeTag({ ai, children }: { ai: boolean; children: string }) {
+    if (!ai) return <Tag>{children}</Tag>
+    return <span className="inline-flex items-center rounded-lg bg-tint px-2 py-1 text-caption font-bold text-brand">{children}</span>
+}
+
+/** Whose records a result is from. Those of all members stay on the screen while one of them is selected, so they say so. */
+function About({ scope, owner, several }: { scope: "member" | "everyone" | "nobody"; owner: string | undefined; several: boolean }) {
+    if (scope !== "member") {
+        return <p className="text-body-sm font-medium text-ink-2">{scope === "everyone" ? "전체 회원 기준" : "회원을 고르지 않고 물어본 답변"}</p>
+    }
+    return (
+        <p className="text-body-sm font-bold break-words text-brand">
+            {/* One part may be about all members, so this names who was selected and not whom the text is about. */}
+            {several && <span className="font-medium text-ink-2">고른 회원 </span>}
+            {owner}
+        </p>
+    )
+}
+
+const FIRST_ROWS = 8
+
+/** `of`: the result these belong to, for the button of one list among several. */
+function Rows({ rows, of }: { rows: CoachPart["rows"]; of?: string }) {
+    const [all, setAll] = useState(false)
+    if (rows.length === 0) return null
+    const shown = all ? rows : rows.slice(0, FIRST_ROWS)
+    const hidden = rows.length - shown.length
+    return (
+        <>
+            <dl className="flex flex-col divide-y divide-hairline rounded-control bg-surface px-4">
+                {shown.map(({ label, value }, index) => (
+                    <div key={index} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2.5">
+                        <dt className="min-w-0 text-body-sm break-words text-ink-2">{label}</dt>
+                        <dd className="min-w-0 text-body-sm font-bold break-words text-ink tabular-nums">{value || "값 없음"}</dd>
+                    </div>
+                ))}
+            </dl>
+            {hidden > 0 && (
+                <Button variant="ghost" className="self-start" onClick={() => setAll(true)}>
+                    {of && <span className="sr-only">{of} </span>}
+                    나머지 {hidden}개 보기
+                </Button>
             )}
         </>
+    )
+}
+
+function ScreenLinks({ paths }: { paths: string[] }) {
+    if (paths.length === 0) return null
+    return (
+        <div className="flex flex-wrap gap-2">
+            {paths.map((path) => (
+                <ScreenLink key={path} path={path} />
+            ))}
+        </div>
+    )
+}
+
+/** What to do after an answer. One that found nothing never ends without something to press. */
+function NextStep({
+    turnId,
+    answer,
+    results,
+    scoped,
+    state,
+    session,
+}: {
+    turnId: number
+    answer: CoachAnswer
+    results: CoachPart[]
+    scoped: boolean
+    state: HelpState
+    session: HelpSession
+}) {
+    const asking = isAsking(state)
+    // Next to other results, one that found nothing does not say that a member is missing.
+    const needsMember = !scoped && results.some((part) => mayNeedMember(part) && (results.length === 1 || !isUnanswered(part)))
+    const unclear = results.some((part) => part.mode === "CLARIFY" && !isUnanswered(part))
+    const { texts, follows } = nextQuestions(answer)
+    const offTopic = results.every(isUnanswered)
+    const nothingFound = results.every((part) => part.mode === "CLARIFY" || isUnanswered(part))
+    // A member who was selected since then has questions of their own below the conversation. To pick one is the next step
+    // where only that was missing, but not after a question that no choice of a member would answer.
+    const lost = nothingFound && scoped === (state.member !== null) && (!needsMember || offTopic)
+    const examples = texts.length === 0 && lost ? starters(scoped) : []
+    const selected = state.links && state.member ? memberLabels(state.links).get(state.member.linkId) : undefined
+    const ask = (text: string) => {
+        if (!follows) session.dropFollowUp()
+        session.ask(text)
+    }
+    return (
+        <>
+            {needsMember &&
+                (state.member ? (
+                    <div className="flex flex-col gap-2 border-t border-hairline pt-3">
+                        <p className="text-body-sm break-words text-ink-2">지금 고른 회원({selected ?? "확인 중"})에 대한 답이 아니에요.</p>
+                        <Button
+                            variant="secondary"
+                            className="self-start"
+                            disabled={asking || !selected}
+                            onClick={() => state.member && session.askAbout(state.member.linkId, turnId)}
+                        >
+                            지금 고른 회원으로 다시 물어보기
+                        </Button>
+                    </div>
+                ) : (
+                    <div className="flex flex-col gap-2 border-t border-hairline pt-3">
+                        <p className="text-body-sm text-ink-2">한 회원의 기록을 묻는 질문이면 회원을 골라 주세요. 같은 질문을 그 회원으로 다시 물어봐요.</p>
+                        <MemberPicker turnId={turnId} state={state} disabled={asking} onPick={(linkId) => session.askAbout(linkId, turnId)} />
+                    </div>
+                ))}
+            {unclear && !needsMember && <p className="text-body-sm text-ink-2">{CLARIFY_TEXT}</p>}
+            {/* Under an older answer they would follow up on the newest one instead. */}
+            {state.turns.at(-1)?.id === turnId && (
+                <Questions
+                    title={
+                        examples.length > 0 || offTopic
+                            ? "이런 내용은 찾아 드릴 수 있어요"
+                            : unclear
+                              ? "이 중에 찾는 질문이 있나요?"
+                              : "이어서 물어보기"
+                    }
+                    texts={examples.length > 0 ? examples : texts}
+                    disabled={asking || !state.links}
+                    onAsk={ask}
+                />
+            )}
+        </>
+    )
+}
+
+function Questions({ title, texts, disabled, onAsk }: { title: string; texts: string[]; disabled: boolean; onAsk: (text: string) => void }) {
+    const titleId = useId()
+    if (texts.length === 0) return null
+    return (
+        <div role="group" aria-labelledby={titleId} className="flex flex-col gap-2">
+            <p id={titleId} className="text-body-sm font-bold text-ink">
+                {title}
+            </p>
+            <div className="flex flex-wrap gap-2">
+                {texts.map((text) => (
+                    <Button key={text} variant="secondary" className="text-left" disabled={disabled} onClick={() => onAsk(text)}>
+                        {text}
+                    </Button>
+                ))}
+            </div>
+        </div>
     )
 }
 
@@ -280,6 +490,7 @@ function GuideSourceLink({ guide }: { guide: Guide }) {
 const pick = (guides: Guide[] | null, ids: string[]): Guide[] => ids.flatMap((id) => guides?.find((guide) => guide.id === id) ?? [])
 
 function GuideAnswer({ reply, state, session }: AnswerProps<"guide">) {
+    const show = useContext(ShowView)
     const [guide] = pick(state.guides, [reply.guideId])
     const related = pick(state.guides, reply.relatedIds)
 
@@ -296,7 +507,24 @@ function GuideAnswer({ reply, state, session }: AnswerProps<"guide">) {
         )
     }
     if (reply.status === "loading" || (state.guides === null && state.guidesError === null)) return <Waiting label="안내를 찾는 중…" />
-    if (reply.status === "missing" || !guide) return <p>{MISSING_GUIDE_TEXT}</p>
+    if (reply.status === "missing" || !guide) {
+        return (
+            <>
+                <p>{MISSING_GUIDE_TEXT}</p>
+                <div className="flex flex-wrap gap-2">
+                    {guide && (
+                        <Button variant="secondary" onClick={() => session.askGuide(guide.id)}>
+                            다시 찾기
+                        </Button>
+                    )}
+                    {/* On a wide screen the guides are next to the conversation. */}
+                    <Button variant="ghost" className="lg:hidden" onClick={() => show("guides")}>
+                        다른 안내 보기
+                    </Button>
+                </div>
+            </>
+        )
+    }
     return (
         <>
             <p>
@@ -391,6 +619,7 @@ function Offer({ turnId, reply, state, session }: AnswerProps<"offer">) {
         <>
             <p>{coachErrorText(reply.error, state.member !== null)}</p>
             <AskAgain turnId={turnId} state={state} session={session} />
+            {state.links && !questionOf(state, turnId) && <p className="text-body-sm text-ink-2">{LOST_QUESTION_TEXT}</p>}
             {reply.reason !== "none" && <p>{OFFER_TEXT[reply.reason]}</p>}
             {guides.length > 0 && (
                 <div className="flex flex-col gap-2">
@@ -410,6 +639,7 @@ function Offer({ turnId, reply, state, session }: AnswerProps<"offer">) {
             {topic && (
                 <div className="flex flex-col gap-2">
                     <p className="text-body-sm font-bold text-ink">확인할 회원 · {TOPIC_LABEL[topic]}</p>
+                    {state.member && <p className="text-body-sm text-ink-2">{SWITCH_TEXT}</p>}
                     {state.accessError ? (
                         <p>{RECHECK_TEXT}</p>
                     ) : (
@@ -438,7 +668,14 @@ export function MemberChoices({
     onPick: (linkId: string) => void
 }) {
     if (links === null) return <Waiting label="연결된 회원을 확인하는 중…" />
-    if (links.length === 0) return <Notice title="연결된 회원이 없어요">회원 신청을 승인하면 여기에서 고를 수 있어요.</Notice>
+    if (links.length === 0) {
+        return (
+            <>
+                <Notice title="연결된 회원이 없어요">회원 신청을 승인하면 여기에서 고를 수 있어요.</Notice>
+                <ScreenLink path="/trainer/members" />
+            </>
+        )
+    }
     const labels = memberLabels(links)
     return (
         <div className="flex flex-col gap-2">

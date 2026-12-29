@@ -3,7 +3,19 @@ import { dateLabel } from "@/app/coaching/coachingLogic"
 import type { TrainerLink } from "../contract"
 import { type TrainerErrorKind, trainerErrorMessage } from "../errors"
 import { formatKstDateTime } from "../format"
-import { type CoachAnswer, type CoachContext, type CoachMode, type CoachPeriod, type CoachTopic, type Guide, guideAnchor, type Insight, type InsightTopic, rangeDays } from "./helpContract"
+import {
+    type CoachAnswer,
+    type CoachContext,
+    type CoachMode,
+    type CoachPeriod,
+    type CoachTopic,
+    type Guide,
+    guideAnchor,
+    type Insight,
+    type InsightTopic,
+    isCompound,
+    rangeDays,
+} from "./helpContract"
 import type { NamedQuestion } from "./helpNames"
 import type { OfferReason } from "./helpQuestion"
 import { HELP_PATH, isPtEnabled, screenName } from "./helpRoutes"
@@ -22,6 +34,9 @@ export const MISSING_GUIDE_TEXT = `이 안내의 근거를 지금 확인하지 �
 
 export const COACH_NAME = "코치 AI 비서"
 
+/** Next to every list of members that would end the conversation about the selected one. */
+export const SWITCH_TEXT = "다른 회원을 고르면 질문 대상이 바뀌고 지금까지의 대화는 지워져요."
+
 /** Why a question with a name in it waits. It says only what the list shows: not whether that person exists elsewhere. */
 export function whoText({ same, similar, several, guesses }: Pick<NamedQuestion, "same" | "similar" | "several" | "guesses">, hasMember: boolean): string[] {
     const found =
@@ -35,13 +50,18 @@ export function whoText({ same, similar, several, guesses }: Pick<NamedQuestion,
     return [
         `${found} 누구에 대한 질문인지 골라 주세요.`,
         ...(several ? ["이름이 여럿이에요. 한 번에 한 회원만 물어볼 수 있어요."] : []),
-        `아직 보내지 않았어요. 고르면 이름을 빼고 물어봐요.${hasMember ? " 다른 회원을 고르면 질문 대상이 바뀌고 지금까지의 대화는 지워져요." : ""}`,
+        `아직 보내지 않았어요. 고르면 이름을 빼고 물어봐요.${hasMember ? ` ${SWITCH_TEXT}` : ""}`,
     ]
 }
 export const STOPPED_TEXT = "연결을 다시 확인하느라 답변을 멈췄어요."
 export const STOPPED_BY_TRAINER_TEXT = "답변을 그만 받았어요. 필요하면 다시 물어봐 주세요."
 export const CLEARED_TEXT = "연결을 다시 확인하는 동안 회원 기록이 있을 수 있는 대화를 지웠어요. 필요한 내용은 다시 물어봐 주세요."
 export const NO_SOURCE_TEXT = "이 답변에는 근거가 함께 오지 않았어요. 해당 화면에서 직접 확인해 주세요."
+export const UNANSWERED_TEXT = "회원 기록이나 기능 안내에서 찾은 답이 아니에요."
+export const EMPTY_PART_TEXT = "이 항목의 답은 받지 못했어요. 이 내용만 따로 물어봐 주세요."
+export const CLARIFY_TEXT = "기간이나 궁금한 내용을 넣어 다시 물어봐 주세요."
+export const HIDDEN_TEXT = "회원 기록이 있을 수 있는 내용은 가렸어요. 회원을 고른 뒤 다시 물어봐 주세요."
+export const LOST_QUESTION_TEXT = "질문 내용은 지워졌어요. 필요하면 아래에 다시 적어 주세요."
 
 /** 403 and 404 have several causes, and the server does not say which. Without a member, 400 may mean that one is needed. */
 export function coachErrorText(error: TrainerErrorKind | "unsent", hasMember: boolean): string {
@@ -60,9 +80,9 @@ export function coachErrorText(error: TrainerErrorKind | "unsent", hasMember: bo
     }
 }
 
-/** "AI" means that a model chose which record to look up. The figures come from the records either way. */
+/** "AI" means that a model chose which record to look up, "LOCAL" that none was asked. The figures come from the records either way. */
 export const MODE_LABEL: Record<CoachMode, string> = {
-    LOCAL: "기록 조회",
+    LOCAL: "AI 없이 기록 조회",
     AI: "AI가 고른 기록 조회",
     GUIDE: "기능 안내",
     CLARIFY: "추가 확인",
@@ -125,6 +145,72 @@ export const isRoster = (topic: CoachTopic): boolean =>
 /** The question was sent without a member and may need one. Then the answer comes with the list to pick from. */
 export const mayNeedMember = ({ mode, topic }: Pick<CoachAnswer, "mode" | "topic">): boolean =>
     !isRoster(topic) && topic !== "GUIDE" && topic !== "AGENDA" && (mode === "CLARIFY" || topic !== "UNKNOWN")
+
+/* ---------- an answer to several things ---------- */
+
+/** One result: a whole answer, or one of the parts it came in. A part has the same fields, but no parts of its own. */
+export type CoachPart = Omit<CoachAnswer, "parts">
+
+/** The separate results of an answer. Empty when it is only one, and for a server that does not send parts. */
+export function partsOf(answer: CoachAnswer): CoachPart[] {
+    const { parts } = answer
+    return parts && parts.length > 1 ? [...parts] : []
+}
+
+const linesOf = (text: string): string[] => text.split("\n").map((line) => line.trim()).filter(Boolean)
+
+/**
+ * What the answer says besides its parts, such as how two periods compare. The rest of its text is that of the parts put
+ * together, and is not said twice.
+ */
+export function leadOf({ text }: Pick<CoachAnswer, "text">, parts: readonly Pick<CoachPart, "text">[]): string {
+    const told = new Set(parts.flatMap((part) => linesOf(part.text)))
+    return linesOf(text)
+        .filter((line) => !told.has(line) && !told.has(line.replace(/^•\s+/u, "")))
+        .join("\n")
+}
+
+/** What stands above one of several results, so that two periods or topics are never read as one. */
+export function partTitle({ topic, period, mode }: Pick<CoachPart, "topic" | "period" | "mode">): string {
+    if (topic === "GUIDE") return MODE_LABEL.GUIDE
+    if (topic === "UNKNOWN") return "확인하지 못한 질문"
+    // Nothing was looked up, so there is no period to name either.
+    if (mode === "CLARIFY" || topic === "PT_BALANCE") return COACH_TOPIC_LABEL[topic]
+    return `${COACH_TOPIC_LABEL[topic]} · ${period === null ? "기간은 답변에서 확인" : PERIOD_LABEL[period]}`
+}
+
+/**
+ * Not related, not safe to answer, or not understood: the server looked at nothing and does not say which of them it is.
+ * So the words are no finding, and nothing here may promise that asking more exactly would help.
+ */
+export const isUnanswered = ({ topic, rows, sources }: Pick<CoachPart, "topic" | "rows" | "sources">): boolean =>
+    topic === "UNKNOWN" && rows.length === 0 && sources.length === 0
+
+/** Who found it. An answer without a lookup must not be called one. */
+export function modeLabel(part: Pick<CoachPart, "mode" | "topic" | "rows" | "sources">): string {
+    if (isUnanswered(part)) return part.mode === "AI" ? "AI 응답 · 기록 조회 안 함" : "기록 조회 안 함"
+    if (part.topic === "GUIDE" && part.rows.length === 0 && part.mode !== "CLARIFY") return part.mode === "AI" ? "AI가 고른 기능 안내" : MODE_LABEL.GUIDE
+    return MODE_LABEL[part.mode]
+}
+
+/** Whose records are in a result. null: there are none in it. `asked`: the question was about a member. */
+export function scopeOf({ mode, topic, rows }: Pick<CoachPart, "mode" | "topic" | "rows">, asked: boolean): "member" | "everyone" | "nobody" | null {
+    if (rows.length === 0 && (mode === "CLARIFY" || topic === "GUIDE" || topic === "UNKNOWN")) return null
+    if (isRoster(topic)) return "everyone"
+    return asked ? "member" : "nobody"
+}
+
+/** From the guide documents only. Everything else may hold a name or a figure, also in its text. */
+export const isPlainGuide = (part: Pick<CoachPart, "topic" | "rows" | "text">): boolean => part.topic === "GUIDE" && part.rows.length === 0 && !isCompound(part)
+
+/**
+ * What can be asked next with one press. `follows`: it goes on with the topic of the answer. The parts have topics of
+ * their own, and the server is only told that of the whole answer, so what they suggest has to go out without one.
+ */
+export function nextQuestions(answer: CoachAnswer): { texts: string[]; follows: boolean } {
+    if (answer.suggestions.length > 0) return { texts: answer.suggestions, follows: true }
+    return { texts: [...new Set(partsOf(answer).flatMap(({ suggestions }) => suggestions))].slice(0, 4), follows: false }
+}
 
 /** No address at all, a screen of this app, or this page and its guides, also while those are not loaded. */
 const isTrusted = (path: string): boolean =>
