@@ -278,6 +278,14 @@ describe("an unsent question stays in the box", () => {
         expect(box().value).toBe("")
     })
 
+    it("discards unsent words on a change of question target", async () => {
+        const session = sessionOf(ME)
+        await mount(h(HelpChat, { state: { ...READY, member: A }, session }))
+        await type(DRAFT)
+        await render(h(HelpChat, { state: { ...READY, member: B }, session }))
+        expect(box().value).toBe("")
+    })
+
     it("when the parent renders again, also with an equal copy of the state", async () => {
         const session = sessionOf(ME)
         await mount(h(HelpChat, { state: READY, session }))

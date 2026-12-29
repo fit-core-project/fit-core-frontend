@@ -71,7 +71,7 @@ export function HelpChat({ state, session, library }: Props & { library?: ReactN
                     <Conversation state={state} session={session} />
                     <div className="flex shrink-0 flex-col gap-2 border-t border-hairline bg-ground pt-2 pb-2 max-lg:-mx-4 max-lg:px-4 lg:p-4">
                         <Target state={state} session={session} onChange={() => setView("members")} />
-                        <Composer key={session.accountId} state={state} session={session} />
+                        <Composer key={JSON.stringify([session.accountId, state.member?.linkId, state.member?.createdAt])} state={state} session={session} />
                     </div>
                 </section>
                 <aside
