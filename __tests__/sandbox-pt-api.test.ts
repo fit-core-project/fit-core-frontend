@@ -79,6 +79,8 @@ describe("requests", () => {
         ["exercises", () => api.exercises(), "GET /api/exercises/catalog"],
         ["createWorkout", () => api.createWorkout({} as never), "POST /api/workouts"],
         ["createMeal", () => api.createMeal({} as never), "POST /api/diet-logs"],
+        ["meals", () => api.meals("2026-12-29"), "GET /api/diet-logs/summary?date=2026-12-29"],
+        ["createMeals", () => api.createMeals([{}, {}] as never), "POST /api/diet-logs"],
         ["preview", () => api.preview(L, { itemType: "DIET", itemId: I }), "POST /api/trainer/shares/preview"],
         ["share", () => api.share(preview as never), "POST /api/trainer/shares"],
         ["stopShare", () => api.stopShare(I), `DELETE /api/trainer/shares/${I}`],

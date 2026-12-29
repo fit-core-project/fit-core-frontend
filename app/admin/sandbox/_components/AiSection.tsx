@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useState, type FormEvent } from "react"
+import { useMemo, useRef, useState, type FormEvent } from "react"
 import { canUse, dayLabel, FEATURE_LABEL, LOCK_COPY, memberLock, remainingLabel } from "@/app/ai-budget/memberBudget"
 import { RefreshButton, ResourceView } from "@/app/trainer/shared"
 import { useAccountResource } from "@/app/trainer/useAccountResource"
@@ -8,15 +8,20 @@ import { Button, EmptyState, Notice, Section, Surface, TextAreaField } from "@/c
 import { AI_NOT_READY_COPY } from "@/lib/axios/aiReadiness"
 import { aiBlock, blockCopy, isAiNotReady } from "@/lib/axios/paidAccess"
 import { aiErrorMessage } from "@/utils/aiRequestError"
-import type { DietAnswer, DietItem } from "../_lib/sandboxContract"
+import { defaultMealTypeByKstHour, type MealType } from "@/utils/quicklogDraft"
+import { reviewMeals } from "../_lib/mealReview"
+import { personaRole, type DietAnswer, type DietItem } from "../_lib/sandboxContract"
 import type { PersonaSession } from "../_lib/sandboxSession"
+import { createPtApi } from "../pt/api"
+import { MealRecords, useMealBook } from "./MealRecords"
 
 const describe = ({ kcal, proteinG }: DietItem): string =>
     [kcal === null ? "열량 정보 없음" : `${Math.round(kcal)}kcal`, ...(proteinG === null ? [] : [`단백질 ${Math.round(proteinG)}g`])].join(" · ")
 
 /**
  * The AI allowance, which is the owner's own for every persona, and one real AI request. Nothing is sent before the button
- * is pressed. A new `visit` reads the counts again, because the routine tab uses them too.
+ * is pressed. A new `visit` reads the counts again, because the routine tab uses them too. A trainer only sees the
+ * result. A member can save it as their own meal in a second step (MealRecords.tsx).
  */
 export function AiSection({ session, visit }: { session: PersonaSession; visit: number }) {
     const budget = useAccountResource(session.id, session.getBudget)
@@ -26,10 +31,21 @@ export function AiSection({ session, visit }: { session: PersonaSession; visit: 
         budget.reload()
     }
     const [text, setText] = useState("")
-    const [answer, setAnswer] = useState<DietAnswer | null>(null)
+    /** `eaten` is the meal for a food that came without one, fixed when the answer arrived. */
+    const [answer, setAnswer] = useState<(DietAnswer & { eaten: MealType }) | null>(null)
     const [error, setError] = useState<string | null>(null)
     const [busy, setBusy] = useState(false)
     const pending = useRef<AbortController | null>(null)
+
+    const member = personaRole(session.persona) === "MEMBER"
+    const api = useMemo(() => createPtApi(session), [session])
+    // A stored analysis leaves the screen, so it cannot be saved a second time.
+    const book = useMealBook(api, () => {
+        setAnswer(null)
+        setText("")
+    })
+    /** Another analysis would replace the one whose save is not settled yet. */
+    const saveOpen = book.saving || book.unsure !== null
 
     // Old counts unlock nothing: AI stays closed while they reload and after a failure.
     const allowed = budget.data !== null && !budget.loading && !budget.error && canUse(budget.data, ["DIET"])
@@ -37,14 +53,16 @@ export function AiSection({ session, visit }: { session: PersonaSession; visit: 
     const send = async (event: FormEvent) => {
         event.preventDefault()
         const request = text.trim()
-        if (pending.current || !allowed || !request) return
+        if (pending.current || saveOpen || !allowed || !request) return
         const controller = new AbortController()
         pending.current = controller
         setBusy(true)
         setAnswer(null)
         setError(null)
+        book.clearOutcome()
         try {
-            setAnswer(await session.parseDiet(request, controller.signal))
+            const parsed = await session.parseDiet(request, controller.signal)
+            setAnswer({ ...parsed, eaten: defaultMealTypeByKstHour() })
         } catch (cause) {
             const block = aiBlock(cause)
             setError(isAiNotReady(cause) ? AI_NOT_READY_COPY : block ? blockCopy[block] : aiErrorMessage(cause, "parse"))
@@ -96,12 +114,16 @@ export function AiSection({ session, visit }: { session: PersonaSession; visit: 
                             hint="예: 점심에 제육볶음 한 그릇"
                             value={text}
                             maxLength={500}
-                            readOnly={busy}
+                            readOnly={busy || saveOpen}
                             autoComplete="off"
                             onChange={(event) => setText(event.target.value)}
                         />
-                        <p className="text-body-sm text-ink">누르면 실제 AI에 보내고, 소유자 계정의 횟수와 AI 예산을 써요. 이 화면에서는 결과를 저장하지 않아요.</p>
-                        <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={!allowed || !text.trim()}>
+                        <p className="text-body-sm text-ink">
+                            누르면 실제 AI에 보내고, 소유자 계정의 횟수와 AI 예산을 써요.{" "}
+                            {member ? "분석만으로는 저장되지 않아요. 결과를 확인한 뒤 직접 저장해요." : "이 화면에서는 결과를 저장하지 않아요."}
+                        </p>
+                        {book.unsure && <p className="text-body-sm text-ink">앞서 보낸 식단이 저장됐는지 아래에서 확인하면 다시 분석할 수 있어요.</p>}
+                        <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={!allowed || saveOpen || !text.trim()}>
                             AI로 분석
                         </Button>
                         {busy && (
@@ -129,6 +151,8 @@ export function AiSection({ session, visit }: { session: PersonaSession; visit: 
                         </Surface>
                     ))}
             </Section>
+
+            {member && <MealRecords api={api} book={book} visit={visit} meals={answer ? reviewMeals(answer.items, book.date, answer.eaten) : []} />}
         </div>
     )
 }

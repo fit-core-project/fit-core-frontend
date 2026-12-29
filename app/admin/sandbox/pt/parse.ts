@@ -300,6 +300,38 @@ export function parseDiet(data: unknown, date: string): RecordPage {
     }
 }
 
+/** One of the member's own meals with everything the server stored. A 0 is a value and stays apart from a missing one. */
+export interface SavedMeal {
+    id: string
+    foodName: string
+    mealType: string | null
+    amountG: number | null
+    amountRaw: string | null
+    kcal: number | null
+    proteinG: number | null
+    carbsG: number | null
+    fatG: number | null
+}
+
+export function parseMeals(data: unknown, date: string): SavedMeal[] {
+    const d = record(data, "diet")
+    same(d.date, date, "date")
+    return list(d.items, "items").map((item) => {
+        const food = record(item, "items[]")
+        return {
+            id: text(food.id, "id"),
+            foodName: text(food.foodName, "foodName"),
+            mealType: label(food.mealType),
+            amountG: optional(food.amountG, "amountG", amount),
+            amountRaw: label(food.amountRaw),
+            kcal: optional(food.kcal, "kcal", amount),
+            proteinG: optional(food.proteinG, "proteinG", amount),
+            carbsG: optional(food.carbsG, "carbsG", amount),
+            fatG: optional(food.fatG, "fatG", amount),
+        }
+    })
+}
+
 /* Creating a record */
 
 export interface CatalogExercise {
@@ -323,8 +355,11 @@ export function parseCatalog(data: unknown): CatalogExercise[] {
 
 export const parseCreatedWorkout = (data: unknown): string => text(record(data, "workout").id, "id")
 
-export function parseCreatedMeal(data: unknown): string {
+/** One id for every meal that was sent. */
+export function parseCreatedMeals(data: unknown, sent: number): string[] {
     const items = list(data, "meals")
-    if (items.length !== 1) throw new ContractError("meals")
-    return text(record(items[0], "meals[]").id, "id")
+    if (items.length !== sent) throw new ContractError("meals")
+    return items.map((item) => text(record(item, "meals[]").id, "id"))
 }
+
+export const parseCreatedMeal = (data: unknown): string => parseCreatedMeals(data, 1)[0]

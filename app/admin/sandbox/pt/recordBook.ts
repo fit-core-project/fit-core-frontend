@@ -33,7 +33,7 @@ export interface UnsureRecord {
 export const placeOf = ({ kind, date }: Pick<UnsureRecord, "kind" | "date">): Partial<RecordView> =>
     kind === "DIET" ? { kind, date } : { kind, page: 0 }
 
-const refusedText =(cause: unknown): string => {
+export const refusedText = (cause: unknown): string => {
     const status = shareErrorStatus(cause)
     if (status === 400) return "저장되지 않았어요. 입력한 값을 확인한 뒤 다시 저장해 주세요."
     if (status === 429) return "요청이 많아 저장되지 않았어요. 잠시 뒤 다시 저장해 주세요."

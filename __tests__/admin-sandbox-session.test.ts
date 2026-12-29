@@ -327,7 +327,9 @@ describe("AI", () => {
     const paid = () => server.calls().filter((call) => call.startsWith("POST"))
 
     it("asks for the persona, the readiness as the owner and then the allowance, before the one request", async () => {
-        await expect(parse()).resolves.toEqual({ items: [{ name: "제육볶음", kcal: 520.4, proteinG: 31 }], fallback: false })
+        const missing = { amount: null, unit: null, carbs_g: null, fat_g: null, meal_type: null, time_of_day: null, source: null }
+        const meal = { food_name: "제육볶음", kcal: 520.4, protein_g: 31, ...missing }
+        await expect(parse()).resolves.toEqual({ items: [{ name: "제육볶음", kcal: 520.4, proteinG: 31, meal }], fallback: false })
         expect(server.trail()).toEqual([...CHECKS, "MEMBER_1 POST /api/ai/parse-diet"])
         expect(server.sent[3].body).toEqual({ text: "점심에 제육볶음" })
         // Signed in, but not as the persona.

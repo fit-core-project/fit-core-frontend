@@ -672,6 +672,57 @@ describe("AI", () => {
         expect(find("AI로 분석").disabled).toBe(true)
     })
 
+    // The rest about saving is in sandbox-meal-save.test.tsx.
+    it("saves an analysis for the member who confirmed it, and shows it again after the page was loaded anew", async () => {
+        const stored: { persona: string | null; meal: object }[] = []
+        const notice = { title: "안내", purpose: "목적", items: "항목", recipient: "트레이너", retention: "30일", refusal: "거부", withdrawal: "철회" }
+        const consent = (purpose: string) => ({ purpose, granted: true, available: true, reconsentRequired: false, version: "s1", notice })
+        server.on("GET /api/trainer/privacy/consents", { body: { consents: [consent("SERVICE"), consent("SENSITIVE")] } })
+        server.on("GET /api/diet-logs/summary", ({ call, persona }) => ({
+            body: { date: call.split("date=")[1], items: stored.filter((row) => row.persona === persona).map(({ meal }) => meal) },
+        }))
+        server.on("POST /api/diet-logs", ({ persona, body }) => {
+            const [meal] = body as object[]
+            stored.push({ persona, meal: { ...meal, id: "meal-1", kcal: 0 } })
+            return { status: 201, body: [stored[0].meal] }
+        })
+        const water = { food_name: "물", amount: 200, unit: "ml", protein_g: 0, carbs_g: 0, fat_g: 0, kcal: 0, meal_type: "snack" }
+        server.on("POST /api/ai/parse-diet", { body: { items: [water] } })
+        const saves = () => server.sent.filter(({ call }) => call === "POST /api/diet-logs")
+        const facts = "간식 · 200ml · 0kcal · 탄수화물 0g · 단백질 0g · 지방 0g"
+
+        await open()
+        await enter("회원 2", "식단")
+        await type("먹은 음식", "물 한 컵")
+        await press("AI로 분석")
+        await settle()
+        await press("식단 저장")
+        expect(saves()).toEqual([])
+        const confirm = find("저장하기", "sheet")
+        await act(async () => {
+            pressOnly(confirm)
+            pressOnly(confirm)
+        })
+        await settle()
+        await settle()
+        expect(saves()).toHaveLength(1)
+        expect(saves()[0]).toMatchObject({ persona: "MEMBER_2", body: [{ foodName: "물", amountG: null, amountRaw: "200ml", kcal: null, source: "ai" }] })
+        expect(panel().textContent).toContain(facts)
+
+        await act(async () => root?.unmount())
+        page.body.textContent = ""
+        await open()
+        await enter("회원 2", "식단")
+        await settle()
+        expect(panel().textContent).toContain(facts)
+        await press("회원 1")
+        await settle()
+        await settle()
+        expect(panel().textContent).toContain("저장된 식단이 없어요")
+        expect(panel().textContent).not.toContain("200ml")
+        expect(saves()).toHaveLength(1)
+    })
+
     it.each<[string, Reply]>([
         ["stopped", { body: budget({ blockReason: "BUDGET_STOP" }) }],
         ["unreadable", { body: { limits: [] } }],

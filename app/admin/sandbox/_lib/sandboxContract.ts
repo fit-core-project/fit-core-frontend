@@ -8,6 +8,7 @@
  */
 import { ContractError, NEUTRAL_ALIAS, utcInstant } from "@/app/trainer/contract"
 import type { Capacity, Membership, MembershipStatus, ParticipationCode } from "@/app/trainer/members/membersApi"
+import type { ParseDietItem } from "@/utils/quicklogDraft"
 import { permits as permitsPt } from "../pt/allow"
 import { permits as permitsRoutines } from "../routines/allow"
 
@@ -164,6 +165,8 @@ export interface DietItem {
     name: string
     kcal: number | null
     proteinG: number | null
+    /** The whole item for a save. Null when one of its values is broken: that must not be stored as a missing one. */
+    meal: ParseDietItem | null
 }
 
 export interface DietAnswer {
@@ -172,13 +175,36 @@ export interface DietAnswer {
     fallback: boolean
 }
 
+const isMissing = (value: unknown): boolean => value === null || value === undefined
+const words = (value: unknown): string | null => (typeof value === "string" ? value : null)
+
+function parseMeal(item: Record<string, unknown>, name: string): ParseDietItem | null {
+    const numbers = [item.amount, item.kcal, item.protein_g, item.carbs_g, item.fat_g]
+    const texts = [item.unit, item.meal_type, item.time_of_day, item.source]
+    if (numbers.some((value) => !isMissing(value) && amount(value) === null)) return null
+    if (texts.some((value) => !isMissing(value) && typeof value !== "string")) return null
+    return {
+        food_name: name,
+        amount: amount(item.amount),
+        unit: words(item.unit),
+        kcal: amount(item.kcal),
+        protein_g: amount(item.protein_g),
+        carbs_g: amount(item.carbs_g),
+        fat_g: amount(item.fat_g),
+        meal_type: words(item.meal_type),
+        time_of_day: words(item.time_of_day),
+        source: (["db", "ai", "manual"] as const).find((source) => source === item.source) ?? null,
+    }
+}
+
 export function parseDietAnswer(data: unknown): DietAnswer {
     const d = record(data, "diet")
     if (!Array.isArray(d.items)) throw new ContractError("sandbox items")
     return {
         items: d.items.map((value) => {
             const item = record(value, "items[]")
-            return { name: text(item.food_name, "food_name"), kcal: amount(item.kcal), proteinG: amount(item.protein_g) }
+            const name = text(item.food_name, "food_name")
+            return { name, kcal: amount(item.kcal), proteinG: amount(item.protein_g), meal: parseMeal(item, name) }
         }),
         fallback: d.status === "fallback",
     }

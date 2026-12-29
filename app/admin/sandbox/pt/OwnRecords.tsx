@@ -115,7 +115,7 @@ function Unsure({
 }
 
 /** Shown only next to a list that was read after the uncertain save, so the answer is about what the server has now. */
-function Question({
+export function Question({
     record,
     page: { records, last },
     onSettle,

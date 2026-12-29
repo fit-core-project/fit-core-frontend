@@ -91,6 +91,9 @@ export class FakeElement extends FakeNode {
     focus() {
         this.ownerDocument!.focused = this
     }
+    getBoundingClientRect() {
+        return { top: 0 }
+    }
     showModal() {
         if (this.getAttribute("open") !== null) throw new Error("the dialog is already open")
         this.setAttribute("open", "")
@@ -197,7 +200,10 @@ export async function unmount() {
     page.body.textContent = ""
 }
 
-const isClosed = (node: FakeNode) => node.nodeName === "DIALOG" && (node as FakeElement).getAttribute("open") === null
+/** A closed dialog, or a tab that is not chosen: in the page, but out of reach. */
+const isClosed = (node: FakeNode) =>
+    node instanceof FakeElement &&
+    ((node.tagName === "DIALOG" && node.getAttribute("open") === null) || node.getAttribute("inert") !== null)
 
 const walk = (node: FakeNode): FakeElement[] =>
     node.childNodes.flatMap((child) => (child instanceof FakeElement && !isClosed(child) ? [child, ...walk(child)] : []))
@@ -281,6 +287,17 @@ export async function press(name: string, nth?: number) {
 
 export async function type(label: string, value: string) {
     const el = input(label)
+    await act(async () => {
+        el.value = value
+        dispatch(el, "input")
+    })
+    await settle()
+}
+
+/** Types into the only textarea on the screen. */
+export async function write(value: string) {
+    const [el, ...others] = all("TEXTAREA")
+    if (!el || others.length > 0) throw new Error(`${others.length + (el ? 1 : 0)} textareas`)
     await act(async () => {
         el.value = value
         dispatch(el, "input")
