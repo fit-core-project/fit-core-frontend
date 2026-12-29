@@ -768,7 +768,7 @@ describe("the way in", () => {
         await mount(<MembersClient />)
         await press("전체 3")
         expect(hrefs().filter((href) => href?.startsWith("/trainer/weight"))).toEqual(["/trainer/weight#member=link-a", "/trainer/weight#member=link-b"])
-        // The list itself asks for no weights and no more than before.
-        expect(sent.map((config) => config.url).sort()).toEqual(["/api/trainer/me", "/api/trainer/members", "/api/trainer/members/capacity"])
+        // The list itself asks for no weights. What members share comes in one answer, not in one per member.
+        expect(sent.map((config) => config.url).sort()).toEqual(["/api/trainer/care", "/api/trainer/me", "/api/trainer/members", "/api/trainer/members/capacity"])
     })
 })

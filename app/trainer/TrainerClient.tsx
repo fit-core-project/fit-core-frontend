@@ -11,7 +11,8 @@ import type { TrainerMe } from "./contract"
 import { trainerErrorMessage } from "./errors"
 import { TRAINER_PATH } from "./flag"
 import { MemberPanel } from "./MemberPanel"
-import { roleLinks } from "./roleLinks"
+import { forgetRoster, useForgetRoster } from "./members/rosterMemory"
+import { roleLinks, SEND_ROUTINE_ID } from "./roleLinks"
 import { decodeSession, readRequestAccountId, resolveGate, subscribeAccount, type TrainerGate } from "./session"
 import { TrainerPanel } from "./TrainerPanel"
 import { useAccountResource } from "./useAccountResource"
@@ -34,6 +35,7 @@ export default function TrainerClient() {
     }, [])
 
     const gate = resolveGate({ isLoading, session, demoMode, requestAccountId })
+    useForgetRoster(gate !== "ready" && gate !== "loading")
 
     return (
         <main className="page-width page-body">
@@ -101,7 +103,10 @@ function LoadingBlock() {
  */
 function TrainerHome({ accountId }: { accountId: string }) {
     const [denied, setDenied] = useState(false)
-    const onForbidden = useCallback(() => setDenied(true), [])
+    const onForbidden = useCallback(() => {
+        forgetRoster()
+        setDenied(true)
+    }, [])
 
     if (denied) {
         return (
@@ -118,17 +123,28 @@ function TrainerHome({ accountId }: { accountId: string }) {
 
 function RoleGate({ accountId, onForbidden }: { accountId: string; onForbidden: () => void }) {
     const me = useAccountResource(accountId, trainerApi.getMe)
+    useForgetRoster(me.data !== null && me.data.role !== "TRAINER")
 
     if (me.data) {
         const admin = me.data.role === "ADMIN"
+        const trainer = me.data.role === "TRAINER"
         return (
             <div className="page-stack">
-                <nav aria-label="트레이너 기능" className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+                {/* One line for a trainer on a phone, so that today's lessons are on the first screen. */}
+                <nav
+                    aria-label="트레이너 기능"
+                    className={
+                        trainer
+                            ? "-mx-4 -my-1.5 flex gap-2 overflow-x-auto px-4 py-1.5 *:shrink-0 sm:mx-0 sm:flex-wrap sm:px-0"
+                            : "grid grid-cols-2 gap-2 sm:flex sm:flex-wrap"
+                    }
+                >
                     {roleLinks(me.data).map(({ href, label }, index) => (
                         <ButtonLink key={href} href={href} variant={index === 0 ? "primary" : undefined}>
                             {label}
                         </ButtonLink>
                     ))}
+                    {trainer && <ButtonLink href={`#${SEND_ROUTINE_ID}`}>루틴 보내기</ButtonLink>}
                 </nav>
                 {admin && <AiBudgetAdminEntry />}
                 {!admin && <RoleContent me={me.data} accountId={accountId} onForbidden={onForbidden} />}

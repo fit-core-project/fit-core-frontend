@@ -13,9 +13,9 @@ export const STATUS_LABEL: Record<MembershipStatus, string> = {
 }
 
 const FILTERS = {
-    PENDING: { label: "승인 대기", statuses: ["PENDING"] },
     ACTIVE: { label: "활성", statuses: ["ACTIVE"] },
-    ENDED: { label: "거절·해제·취소", statuses: ["REJECTED", "RELEASED", "CANCELED"] },
+    PENDING: { label: "승인 대기", statuses: ["PENDING"] },
+    ENDED: { label: "종료", statuses: ["REJECTED", "RELEASED", "CANCELED"] },
     ALL: { label: "전체", statuses: ["PENDING", "ACTIVE", "REJECTED", "RELEASED", "CANCELED"] },
 } satisfies Record<string, { label: string; statuses: MembershipStatus[] }>
 
@@ -24,7 +24,7 @@ export const MEMBER_FILTERS = Object.keys(FILTERS) as MemberFilter[]
 export const filterLabel = (filter: MemberFilter): string => FILTERS[filter].label
 
 /** NFC: Hangul pasted from macOS arrives decomposed and would match nothing. */
-const searchable = (value: string): string => value.normalize("NFC").trim().toLowerCase()
+export const searchable = (value: string): string => value.normalize("NFC").trim().toLowerCase()
 
 /** Search and filter run on the loaded rows only. The search text is never sent or stored. */
 export function filterMemberships(rows: readonly Membership[], filter: MemberFilter, query = ""): Membership[] {
@@ -34,6 +34,10 @@ export function filterMemberships(rows: readonly Membership[], filter: MemberFil
         .filter((row) => statuses.includes(row.status) && searchable(row.partnerAlias).includes(needle))
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 }
+
+/** Members already connected come first. Before there are any, the applications are what the trainer is here for. */
+export const firstFilter = (rows: readonly Membership[]): MemberFilter =>
+    !rows.some((row) => row.status === "ACTIVE") && rows.some((row) => row.status === "PENDING") ? "PENDING" : "ACTIVE"
 
 export function upsertMembership(rows: readonly Membership[], next: Membership): Membership[] {
     return [next, ...rows.filter((row) => row.applicationId !== next.applicationId)]

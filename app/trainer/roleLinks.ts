@@ -7,6 +7,9 @@ export interface RoleLink {
     label: string
 }
 
+/** On the trainer's own screen: where the routine invites start, below the members. */
+export const SEND_ROUTINE_ID = "send-routine"
+
 /** Every role may use AI, each within its own limits. */
 const AI_USAGE: RoleLink = { href: "/ai-budget", label: "AI 이용 횟수" }
 

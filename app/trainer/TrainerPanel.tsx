@@ -10,6 +10,8 @@ import { type CreatedInvite, type InviteStatus, type InviteSummary, isShareable,
 import { classifyTrainerError, trainerErrorMessage } from "./errors"
 import { copyText, formatKstDateTime } from "./format"
 import { MembershipEntry } from "./members/MembershipGuide"
+import { SEND_ROUTINE_ID } from "./roleLinks"
+import { TrainerCare } from "./TrainerCare"
 import { ConfirmSheet, RefreshButton, ResourceView, RoutinePreviewList, useRevocation } from "./shared"
 import { useAccountResource } from "./useAccountResource"
 import { WeightEntry } from "./weight/WeightEntry"
@@ -42,7 +44,17 @@ export function wasUsedBeforeCancel(cancelledId: string | null, invites: readonl
     return invites?.some((invite) => invite.inviteId === cancelledId && invite.status === "USED") ?? false
 }
 
-export function TrainerPanel({ accountId, onForbidden }: { accountId: string; onForbidden: () => void }) {
+/** Members first, because that is what a trainer opens this screen for every day. Sending a routine comes after. */
+export function TrainerPanel(props: { accountId: string; onForbidden: () => void }) {
+    return (
+        <div className="page-stack">
+            <TrainerCare {...props} />
+            <RoutineInvites {...props} />
+        </div>
+    )
+}
+
+function RoutineInvites({ accountId, onForbidden }: { accountId: string; onForbidden: () => void }) {
     const firstPage = useAccountResource(accountId, trainerApi.listOwnRoutines, onForbidden)
     const invites = useAccountResource(accountId, trainerApi.listInvites, onForbidden)
 
@@ -124,7 +136,7 @@ export function TrainerPanel({ accountId, onForbidden }: { accountId: string; on
     const inviteName = (invite: InviteSummary) => `${routineTitle(invite.routineFinalId)} · ${formatKstDateTime(invite.expiresAt)}까지`
 
     return (
-        <div className="page-grid">
+        <div id={SEND_ROUTINE_ID} className="page-grid scroll-mt-5 border-t border-hairline pt-7">
             <div className="page-stack">
                 {shownInvite && <IssuedCode key={shownInvite.inviteId} invite={shownInvite} onClose={() => setIssued(null)} />}
 

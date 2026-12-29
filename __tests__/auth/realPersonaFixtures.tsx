@@ -284,6 +284,8 @@ export class Api {
                 return trainer ? { body: [membership("a1", "PENDING", `${nickname}의 신청자`)] } : { status: 403 }
             case "GET /api/trainer/members/capacity":
                 return trainer ? { body: { maxMembers: 10, activeCount: 1, remaining: 9 } } : { status: 403 }
+            case "GET /api/trainer/care":
+                return trainer ? { body: { today: getKstToday(), members: [] } } : { status: 403 }
             case "POST /api/trainer/members/code":
                 return trainer ? { body: { code: `CODE-${++this.count}`, expiresAt: "2026-12-30T03:00:00Z" } } : { status: 403 }
             case "GET /api/trainer/members/applications":

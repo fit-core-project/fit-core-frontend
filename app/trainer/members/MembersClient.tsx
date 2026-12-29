@@ -6,7 +6,7 @@ import { buildLoginUrl } from "@/lib/axios/authRedirect"
 import { useAuthStore } from "@/store/authStore"
 import { isDemoMode } from "@/utils/demoMode"
 import trainerApi from "../api"
-import type { TrainerMe } from "../contract"
+import type { TrainerMe, TrainerRole } from "../contract"
 import { trainerErrorMessage } from "../errors"
 import { TRAINER_PATH } from "../flag"
 import { decodeSession, readRequestAccountId, resolveGate, subscribeAccount } from "../session"
@@ -14,6 +14,7 @@ import { GateMessage } from "../TrainerClient"
 import { useAccountResource } from "../useAccountResource"
 import { MemberApplications } from "./MemberApplications"
 import { MEMBERS_PATH } from "./membersModel"
+import { forgetRoster, useForgetRoster } from "./rosterMemory"
 import { SignInAgain } from "./SignInAgain"
 import { TrainerMembers } from "./TrainerMembers"
 
@@ -35,49 +36,67 @@ export default function MembersClient() {
     }, [])
 
     const gate = resolveGate({ isLoading, session, demoMode, requestAccountId })
+    useForgetRoster(gate !== "ready" && gate !== "loading")
 
     return (
         <main className="page-width page-body">
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-                <h1 className="page-title">회원 신청과 승인</h1>
-                <ButtonLink href={TRAINER_PATH} variant="ghost">
-                    루틴 초대로 가기
-                </ButtonLink>
-            </div>
             {gate === "ready" && session ? (
                 <MembersHome key={`${session.accountId}:${visit}`} accountId={session.accountId} />
-            ) : gate === "login" ? (
-                <EmptyState
-                    title="로그인이 필요해요"
-                    body="로그인하면 회원 신청을 보내거나 관리할 수 있어요."
-                    action={
-                        <ButtonLink href={buildLoginUrl(MEMBERS_PATH)} variant="primary">
-                            로그인하기
-                        </ButtonLink>
-                    }
-                />
-            ) : gate === "demo" ? (
-                <SignInAgain returnPath={MEMBERS_PATH} />
             ) : (
-                <GateMessage gate={gate} />
+                <>
+                    <MembersHeader />
+                    {gate === "login" ? (
+                        <EmptyState
+                            title="로그인이 필요해요"
+                            body="로그인하면 회원 신청을 보내거나 관리할 수 있어요."
+                            action={
+                                <ButtonLink href={buildLoginUrl(MEMBERS_PATH)} variant="primary">
+                                    로그인하기
+                                </ButtonLink>
+                            }
+                        />
+                    ) : gate === "demo" ? (
+                        <SignInAgain returnPath={MEMBERS_PATH} />
+                    ) : (
+                        <GateMessage gate={gate} />
+                    )}
+                </>
             )}
         </main>
+    )
+}
+
+/** Named as in the menu of each role. */
+function MembersHeader({ role }: { role?: TrainerRole }) {
+    return (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+            <h1 className="page-title">{role === "MEMBER" ? "회원 신청" : "회원 관리"}</h1>
+            <ButtonLink href={TRAINER_PATH} variant="ghost">
+                {role === "TRAINER" ? "오늘 수업과 루틴 초대" : "루틴 초대로 가기"}
+            </ButtonLink>
+        </div>
     )
 }
 
 /** A 403 drops everything loaded so far. The role is asked again only when the user does so. */
 function MembersHome({ accountId }: { accountId: string }) {
     const [denied, setDenied] = useState(false)
-    const onForbidden = useCallback(() => setDenied(true), [])
+    const onForbidden = useCallback(() => {
+        forgetRoster()
+        setDenied(true)
+    }, [])
 
     if (denied) {
         return (
-            <Notice tone="danger" title="이용 권한이 바뀌었어요">
-                <p>지금 계정으로는 이 작업을 할 수 없어요. 권한을 다시 확인해 주세요.</p>
-                <Button variant="secondary" className="mt-3" onClick={() => setDenied(false)}>
-                    다시 확인
-                </Button>
-            </Notice>
+            <>
+                <MembersHeader />
+                <Notice tone="danger" title="이용 권한이 바뀌었어요">
+                    <p>지금 계정으로는 이 작업을 할 수 없어요. 권한을 다시 확인해 주세요.</p>
+                    <Button variant="secondary" className="mt-3" onClick={() => setDenied(false)}>
+                        다시 확인
+                    </Button>
+                </Notice>
+            </>
         )
     }
     return <RoleGate accountId={accountId} onForbidden={onForbidden} />
@@ -85,19 +104,25 @@ function MembersHome({ accountId }: { accountId: string }) {
 
 function RoleGate({ accountId, onForbidden }: { accountId: string; onForbidden: () => void }) {
     const me = useAccountResource(accountId, trainerApi.getMe)
+    useForgetRoster(me.data !== null && me.data.role !== "TRAINER")
 
-    if (me.data) return <MembersContent me={me.data} accountId={accountId} onForbidden={onForbidden} />
-    if (me.error) {
-        return (
-            <Notice tone="danger" title="이용 권한을 확인하지 못했어요">
-                <p>{trainerErrorMessage("load", me.error)}</p>
-                <Button variant="secondary" className="mt-3" onClick={me.reload}>
-                    다시 확인
-                </Button>
-            </Notice>
-        )
-    }
-    return <GateMessage gate="loading" />
+    return (
+        <>
+            <MembersHeader role={me.data?.role} />
+            {me.data ? (
+                <MembersContent me={me.data} accountId={accountId} onForbidden={onForbidden} />
+            ) : me.error ? (
+                <Notice tone="danger" title="이용 권한을 확인하지 못했어요">
+                    <p>{trainerErrorMessage("load", me.error)}</p>
+                    <Button variant="secondary" className="mt-3" onClick={me.reload}>
+                        다시 확인
+                    </Button>
+                </Notice>
+            ) : (
+                <GateMessage gate="loading" />
+            )}
+        </>
+    )
 }
 
 /** The role from GET /api/trainer/me is the only thing that picks a view. ADMIN gets neither. */
