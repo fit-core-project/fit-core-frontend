@@ -47,20 +47,31 @@ export function codeFromInput(input: string): string | null {
 
 /* ---------- held in memory ---------- */
 
-let held: string | null = null
+/**
+ * `turn` goes up with every code that comes in, the same one included: a refusal is not always final (a trainer without a
+ * free seat refuses as well), so whoever opens or pastes the same invitation again wants it checked again.
+ */
+export interface HeldInvite {
+    code: string
+    turn: number
+}
+
+let held: HeldInvite | null = null
+let turns = 0
 const listeners = new Set<() => void>()
 
-export const heldInvite = (): string | null => held
+const readHeld = (): HeldInvite | null => held
+export const heldInvite = (): string | null => held?.code ?? null
 
 export function holdInvite(code: string): void {
-    if (!isInviteCode(code) || code === held) return
-    held = code
+    if (!isInviteCode(code)) return
+    held = { code, turn: ++turns }
     for (const listener of [...listeners]) listener()
 }
 
 /** `code`: only if it is still this one. A link opened in the meantime is kept. */
-export function dropInvite(code: string | null = held): void {
-    if (held === null || held !== code) return
+export function dropInvite(code: string | null = heldInvite()): void {
+    if (held === null || held.code !== code) return
     held = null
     for (const listener of [...listeners]) listener()
 }
@@ -70,7 +81,7 @@ function subscribe(listener: () => void): () => void {
     return () => void listeners.delete(listener)
 }
 
-export const useHeldInvite = (): string | null => useSyncExternalStore(subscribe, heldInvite, () => null)
+export const useHeldInvite = (): HeldInvite | null => useSyncExternalStore(subscribe, readHeld, () => null)
 
 /**
  * Takes the code out of the address of /invite. "unreadable": an invitation link that was cut off or changed. An earlier

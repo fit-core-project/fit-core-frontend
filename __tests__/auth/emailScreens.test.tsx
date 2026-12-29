@@ -284,14 +284,49 @@ describe("signing up", () => {
         await start({ [COMPLETE]: refusal(403, "INVITATION_INVALID") })
         await toProof()
         await prove()
-        expect(text()).toContain("쓸 수 없는 초대예요")
+        expect(text()).toContain("이 초대로 가입하지 못했어요")
         expect(location.replace).not.toHaveBeenCalled()
         answers[COMPLETE] = loginCode
         await typeInto("초대 링크 또는 코드", OTHER_CODE)
-        await submit("다른 초대 확인")
+        await submit("초대 다시 확인")
         await tick(ALL)
         await prove()
         expect(bodiesSentTo(COMPLETE).at(-1)).toMatchObject({ challengeId: id("1"), invitationCode: OTHER_CODE })
+    })
+
+    it("takes the same invitation again after that, because a trainer without a free seat refuses in the same way", async () => {
+        await start({ [COMPLETE]: refusal(403, "INVITATION_INVALID") })
+        await toProof()
+        await prove()
+        expect(text()).toContain("트레이너의 정원이 찼을 수 있어요")
+        answers[COMPLETE] = loginCode
+        await typeInto("초대 링크 또는 코드", CODE)
+        await submit("초대 다시 확인")
+        expect(bodiesSentTo(PREVIEW)).toEqual([{ code: CODE }, { code: CODE }])
+        await tick(ALL)
+        await prove()
+        expect(bodiesSentTo(COMPLETE)).toMatchObject([{ invitationCode: CODE }, { invitationCode: CODE }])
+        expect(location.replace.mock.calls).toEqual([[CALLBACK]])
+    })
+
+    it("lets somebody with a grant change the address after a refusal, with the same grant", async () => {
+        await start({ [COMPLETE]: refusal(403, "INVITATION_INVALID") }, GRANT)
+        await toProof()
+        await prove()
+        expect(text()).toContain("초대받은 이메일이 아니거나")
+        await typeInto("초대 링크 또는 코드", GRANT)
+        await submit("초대 다시 확인")
+        await press("주소 바꾸기")
+        button("확인 코드 받기")
+        expect(keys()).not.toContain(PREVIEW)
+    })
+
+    it("asks about the same invitation again when it could not be used before", async () => {
+        await start({ [PREVIEW]: refusal(404, "INVITATION_INVALID") })
+        answers[PREVIEW] = preview()
+        await typeInto("초대 링크 또는 코드", CODE)
+        await submit("다른 초대 확인")
+        button("구글 계정으로 가입")
     })
 
     it.each<[string, Reply, string]>([
@@ -392,7 +427,7 @@ describe("signing up", () => {
         })
 
         it.each<[string, Reply, string]>([
-            ["refuses the invitation", refusal(403, "INVITATION_INVALID"), "쓸 수 없는 초대예요"],
+            ["refuses the invitation", refusal(403, "INVITATION_INVALID"), "이 초대로 가입하지 못했어요"],
             ["cannot check it", refusal(503, "INVITATION_UNAVAILABLE"), "지금은 가입할 수 없어요"],
             ["does not know this way", { status: 404 }, "카카오·네이버·구글"],
             ["sends no ticket", { status: 200, data: {} }, "응답을 받지 못했어요"],

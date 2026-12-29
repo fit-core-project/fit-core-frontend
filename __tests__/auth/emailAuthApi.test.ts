@@ -84,7 +84,7 @@ describe("why it failed", () => {
         ["LINK_CONFLICT", 409, "conflict"],
         ["INVALID_STATE", 409, "changed"],
         ["REAUTH_REQUIRED", 403, "reauth"],
-        ["UNLINK_FORBIDDEN", 409, "unlinkForbidden"],
+        ["UNLINK_FORBIDDEN", 403, "unlinkForbidden"],
         ["AUTH_BUSY", 409, "busy"],
         ["RATE_LIMITED", 429, "limited"],
         ["EMAIL_UNAVAILABLE", 503, "unavailable"],

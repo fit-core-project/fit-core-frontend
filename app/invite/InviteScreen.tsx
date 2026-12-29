@@ -14,6 +14,7 @@ import {
     rememberInviteVisit,
     useHeldInvite,
     useInviteLink,
+    type HeldInvite,
 } from "@/lib/invite/inviteCode"
 import { buildLoginUrl, INVITE_PATH, rememberReturnPath, SIGNUP_PATH } from "@/lib/axios/authRedirect"
 import { checkAgreement, useAgreementPhase } from "@/store/agreementStore"
@@ -28,8 +29,8 @@ import InviteDone, { type Accepted } from "./InviteDone"
  */
 export default function InviteScreen() {
     const { state: link, turn } = useInviteLink()
-    const code = useHeldInvite()
-    const unreadable = link === "unreadable" && !code
+    const invite = useHeldInvite()
+    const unreadable = link === "unreadable" && !invite
     /** Told even after the login has ended, which accepting a trainer invitation does. Another link takes its place. */
     const [accepted, setAccepted] = useState<{ what: Accepted; turn: number } | null>(null)
 
@@ -48,7 +49,7 @@ export default function InviteScreen() {
             <SignedIn
                 key={accountId}
                 accountId={accountId}
-                code={code}
+                invite={invite}
                 unreadable={unreadable}
                 onAccepted={(what) => setAccepted({ what, turn })}
             />
@@ -63,7 +64,7 @@ export default function InviteScreen() {
             </AuthFrame>
         )
     }
-    return code ? <SignedOut key={code} code={code} /> : <NoInvite unreadable={unreadable} />
+    return invite ? <SignedOut key={invite.turn} invite={invite} /> : <NoInvite unreadable={unreadable} />
 }
 
 const WAITING = (
@@ -90,9 +91,9 @@ function NoInvite({ unreadable }: { unreadable: boolean }) {
     )
 }
 
-function SignedOut({ code }: { code: string }) {
-    const isDelegation = isDelegationToken(code)
-    const { state, retry } = useInvitePreview(code, null)
+function SignedOut({ invite }: { invite: HeldInvite }) {
+    const isDelegation = isDelegationToken(invite.code)
+    const { state, retry } = useInvitePreview(invite, null)
     const invalid = state.status === "failed" && state.problem.kind === "invalid"
 
     return (
@@ -122,13 +123,13 @@ function SignedOut({ code }: { code: string }) {
 
 interface SignedInProps {
     accountId: string
-    code: string | null
+    invite: HeldInvite | null
     unreadable: boolean
     onAccepted: (accepted: Accepted) => void
 }
 
 /** The terms of the app come first, as on every private screen. This page is public, so the gate does not see to it. */
-function SignedIn({ accountId, code, unreadable, onAccepted }: SignedInProps) {
+function SignedIn({ accountId, invite, unreadable, onAccepted }: SignedInProps) {
     const router = useRouter()
     const token = useAuthStore((state) => state.token)
     const phase = useAgreementPhase()
@@ -153,8 +154,8 @@ function SignedIn({ accountId, code, unreadable, onAccepted }: SignedInProps) {
         )
     }
     if (phase !== "accepted") return <AuthFrame title="초대 받기">{WAITING}</AuthFrame>
-    if (code && isDelegationToken(code)) return <Delegation code={code} />
-    return <AcceptInvite accountId={accountId} code={code} notice={unreadable ? UNREADABLE : null} onAccepted={onAccepted} />
+    if (invite && isDelegationToken(invite.code)) return <Delegation code={invite.code} />
+    return <AcceptInvite accountId={accountId} invite={invite} notice={unreadable ? UNREADABLE : null} onAccepted={onAccepted} />
 }
 
 /** A grant is switched on by its own page, with a second factor. This one only knows how to sign up with it. */

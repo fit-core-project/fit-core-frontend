@@ -14,7 +14,11 @@ const PROBLEMS: Record<EmailAuthFailure, ProblemText> = {
     code: text("코드가 맞지 않거나 시간이 지났어요", "가장 최근 메일의 코드인지 확인해 주세요. 계속 안 되면 새 코드를 받아 주세요."),
     login: text("이메일이나 비밀번호가 맞지 않아요", "다시 확인해 주세요. 소셜 계정으로 가입했다면 그 버튼으로 로그인해 주세요."),
     invitationRequired: text("초대가 필요해요", "받은 초대 링크를 다시 열거나 코드를 붙여 넣어 주세요."),
-    invitationInvalid: text("쓸 수 없는 초대예요", "이미 썼거나 기간이 끝났을 수 있어요. 초대한 분에게 새 링크를 받아 주세요."),
+    // A trainer without a free seat gives the same answer as a dead invitation, and the invitation is still good then.
+    invitationInvalid: text(
+        "이 초대로 가입하지 못했어요",
+        "이미 썼거나 기간이 끝났거나, 트레이너의 정원이 찼을 수 있어요. 만들어진 계정은 없어요. 초대한 분에게 확인한 뒤 같은 링크로 다시 시도하거나 새 링크를 받아 주세요.",
+    ),
     invitationUnavailable: text("지금은 가입할 수 없어요", "초대를 확인하지 못했어요. 만들어진 계정은 없어요. 잠시 뒤 다시 시도해 주세요."),
     registered: text("이미 가입한 이메일이에요", "이 이메일로 로그인해 주세요. 비밀번호를 잊었다면 다시 정할 수 있어요."),
     linked: text("이미 이메일 로그인이 있어요", "이 계정에는 이메일 로그인을 하나만 둘 수 있어요."),

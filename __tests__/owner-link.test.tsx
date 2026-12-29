@@ -1188,7 +1188,7 @@ describe("in the real profile", () => {
     const openProfile = async () => {
         const { default: Profile } = await import("@/app/my/profile/Profile")
         // The profile's own list is out of date on purpose: only the server's status counts.
-        const person = { name: "이름", nickname: "별명", email: ME, profileImageUrl: null, linkedProviders: [...ALL] }
+        const person = { name: "이름", nickname: "별명", email: ME, profileImageUrl: null, linkedProviders: [...ALL, "email"] }
         await open(<Profile profile={person as never} logout={() => {}} onEdit={() => {}} />)
     }
 

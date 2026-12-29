@@ -135,7 +135,7 @@ const CODE_MESSAGE: Record<string, Message> = {
     MFA_NOT_ENROLLED: { title: "인증 앱 등록이 필요해요", body: "인증 앱 등록부터 다시 시작하세요." },
     DELEGATION_REQUIRED: { title: "지금 쓸 수 있는 권한이 없어요", body: "권한이 끝났을 수 있어요. 소유자에게 새 초대를 요청하세요." },
     DELEGATION_BUSY: { title: "잠시 후 다시 시도하세요", body: "다른 요청과 겹쳤어요. 바뀐 내용은 없어요." },
-    INVITE_EMAIL_MISMATCH: { title: "초대받은 이메일의 계정이 아니에요", body: "로그아웃한 뒤 초대받은 이메일로 로그인하고 받은 링크를 다시 여세요." },
+    INVITE_EMAIL_MISMATCH: { title: "초대받은 이메일의 계정이 아니에요", body: "초대받은 주소로 인증한 계정으로 로그인하세요. 소셜로 가입했다면 마이에서 그 주소를 이메일 로그인 수단으로 추가하고 인증한 후 초대 링크를 다시 열어 주세요." },
     INVITE_INVALID: { title: "쓸 수 없는 초대예요", body: "이미 썼거나 취소된 초대일 수 있어요. 소유자에게 새 초대를 요청하세요." },
     INVITE_EXPIRED: { title: "초대가 끝났어요", body: "초대는 24시간 동안만 쓸 수 있어요. 소유자에게 새 초대를 요청하세요." },
     REAUTH_REQUIRED: { title: "다시 로그인해 주세요", body: "로그아웃한 뒤 다시 로그인하고 받은 링크를 다시 여세요." },

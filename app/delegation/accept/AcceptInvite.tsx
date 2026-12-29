@@ -166,7 +166,7 @@ function SignInFirst({ token }: { token: string }) {
         <div className="flex flex-col gap-4">
             <div>
                 <h2 className="text-title-sm font-bold text-ink">초대받은 이메일로 로그인하세요</h2>
-                <p className="mt-1 text-body-sm text-ink">안전을 위해 초대는 저장하지 않아요. 로그인하거나 가입한 뒤 받은 링크를 다시 열어 주세요.</p>
+                <p className="mt-1 text-body-sm text-ink">초대받은 주소를 이메일 로그인 수단으로 인증해야 해요. 소셜로 가입했다면 마이에서 해당 이메일을 추가해 주세요. 초대 링크는 저장하지 않아요. 로그인하거나 가입한 뒤 받은 링크를 다시 열어 주세요.</p>
             </div>
             <div className="flex flex-col gap-2 sm:flex-row">
                 <ButtonLink href={buildLoginUrl(ACCEPT_PATH)} variant="primary" size="lg" className="sm:flex-1">

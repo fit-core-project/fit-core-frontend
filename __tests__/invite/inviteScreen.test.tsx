@@ -100,6 +100,21 @@ describe("without a login", () => {
         expect(text()).toContain("트레이너로 초대받았어요")
     })
 
+    it.each(["pasted", "opened"])("asks about the same invitation again when it is %s once more", async (how) => {
+        answers[`POST ${PREVIEW}`] = { status: 404, data: { code: "INVITATION_INVALID" } }
+        await open(`/invite#code=${CODE}`)
+        answers[`POST ${PREVIEW}`] = { status: 200, data: preview() }
+        if (how === "opened") {
+            await act(async () => openHash(`#code=${CODE}`))
+            await settle()
+        } else {
+            await typeInto("초대 링크 또는 코드", CODE)
+            await submit("다른 초대 확인")
+        }
+        expect(bodiesSentTo(`POST ${PREVIEW}`)).toEqual([{ code: CODE }, { code: CODE }])
+        button("가입하고 초대 받기 → /signup")
+    })
+
     it.each<[string, Reply]>([
         ["is offline", "offline"],
         ["has no invitations", { status: 404 }],
@@ -234,7 +249,13 @@ describe("a member who is signed in", () => {
         await press(ACCEPT_BUTTON)
         expect(text()).toContain(title)
         expect(buttons(ACCEPT_BUTTON)).toEqual([])
-        button("다른 초대 확인")
+        // The same invitation starts over as well. It is still not accepted without a tap.
+        server[CLAIM] = () => linked
+        await typeInto("초대 링크 또는 코드", CODE)
+        await submit("다른 초대 확인")
+        expect(countOf(CLAIM)).toBe(1)
+        await press(ACCEPT_BUTTON)
+        expect(text()).toContain("연결됐어요")
     })
 
     it("asks nothing about reservations before it has read the link, and shows a link opened during a request instead of its result", async () => {

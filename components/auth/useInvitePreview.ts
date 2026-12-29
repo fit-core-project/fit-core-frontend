@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react"
 import { invitationApi, inviteProblem, type InvitePreview, type InviteProblem } from "@/lib/invite/invitationApi"
-import { isDelegationToken } from "@/lib/invite/inviteCode"
+import { isDelegationToken, type HeldInvite } from "@/lib/invite/inviteCode"
 
 export type PreviewState =
     | { status: "loading" }
@@ -11,12 +11,12 @@ export type PreviewState =
     /** No code, or a token the invitation server does not know. */
     | { status: "none" }
 
-/** Asks what the code is good for, without using it up. `accountId`: who is signed in, or null. */
-export function useInvitePreview(code: string | null, accountId: string | null): { state: PreviewState; retry: () => void } {
+/** Asks what the code is good for, without using it up, each time it comes in. `accountId`: who is signed in, or null. */
+export function useInvitePreview(invite: HeldInvite | null, accountId: string | null): { state: PreviewState; retry: () => void } {
     const [attempt, setAttempt] = useState(0)
     const [settled, setSettled] = useState<{ key: string; state: PreviewState } | null>(null)
-    const asked = code !== null && !isDelegationToken(code) ? code : null
-    const key = JSON.stringify([asked, accountId, attempt])
+    const asked = invite !== null && !isDelegationToken(invite.code) ? invite.code : null
+    const key = JSON.stringify([invite?.turn, accountId, attempt])
 
     useEffect(() => {
         if (asked === null) return

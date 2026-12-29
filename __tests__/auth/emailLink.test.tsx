@@ -160,7 +160,7 @@ describe("taking it away", () => {
 
     it("keeps it when it is the login in use", async () => {
         server[REMOVE] = () => {
-            throw status(409, { code: "UNLINK_FORBIDDEN" })
+            throw status(403, { code: "UNLINK_FORBIDDEN" })
         }
         await open()
         await press("이메일 연결 해제")

@@ -16,7 +16,7 @@ import { ACCEPT_UNKNOWN, TRAINER_ACCEPT_UNKNOWN } from "@/components/auth/invite
 import { useInvitePreview } from "@/components/auth/useInvitePreview"
 import { Button, ButtonLink, Notice, Skeleton, Surface } from "@/components/ui"
 import { invitationApi, inviteProblem, type InvitationKind, type InviteFailure, type InviteProblem } from "@/lib/invite/invitationApi"
-import { dropInvite, forgetInviteVisit, readInviteVisit, type InviteVisit } from "@/lib/invite/inviteCode"
+import { dropInvite, forgetInviteVisit, readInviteVisit, type HeldInvite, type InviteVisit } from "@/lib/invite/inviteCode"
 import { useAuthStore } from "@/store/authStore"
 import type { Accepted } from "./InviteDone"
 
@@ -31,23 +31,24 @@ interface Offer {
 
 interface AcceptInviteProps {
     accountId: string
-    code: string | null
+    invite: HeldInvite | null
     /** Shown above everything else, for a link that could not be read. */
     notice: ReactNode
     onAccepted: (accepted: Accepted) => void
 }
 
 /** For somebody who is signed in. What they opened comes before what their sign-up reserved. */
-export default function AcceptInvite({ accountId, code, notice, onAccepted }: AcceptInviteProps) {
+export default function AcceptInvite({ accountId, invite, notice, onAccepted }: AcceptInviteProps) {
+    const code = invite?.code ?? null
     const pending = useAccountResource(accountId, invitationApi.pending)
-    const { state, retry } = useInvitePreview(code, accountId)
+    const { state, retry } = useInvitePreview(invite, accountId)
     const [visit] = useState(readInviteVisit)
     const [turn, setTurn] = useState(0)
 
     const reserved = pending.data ?? []
     const used = state.status === "failed" && state.problem.kind === "invalid"
     // Signing up uses the code up. The link opened once more is invalid then, and the reservation is what it was for.
-    const fromCode = state.status === "ready" && code !== null
+    const fromCode = state.status === "ready" && invite !== null
     const usesReserved = (state.status === "none" || used) && reserved.length > 0
 
     if (state.status === "loading" || (!fromCode && pending.loading && pending.data === null)) {
@@ -62,10 +63,10 @@ export default function AcceptInvite({ accountId, code, notice, onAccepted }: Ac
     }
 
     if (fromCode || usesReserved) {
-        const invite = reserved[turn % Math.max(reserved.length, 1)]
+        const kept = reserved[turn % Math.max(reserved.length, 1)]
         const offer: Offer = fromCode
-            ? { key: code, ...state.preview, accept: (version) => invitationApi.claim(accountId, code, version) }
-            : { key: invite.invitationId, ...invite, accept: (version) => invitationApi.accept(accountId, invite.invitationId, version) }
+            ? { key: `code:${invite.turn}`, ...state.preview, accept: (version) => invitationApi.claim(accountId, invite.code, version) }
+            : { key: kept.invitationId, ...kept, accept: (version) => invitationApi.accept(accountId, kept.invitationId, version) }
         const others = fromCode ? reserved.length : reserved.length - 1
         return (
             <AuthFrame title="초대 받기" line="함께하면 더 꾸준하게.">

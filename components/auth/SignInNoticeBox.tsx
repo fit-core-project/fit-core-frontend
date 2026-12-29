@@ -2,6 +2,7 @@
 
 import { Notice } from "@/components/ui"
 import { readSignInNotice, type SignInNotice } from "@/store/signupState"
+import { problemText } from "./emailCopy"
 
 const NOTICES: Record<SignInNotice, { title: string; body: string }> = {
     demo: {
@@ -16,10 +17,7 @@ const NOTICES: Record<SignInNotice, { title: string; body: string }> = {
         title: "아직 가입하지 않은 계정이에요",
         body: "핏코어는 초대받은 분만 가입할 수 있어요. 받은 초대 링크를 다시 열거나 코드를 붙여 넣어 주세요. 이미 가입했다면 그때 쓴 방법으로 로그인해 주세요.",
     },
-    inviteInvalid: {
-        title: "쓸 수 없는 초대예요",
-        body: "이미 썼거나 기간이 끝났을 수 있어요. 만들어진 계정은 없어요. 초대한 분에게 새 링크를 받아 주세요.",
-    },
+    inviteInvalid: problemText({ kind: "invitationInvalid", retryAfterSec: null }),
     inviteUnavailable: {
         title: "지금은 가입할 수 없어요",
         body: "초대를 확인하지 못했어요. 만들어진 계정은 없고 초대도 그대로예요. 잠시 뒤 초대 링크를 다시 열어 주세요.",

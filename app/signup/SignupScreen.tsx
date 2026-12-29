@@ -7,7 +7,7 @@ import ConsentFields, { focusMissingConsent, isConsentComplete, NO_CONSENT } fro
 import AuthFrame from "@/components/auth/AuthFrame"
 import AuthTabs from "@/components/auth/AuthTabs"
 import { EmailAddressForm, EmailProofForm, ProblemNotice, useRequest } from "@/components/auth/EmailForms"
-import { InvitePreviewCard, InviteProblemNotice, kindOf, mayGoOn } from "@/components/auth/InviteCard"
+import { InvitePreviewCard, kindOf, mayGoOn } from "@/components/auth/InviteCard"
 import InviteCodeForm from "@/components/auth/InviteCodeForm"
 import { SignInNoticeBox } from "@/components/auth/SignInNoticeBox"
 import { useInvitePreview } from "@/components/auth/useInvitePreview"
@@ -15,7 +15,7 @@ import { Button, ButtonLink, Notice } from "@/components/ui"
 import { emailAuthApi, publicProblem, type EmailAuthProblem, type SocialProvider } from "@/lib/auth/emailAuthApi"
 import { finishEmailSignup, leaveForSocialSignup } from "@/lib/auth/handoff"
 import { clearChallenge, readChallenge, saveChallenge, type SavedChallenge } from "@/lib/auth/savedChallenge"
-import { dropInvite, isDelegationToken, useHeldInvite } from "@/lib/invite/inviteCode"
+import { dropInvite, isDelegationToken, useHeldInvite, type HeldInvite } from "@/lib/invite/inviteCode"
 import { INVITE_PATH, LOGIN_PATH, PASSWORD_RESET_PATH } from "@/lib/axios/authRedirect"
 import { useAuthStore } from "@/store/authStore"
 
@@ -26,11 +26,11 @@ const PROVIDERS: readonly SocialProvider[] = ["kakao", "naver", "google"]
 export default function SignupScreen() {
     const token = useAuthStore((state) => state.token)
     const isLoading = useAuthStore((state) => state.isLoading)
-    const code = useHeldInvite()
+    const invite = useHeldInvite()
 
     // Not decided before the login has been checked: one that has ended does not stop anybody from signing up.
     if (token) return isLoading ? null : <AlreadySignedIn />
-    return code ? <WithInvite key={code} code={code} /> : <WithoutInvite />
+    return invite ? <WithInvite key={invite.turn} invite={invite} /> : <WithoutInvite />
 }
 
 /** The login in use is not replaced by an account that is only being made. */
@@ -67,9 +67,10 @@ function WithoutInvite() {
 
 type Step = { name: "methods" } | { name: "address"; email?: string } | ({ name: "proof" } & SavedChallenge)
 
-function WithInvite({ code }: { code: string }) {
+function WithInvite({ invite }: { invite: HeldInvite }) {
+    const { code } = invite
     const isDelegation = isDelegationToken(code)
-    const { state, retry } = useInvitePreview(code, null)
+    const { state, retry } = useInvitePreview(invite, null)
     const [consent, setConsent] = useState(NO_CONSENT)
     const [showError, setShowError] = useState(false)
     const [resumed] = useState(() => readChallenge("signup"))
@@ -149,12 +150,17 @@ function WithInvite({ code }: { code: string }) {
         return (
             <AuthFrame title="초대로 가입" body={INVITE_ONLY} step={invalid ? "invalid" : "checking"}>
                 <AuthTabs current="signup" />
-                {refused ? (
-                    <InviteProblemNotice problem={{ kind: "invalid", retryAfterSec: null }} />
-                ) : (
+                {!refused ? (
                     <InvitePreviewCard state={state} isDelegation={isDelegation} onRetry={retry} />
+                ) : isDelegation ? (
+                    <Notice tone="danger" title="이 초대로 가입하지 못했어요">
+                        초대받은 이메일이 아니거나, 이미 썼거나 기간이 끝났을 수 있어요. 만들어진 계정은 없어요. 같은 링크를 다시 붙여 넣으면 이메일 주소를
+                        바꿀 수 있어요.
+                    </Notice>
+                ) : (
+                    <ProblemNotice problem={{ kind: "invitationInvalid", retryAfterSec: null }} />
                 )}
-                {invalid && <InviteCodeForm submitLabel="다른 초대 확인" />}
+                {invalid && <InviteCodeForm submitLabel={refused ? "초대 다시 확인" : "다른 초대 확인"} />}
             </AuthFrame>
         )
     }
