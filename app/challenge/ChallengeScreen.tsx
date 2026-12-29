@@ -5,6 +5,7 @@ import { RefreshCw, Users } from "lucide-react"
 import { toast } from "sonner"
 import { SignInAgain } from "@/app/trainer/members/SignInAgain"
 import { Button, ButtonLink, EmptyState, Notice, Sheet, Skeleton, ToggleChip } from "@/components/ui"
+import { useLoginKey } from "@/hooks/useLogin"
 import { buildLoginUrl } from "@/lib/axios/authRedirect"
 import { isCanceledError } from "@/lib/axios/requestPolicy"
 import { useAuthStore } from "@/store/authStore"
@@ -22,7 +23,7 @@ import {
 } from "./challengeModel"
 
 export default function ChallengeScreen() {
-    const token = useAuthStore((state) => state.token)
+    const login = useLoginKey()
     const isLoading = useAuthStore((state) => state.isLoading)
 
     return (
@@ -36,7 +37,7 @@ export default function ChallengeScreen() {
                     <LoadingRows />
                 ) : isDemoMode() ? (
                     <SignInAgain returnPath="/challenge" />
-                ) : !token ? (
+                ) : !login ? (
                     <EmptyState
                         icon={<Users aria-hidden />}
                         title="로그인이 필요해요"
@@ -47,8 +48,8 @@ export default function ChallengeScreen() {
                         }
                     />
                 ) : (
-                    // Keyed by session so one account's board can never stay on screen for the next one.
-                    <ChallengeGroups key={token} />
+                    // Keyed by login so one account's board can never stay on screen for the next one.
+                    <ChallengeGroups key={login} />
                 )}
             </div>
         </main>

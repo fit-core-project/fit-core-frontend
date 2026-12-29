@@ -1,8 +1,10 @@
 import axios, {
+    AxiosError,
     AxiosInstance,
     AxiosRequestConfig,
     AxiosRequestHeaders,
     AxiosRequestTransformer,
+    InternalAxiosRequestConfig,
 } from "axios"
 import qs from "qs"
 import { toast } from "sonner"
@@ -19,12 +21,15 @@ import { AiAccessError, isAiNotReady, readinessFeature, requireAllowance } from 
 import { isDemoMode } from "@/utils/demoMode"
 import { isNotEmpty } from "@/lib/utill/DataUtil"
 import { useAuthStore } from "@/store/authStore"
+import { renewAfterRefusal, tokenForRequest } from "@/lib/session/renewal"
+import { isSameAccount, isSameLogin, readStoredLogin } from "@/lib/session/token"
 import { buildLoginUrl, isUnsavedWorkPath, rememberReturnPath } from "@/lib/axios/authRedirect"
 import {
     AUTH_EXPIRED_FLAG,
     isAiRequestUrl,
     isCanceledError,
     isWorkoutSaveRequest,
+    mayRepeatAfterRenewal,
     toApiPath,
     timeoutFor,
 } from "@/lib/axios/requestPolicy"
@@ -117,30 +122,36 @@ const AxiosController: IAxiosController = axios.create({
     onDownloadProgress: () => {},
 })
 
+/** A request sent again after a renewal carries the token the server refused, so it is never sent a third time. */
+type RepeatableConfig = InternalAxiosRequestConfig & { fitcoreRepeatOf?: string }
+
+/** For a request that has no answer to show, like one without a connection. The login is not the reason to give. */
+const withoutAnswer = (config: InternalAxiosRequestConfig) =>
+    new AxiosError("Network Error", AxiosError.ERR_NETWORK, config)
+
 AxiosController.interceptors.request.use(
-    async (config) => {
-        const authStorage = typeof window !== "undefined" ? localStorage.getItem("auth-storage") : null
-        let token: string | null = null
-        if (authStorage) {
-            try {
-                const stored = JSON.parse(authStorage).state?.token
-                if (typeof stored === "string" && stored) token = stored
-            } catch {
-                // Never log a stored session.
-            }
-        }
+    async (config: RepeatableConfig) => {
+        const isPaid = config.method === "post" && isAiRequestUrl(config.url)
+        const token = typeof window === "undefined" ? null : await tokenForRequest().catch(() => {
+            throw isPaid ? new AiAccessError("paidUnavailable") : withoutAnswer(config)
+        })
+        // Signed in as someone else since the first time: the request is not theirs.
+        if (config.fitcoreRepeatOf && !isSameAccount(token, config.fitcoreRepeatOf)) throw withoutAnswer(config)
         if (token) config.headers.Authorization = `Bearer ${token}`
 
-        if (config.method === "post" && isAiRequestUrl(config.url)) {
+        if (isPaid) {
             const session = decodeSession(token)
-            if (isDemoMode() || session?.demo) throw new AiAccessError("paidUnavailable")
+            if (isDemoMode() || !session || session.demo) throw new AiAccessError("paidUnavailable")
             if (!isTrainerEnabled()) throw new AiAccessError("paidUnavailable")
-            if (!session || token !== useAuthStore.getState().token) throw new AiAccessError("paidUnavailable")
+            // A token renewed in the meantime is still the same login. Another account or role is not.
             const requireSameLogin = () => {
-                if (token !== useAuthStore.getState().token || authStorage !== localStorage.getItem("auth-storage") || isDemoMode()) {
+                const stored = readStoredLogin().token
+                if (!isSameLogin(token, useAuthStore.getState().token) || !isSameLogin(token, stored) || isDemoMode()) {
                     throw new AiAccessError("paidUnavailable")
                 }
+                config.headers.Authorization = `Bearer ${stored}`
             }
+            requireSameLogin()
             // The same checks for every role. Only these two queries leave the device before the server allows AI, and
             // an earlier answer is never reused.
             const budget = await AxiosController.get<unknown>("/api/trainer/ai-budget/me", { signal: config.signal })
@@ -204,7 +215,7 @@ function handleSessionExpired() {
     toast.error(SESSION_EXPIRED_MESSAGE, { description: "다시 로그인해 주세요.", id: "session-expired" })
     // Clears token, user and the fit-core-role cookie. The route guard soft-navigates protected
     // pages to /login (the toast survives that); public pages get a delayed hard redirect.
-    useAuthStore.getState().logout()
+    useAuthStore.getState().logout({ expired: true })
     window.setTimeout(() => {
         handlingExpiry = false
         if (window.location.pathname !== "/login") {
@@ -213,7 +224,13 @@ function handleSessionExpired() {
     }, HARD_REDIRECT_DELAY_MS)
 }
 
-// [추가] 응답 인터셉터: 401 발생 시 로그아웃 처리
+/** The token a request was sent with. */
+function sentToken(config: RepeatableConfig | undefined): string | null {
+    const header = config?.headers?.Authorization
+    return typeof header === "string" && header.startsWith("Bearer ") ? header.slice("Bearer ".length) : null
+}
+
+// [추가] 응답 인터셉터: 401이면 로그인을 한 번 갱신하고, 갱신할 수 없을 때만 로그아웃 처리
 AxiosController.interceptors.response.use(
     (response) => response.data, // response.data만 바로 반환하도록 설정하면 편리합니다!
     async (error) => {
@@ -223,18 +240,26 @@ AxiosController.interceptors.response.use(
         if (typeof window !== "undefined" && isAiNotReady(error)) toast.error(AI_NOT_READY_COPY, { id: "ai-not-ready" })
 
         if (error?.response?.status === 401 && typeof window !== "undefined") {
-            error[AUTH_EXPIRED_FLAG] = true
-            const hadToken = Boolean(error.config?.headers?.Authorization)
-            // Workout save, or any call made from the player: keep the token and stay on the page so
-            // the player keeps its payload and offers re-login (see redirectToLogin / isAuthExpiredError).
+            const config: RepeatableConfig | undefined = error.config
+            const sent = sentToken(config)
             // Readiness: an older server can answer 401 for a route it does not have, which says nothing about the login.
-            const keepSession =
-                error.config?.url === AI_READINESS_PATH ||
-                isWorkoutSaveRequest(error.config?.method, error.config?.url) ||
-                isUnsavedWorkPath(window.location.pathname)
-            if (hadToken && !keepSession) {
-                handleSessionExpired()
+            if (config && sent && config.url !== AI_READINESS_PATH) {
+                const outcome = config.fitcoreRepeatOf ? "ended" : await renewAfterRefusal(sent)
+                if (outcome === "renewed" && mayRepeatAfterRenewal(config)) {
+                    const again: RepeatableConfig = { ...config, fitcoreRepeatOf: sent }
+                    return AxiosController.request(again)
+                }
+                // The login goes on, or that is not certain. Asking to sign in again would be wrong; the caller lets the
+                // member try again.
+                if (outcome === "renewed" || outcome === "unavailable") return Promise.reject(withoutAnswer(config))
+
+                // Workout save, or any call made from the player: keep the token and stay on the page so
+                // the player keeps its payload and offers re-login (see redirectToLogin / isAuthExpiredError).
+                const keepSession = isWorkoutSaveRequest(config.method, config.url) || isUnsavedWorkPath(window.location.pathname)
+                // An answer about an earlier login must not end the one in use.
+                if (!keepSession && readStoredLogin().token === sent) handleSessionExpired()
             }
+            error[AUTH_EXPIRED_FLAG] = true
         }
         return Promise.reject(error)
     }

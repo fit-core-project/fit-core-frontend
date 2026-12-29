@@ -2,8 +2,8 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { Button, ButtonLink, EmptyState, Notice, Skeleton, ToggleChip } from "@/components/ui"
+import { useLoginKey } from "@/hooks/useLogin"
 import { buildLoginUrl } from "@/lib/axios/authRedirect"
-import { useAuthStore } from "@/store/authStore"
 import { isDemoMode } from "@/utils/demoMode"
 import { SignInAgain } from "../members/SignInAgain"
 import MemberShares from "./MemberShares"
@@ -14,7 +14,7 @@ import { shareErrorText } from "./shareText"
 const subscribeNever = () => () => {}
 
 export default function SharesClient() {
-    const token = useAuthStore((state) => state.token)
+    const login = useLoginKey()
     // Token and demo flag live in localStorage, so the first render must match the server's.
     const mounted = useSyncExternalStore(subscribeNever, () => true, () => false)
 
@@ -27,7 +27,7 @@ export default function SharesClient() {
                 </header>
                 {!mounted ? (
                     <Skeleton className="h-40 rounded-panel" />
-                ) : !token ? (
+                ) : !login ? (
                     <EmptyState
                         title="로그인이 필요해요"
                         action={<ButtonLink href={buildLoginUrl("/trainer/shares")}>로그인하기</ButtonLink>}
@@ -36,7 +36,7 @@ export default function SharesClient() {
                     <SignInAgain returnPath="/trainer/shares" />
                 ) : (
                     // A different account starts from a clean screen.
-                    <AccountShares key={token} />
+                    <AccountShares key={login} />
                 )}
             </div>
         </main>

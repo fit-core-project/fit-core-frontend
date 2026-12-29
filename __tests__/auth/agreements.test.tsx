@@ -171,6 +171,7 @@ const fakeWindow = Object.assign(new FakeTarget(), {
     history: { state: null, replaceState: vi.fn(() => void (nav.search = "")) },
     location: {
         reload,
+        hash: "",
         get pathname() {
             return nav.pathname
         },
@@ -279,7 +280,7 @@ beforeEach(() => {
         Object.assign(nav, { pathname, search: search && `?${search}` })
         root?.render(<App />)
     })
-    agreement.useAgreementStore.setState({ token: null, phase: "checking", notice: null, round: 0 })
+    agreement.useAgreementStore.setState({ login: null, phase: "checking", notice: null, round: 0 })
     vi.spyOn(console, "warn").mockImplementation(() => {})
     signIn(ME)
 })

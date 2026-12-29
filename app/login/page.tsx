@@ -18,6 +18,7 @@ import {
 import { getBackendBaseUrl } from "@/utils/backendBaseUrl"
 import { Notice, cx } from "@/components/ui"
 import { rememberOAuthIntent } from "@/utils/oauthIntent"
+import { isTokenExpired } from "@/lib/session/token"
 import { consumeReturnPath, peekReturnPath, readReturnPathFromSearch, rememberReturnPath } from "@/lib/axios/authRedirect"
 import ConsentFields, { NO_CONSENT, focusMissingConsent, isConsentComplete } from "./ConsentFields"
 
@@ -57,9 +58,10 @@ export default function LoginPage() {
     const { title, body } = MODES.find(({ id }) => id === mode)!
 
     // Already logged in and sent here with a return path (e.g. /admin after a browser restart):
-    // go straight back. The role cookie was re-set on rehydrate.
+    // go straight back. The role cookie was re-set on rehydrate, or by the renewal that comes first for an expired
+    // token. With that one there is no cookie, so /admin would send the member straight back here.
     useEffect(() => {
-        if (isLoading || !token) return
+        if (isLoading || !token || isTokenExpired(token)) return
         const fromQuery = readReturnPathFromSearch(window.location.search)
         if (!fromQuery) return
         consumeReturnPath()

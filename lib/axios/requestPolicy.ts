@@ -39,6 +39,24 @@ export function isWorkoutSaveRequest(method: string | undefined | null, url: str
     return path === "/api/workouts"
 }
 
+const REPEATABLE_METHODS = new Set(["get", "head", "options", "put", "delete"])
+
+/**
+ * Whether a request the server refused with 401 may be sent once more with a renewed login. Only when a second one cannot
+ * do anything twice: reads, PUT, DELETE, and bodies with the `requestId` the server recognizes a repeat by. Never an AI
+ * call, which can cost money.
+ */
+export function mayRepeatAfterRenewal({ method, url, data }: Pick<AxiosRequestConfig, "method" | "url" | "data">): boolean {
+    if (isAiRequestUrl(url)) return false
+    if (REPEATABLE_METHODS.has((method ?? "get").toLowerCase())) return true
+    try {
+        const body = (typeof data === "string" ? JSON.parse(data) : data) as { requestId?: unknown } | null | undefined
+        return typeof body?.requestId === "string" && body.requestId !== ""
+    } catch {
+        return false
+    }
+}
+
 /**
  * Per-request config for AI calls: longer timeout plus an optional AbortSignal.
  * Usage: AxiosController.post(url, body, aiRequestConfig({ signal: controller.signal }))

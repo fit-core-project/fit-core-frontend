@@ -11,7 +11,7 @@ import { useAccountResource } from "@/app/trainer/useAccountResource"
 /** Only for the account the server confirmed as the owner. The sandbox checks again before it opens. */
 export default function SandboxEntry() {
     const owner = useOwnerLogin()
-    return owner && <EntryLink key={owner.token} owner={owner} />
+    return owner && <EntryLink key={owner.accountId} owner={owner} />
 }
 
 /** Hidden until the server says that it has the sandbox, and on any failure. */

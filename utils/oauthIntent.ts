@@ -55,6 +55,18 @@ function subjectOf(token: string | null): string | null {
 
 export type OAuthCallback = "login" | "linked" | "linkFailed" | "loginFailed" | "accountKept"
 
+/**
+ * For a callback with a one-time code: why to refuse it whatever account it is for, or null to go on. Using a code
+ * replaces the session cookie of the login in use, so this comes first. The account is checked with its token afterwards.
+ */
+export function refusedBeforeExchange(callback: { mode: string | null; error: string | null; signedIn: boolean }): OAuthCallback | null {
+    const { mode, error, signedIn } = callback
+    const intent = readOAuthIntent()
+    if (mode === "link" || intent === "link") return !error && mode === "link" && signedIn ? null : "linkFailed"
+    if (error) return "loginFailed"
+    return signedIn && intent !== "login" ? "accountKept" : null
+}
+
 /** Decides whether a callback may replace the stored login. Only "login" and "linked" may store its token. */
 export function resolveOAuthCallback(callback: {
     token: string | null

@@ -6,20 +6,10 @@ import { decodeSession } from "@/app/trainer/session"
 import { isDemoMode } from "@/utils/demoMode"
 import { EmptyState } from "@/components/ui"
 import { useAuthStore } from "@/store/authStore"
-import { jwtDecode } from "jwt-decode"
 import { toast } from "sonner"
 import { buildLoginUrl, consumeManualLogout, isProtectedPath, isUnsavedWorkPath, rememberReturnPath } from "@/lib/axios/authRedirect"
-
-const isTokenExpired = (token: string): boolean => {
-    if (!token) return true
-    try {
-        const decoded = jwtDecode<{ exp?: number }>(token)
-        if (typeof decoded.exp !== "number") return false
-        return decoded.exp < Math.floor(Date.now() / 1000)
-    } catch {
-        return true
-    }
-}
+import { keepSession } from "@/lib/session/renewal"
+import { isSameLogin, isTokenExpired, readStoredLogin } from "@/lib/session/token"
 
 function currentReturnPath(pathname: string): string {
     if (typeof window === "undefined") return pathname
@@ -28,6 +18,7 @@ function currentReturnPath(pathname: string): string {
 
 export default function AuthProvider({ children }: { children: React.ReactNode }) {
     const token = useAuthStore((state) => state.token)
+    const renewable = useAuthStore((state) => state.renewable)
     const isLoading = useAuthStore((state) => state.isLoading)
     const clearToken = useAuthStore((state) => state.clearToken)
     const router = useRouter()
@@ -37,13 +28,13 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
     // A restored document must not repaint another session's protected content.
     useEffect(() => {
         const sync = () => {
-            let persisted: string | null
-            try {
-                persisted = JSON.parse(localStorage.getItem("auth-storage") ?? "null")?.state?.token ?? null
-            } catch {
-                return
-            }
-            if (persisted !== useAuthStore.getState().token) {
+            const stored = readStoredLogin()
+            const { token: shown, renewable: shownRenewable, continueLogin } = useAuthStore.getState()
+            // Another tab renewed this login, or learned that it cannot be renewed: go on with everything on screen.
+            if (stored.token && isSameLogin(stored.token, shown)) {
+                if (stored.token !== shown || stored.renewable !== shownRenewable) continueLogin(stored.token, stored.renewable)
+                document.documentElement.style.visibility = ""
+            } else if (stored.token !== shown) {
                 document.documentElement.style.visibility = "hidden"
                 window.location.reload()
             } else {
@@ -69,6 +60,8 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
         }
     }, [])
 
+    useEffect(() => keepSession(), [])
+
     // 하이드레이션 에러 방지 (클라이언트 사이드 렌더링 확인)
     const [isMounted, setIsMounted] = useState(false)
 
@@ -85,7 +78,8 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
 
         // 1. 만료된 토큰은 정리하고 로그인으로 보낸다(돌아올 경로 기억).
         // The workout player is exempt: it keeps its payload and offers re-login when saving fails.
-        if (token && isTokenExpired(token) && !isUnsavedWorkPath(pathname)) {
+        // A login that can be renewed has not ended with its token, and a callback is about to bring a new one.
+        if (token && !renewable && isTokenExpired(token) && !isUnsavedWorkPath(pathname) && !pathname.startsWith("/oauth2/")) {
             const returnPath = isProtectedPath(pathname) ? currentReturnPath(pathname) : null
             rememberReturnPath(returnPath)
             toast.error("로그인이 만료됐어요", { description: "다시 로그인해 주세요.", id: "session-expired" })
@@ -106,7 +100,7 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
             rememberReturnPath(returnPath)
             router.replace(buildLoginUrl(returnPath))
         }
-    }, [pathname, token, isLoading, clearToken, router, isMounted])
+    }, [pathname, token, renewable, isLoading, clearToken, router, isMounted])
 
     // 마운트되기 전에는 아무것도 렌더링하지 않습니다.
     if (!isMounted) {

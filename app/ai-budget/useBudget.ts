@@ -1,16 +1,16 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 import { classifyTrainerError, type TrainerErrorKind } from "@/app/trainer/errors"
 import { isTrainerEnabled } from "@/app/trainer/flag"
 import {
-    decodeSession,
     readRequestAccountId,
     resolveGate,
     subscribeAccount,
     type TrainerGate,
     type TrainerSession,
 } from "@/app/trainer/session"
+import { useSignedIn } from "@/hooks/useLogin"
 import { useAuthStore } from "@/store/authStore"
 import { isDemoMode } from "@/utils/demoMode"
 import type { BudgetLoader } from "./budgetApi"
@@ -79,13 +79,12 @@ export function resolveView<T>(enabled: boolean, gate: TrainerGate, outcome: Out
 /**
  * One budget for the signed-in account, in component state only: nothing is written to storage or a shared cache.
  * `load` must be a module-level constant. An answer counts only for the login and reload it was requested for, so a
- * new token, another account or `reload()` locks the screen until the server has answered again.
+ * new login, another account or `reload()` locks the screen until the server has answered again.
  */
 export function useBudget<T>(load: BudgetLoader<T>): { view: BudgetView<T>; reload: () => void } {
     const enabled = isTrainerEnabled()
-    const token = useAuthStore((state) => state.token)
     const isLoading = useAuthStore((state) => state.isLoading)
-    const session = useMemo(() => decodeSession(token), [token])
+    const session = useSignedIn()
     const requestAccountId = useSyncExternalStore(subscribeAccount, readRequestAccountId, () => null)
     const demoMode = useSyncExternalStore(subscribeAccount, isDemoMode, () => false)
     const [attempt, setAttempt] = useState(0)

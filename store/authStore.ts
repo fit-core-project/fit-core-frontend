@@ -1,11 +1,13 @@
 // store/authStore.ts
 import { create } from "zustand"
-import { persist, createJSONStorage } from "zustand/middleware"
+import { persist, createJSONStorage, type StateStorage } from "zustand/middleware"
 import { jwtDecode, JwtPayload } from "jwt-decode"
 import { runAccountCutover } from "@/utils/accountCutover"
 import { purgeObsoleteDemoData } from "@/store/obsoleteDemoSession"
 import { forgetJoinedHere, rememberSignInNotice } from "@/store/signupState"
 import { buildRoleCookie, CLEAR_ROLE_COOKIE } from "@/lib/axios/authRedirect"
+import { requestLogout } from "@/lib/session/sessionApi"
+import { AUTH_STORAGE_KEY, isSameAccount, serverNow } from "@/lib/session/token"
 import {
     adoptLoginNamedOwner,
     backfillAccountOwner,
@@ -14,8 +16,6 @@ import {
     forgetAccountData,
 } from "@/utils/accountScopedStorage"
 import { clearSupplementChat } from "@/utils/supplementChatStorage"
-
-const AUTH_STORAGE_KEY = "auth-storage"
 
 interface FitCoreJwt extends JwtPayload {
     auth: string
@@ -38,14 +38,30 @@ interface UserInfo {
 export interface LogoutOptions {
     /** The account was withdrawn: also drop its in-progress workout and failed-save backup. */
     withdrawn?: boolean
+    /**
+     * The server ended this login, nobody signed out. A cookie it no longer accepts is left alone then: another tab may
+     * have just signed in and replaced it.
+     */
+    expired?: boolean
 }
 
 interface AuthState {
     token: string | null
     user: UserInfo | null
+    /**
+     * This login came with a refresh cookie, so an expired token can be replaced (lib/session/renewal). False for every
+     * login from before that, which ends when its token does.
+     */
+    renewable: boolean
+    /** Goes up with every sign-in on this page, never with a renewed token. In memory only. */
+    loginId: number
     isLoading: boolean // 추가: 초기화 여부 체크
     setIsLoading: (loading: boolean) => void
-    setToken: (token: string) => void
+    /** A sign-in. A renewed token of the login in use goes to `continueLogin`. */
+    setToken: (token: string, options?: { renewable?: boolean }) => void
+    /** The login in use with a newer token, or one that can no longer be renewed. False for another account: nothing changes. */
+    continueLogin: (token: string, renewable: boolean) => boolean
+    /** Also ends the session on the server and its refresh cookie. */
     logout: (options?: LogoutOptions) => void
     clearToken: () => void
 }
@@ -83,12 +99,36 @@ function sessionUser(decoded: FitCoreJwt): UserInfo {
 
 function writeRoleCookie(decoded: FitCoreJwt) {
     if (typeof document === "undefined") return
-    document.cookie = buildRoleCookie(decoded.auth ?? "", decoded.exp)
+    document.cookie = buildRoleCookie(decoded.auth ?? "", decoded.exp, serverNow())
 }
 
 function clearRoleCookie() {
     if (typeof document === "undefined") return
     document.cookie = CLEAR_ROLE_COOKIE
+}
+
+/** The same object while nothing in it changed, because caches and effects belong to it. */
+function keepUser(previous: UserInfo | null, next: UserInfo): UserInfo {
+    const unchanged = previous !== null && (Object.keys(next) as (keyof UserInfo)[]).every((key) => previous[key] === next[key])
+    return unchanged ? previous : next
+}
+
+/**
+ * Writes only what this tab changed. Zustand saves the whole login on every update, `isLoading` included, and a tab that
+ * has not heard of a renewal or a logout yet would put its old token back for all tabs.
+ */
+function savedByChange(storage: Storage): StateStorage {
+    let known: string | null = null
+    return {
+        getItem: (name) => (known = storage.getItem(name)),
+        setItem: (name, value) => {
+            // An emptied storage has nothing newer to protect.
+            if (value === known && storage.getItem(name) !== null) return
+            storage.setItem(name, value)
+            known = value
+        },
+        removeItem: (name) => storage.removeItem(name),
+    }
 }
 
 /**
@@ -121,16 +161,28 @@ runAccountCutover()
 
 export const useAuthStore = create<AuthState>()(
     persist(
-        (set) => ({
+        (set, get) => ({
             token: null,
             user: null,
+            renewable: false,
+            loginId: 0,
             isLoading: true, // 처음엔 true로 설정 (초기화 중)
             setIsLoading: (loading) => set({ isLoading: loading }),
-            setToken: (token: string) => {
+            setToken: (token, { renewable = false } = {}) => {
                 const decoded = readSession(token)
+                // A login without a cookie of its own must not leave the last one's behind.
+                if (!renewable && get().renewable) requestLogout()
                 applyLoginToDeviceData(decoded)
                 writeRoleCookie(decoded)
-                set({ token, user: sessionUser(decoded) })
+                set(({ loginId }) => ({ token, renewable, user: sessionUser(decoded), loginId: loginId + 1 }))
+            },
+            continueLogin: (token, renewable) => {
+                if (!isSameAccount(get().token, token)) return false
+                const decoded = readSession(token)
+                bindAccountLogin(decoded.sub, accountIdOf(decoded))
+                writeRoleCookie(decoded)
+                set(({ user }) => ({ token, renewable, user: keepUser(user, sessionUser(decoded)) }))
+                return true
             },
             // Keeps the in-progress workout and failed-save backup (owned by the account, see
             // utils/accountScopedStorage) so the same account can resume after logging in again.
@@ -142,25 +194,30 @@ export const useAuthStore = create<AuthState>()(
                     forgetAccountData()
                 }
                 clearRoleCookie()
-                set({ token: null, user: null })
+                const endOnServer = options?.expired !== true || get().renewable
+                set({ token: null, user: null, renewable: false })
+                if (endOnServer) requestLogout()
             },
             clearToken: () => {
                 clearRoleCookie()
-                set({ token: null })
+                set({ token: null, renewable: false })
             },
         }),
         {
             name: AUTH_STORAGE_KEY,
-            storage: createJSONStorage(() => localStorage),
+            storage: createJSONStorage(() => savedByChange(localStorage)),
             // 초기화 시점에 isLoading을 true로 유지하기 위해 부분적으로만 저장할 수도 있음
-            partialize: (state) => ({ token: state.token, user: state.user }),
+            partialize: (state) => ({ token: state.token, user: state.user, renewable: state.renewable }),
             merge: (persisted, current) => {
-                const token = (persisted as { token?: string } | null)?.token
-                if (!token) return { ...current, token: null, user: null }
+                const { token, renewable } = (persisted ?? {}) as { token?: string; renewable?: unknown }
+                const signedOut = { ...current, token: null, user: null, renewable: false }
+                if (!token) return signedOut
                 try {
-                    return { ...current, token, user: sessionUser(readSession(token)) }
+                    const user = keepUser(current.user, sessionUser(readSession(token)))
+                    // Absent in a login saved before renewals existed. It never gets one afterwards.
+                    return { ...current, token, user, renewable: renewable === true }
                 } catch {
-                    return { ...current, token: null, user: null }
+                    return signedOut
                 }
             },
             // Re-set the role cookie from the persisted token so /admin (proxy.ts) keeps working

@@ -20,5 +20,5 @@ export function SandboxGate() {
 function OwnerOnly() {
     const owner = useOwnerLogin()
     if (!owner) return <EmptyState title="소유자만 열 수 있어요" body="역할별 화면 테스트는 소유자 계정에서만 할 수 있어요." />
-    return <SandboxHome key={owner.token} owner={owner} />
+    return <SandboxHome key={owner.accountId} owner={owner} />
 }

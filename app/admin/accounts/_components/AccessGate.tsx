@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type R
 import { usePathname } from "next/navigation"
 import { Button, ButtonLink, EmptyState } from "@/components/ui"
 import { buildLoginUrl } from "@/lib/axios/authRedirect"
+import { useLoginKey } from "@/hooks/useLogin"
+import { AUTH_STORAGE_KEY, isRenewalEvent } from "@/lib/session/token"
 import { useAuthStore } from "@/store/authStore"
 import { isDemoMode } from "@/utils/demoMode"
 import { AccessContext, useRemote } from "../_lib/accessSession"
@@ -11,7 +13,6 @@ import { TrainerAdminError, toTrainerAdminError } from "../_lib/trainerAdminApi"
 import trainerAdminApi, { TRAINER_ENABLED } from "../_lib/trainerAdminClient"
 import { failureMessage } from "../_lib/trainerAdminModel"
 
-const AUTH_STORAGE_KEY = "auth-storage"
 const subscribeNever = () => () => {}
 const loadAccess = (signal: AbortSignal) => trainerAdminApi.getAccess(signal)
 
@@ -22,21 +23,21 @@ type AccessGateProps = {
 }
 
 /**
- * Renders children only after GET /api/trainer/me confirms the role for the current token. The JWT role claim is
+ * Renders children only after GET /api/trainer/me confirms the role for the current login. The JWT role claim is
  * never consulted. Flag off, demo mode, no login, errors and unreadable answers all keep the children unmounted.
  */
 export default function AccessGate({ requireAdmin = false, children }: AccessGateProps) {
-    const token = useAuthStore((state) => state.token)
+    const login = useLoginKey()
     const isLoading = useAuthStore((state) => state.isLoading)
     const isDemo = useSyncExternalStore(subscribeNever, isDemoMode, () => false)
 
     if (!TRAINER_ENABLED) return <GateFailure error={new TrainerAdminError("disabled")} />
     if (isLoading) return <GateChecking />
-    if (!token) return <GateFailure error={new TrainerAdminError("unauthenticated")} />
+    if (!login) return <GateFailure error={new TrainerAdminError("unauthenticated")} />
     if (isDemo) return <GateFailure error={new TrainerAdminError("demo")} />
-    // Keyed by token: another account starts from nothing.
+    // Keyed by login: another account starts from nothing, and a renewed token keeps what is on screen.
     return (
-        <VerifiedAccess key={token} requireAdmin={requireAdmin}>
+        <VerifiedAccess key={login} requireAdmin={requireAdmin}>
             {children}
         </VerifiedAccess>
     )
@@ -54,7 +55,9 @@ function VerifiedAccess({ requireAdmin, children }: { requireAdmin: boolean; chi
     // as that account while this tab still shows the old one.
     useEffect(() => {
         const onStorage = (event: StorageEvent) => {
-            if (event.key === null || event.key === AUTH_STORAGE_KEY) recheck()
+            if (event.key !== null && event.key !== AUTH_STORAGE_KEY) return
+            // Checking again unmounts the page, and another tab renews the token every hour.
+            if (!isRenewalEvent(event)) recheck()
         }
         window.addEventListener("storage", onStorage)
         return () => window.removeEventListener("storage", onStorage)

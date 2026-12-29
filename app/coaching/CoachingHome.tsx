@@ -11,6 +11,7 @@ import type { CoachingNotice, CoachingRole, TrainerLink } from "@/app/coaching/c
 import { useCoachingResource } from "@/app/coaching/useCoachingResource"
 import { SignInAgain } from "@/app/trainer/members/SignInAgain"
 import { Button, ButtonLink, EmptyState, Notice, Section, Skeleton, Tag, ToggleChip } from "@/components/ui"
+import { useLoginKey } from "@/hooks/useLogin"
 import { buildLoginUrl } from "@/lib/axios/authRedirect"
 import { useAuthStore } from "@/store/authStore"
 import { isDemoMode } from "@/utils/demoMode"
@@ -26,7 +27,7 @@ function subscribeHash(onChange: () => void): () => void {
 }
 
 export default function CoachingHome() {
-    const token = useAuthStore((state) => state.token)
+    const login = useLoginKey()
     const isLoading = useAuthStore((state) => state.isLoading)
 
     return (
@@ -34,7 +35,7 @@ export default function CoachingHome() {
             <h1 className="page-title">코칭</h1>
             {isLoading ? (
                 <Skeleton className="h-40 rounded-panel" />
-            ) : !token ? (
+            ) : !login ? (
                 <EmptyState
                     title="로그인이 필요해요"
                     body="로그인하면 연결된 상대와 코칭 내용을 볼 수 있어요."
@@ -43,8 +44,8 @@ export default function CoachingHome() {
             ) : isDemoMode() ? (
                 <SignInAgain returnPath="/coaching" />
             ) : (
-                // Remounting on a new token drops the previous account's content.
-                <CoachingContent key={token} />
+                // Remounting on a new login drops the previous account's content.
+                <CoachingContent key={login} />
             )}
         </main>
     )

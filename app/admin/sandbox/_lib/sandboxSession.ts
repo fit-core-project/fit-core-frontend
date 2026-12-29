@@ -1,7 +1,7 @@
 import type { MemberBudget } from "@/app/ai-budget/contract"
 import { ContractError } from "@/app/trainer/contract"
 import type { Capacity, Membership, ParticipationCode } from "@/app/trainer/members/membersApi"
-import { runForAccount, SessionChangedError } from "@/app/trainer/session"
+import { assertAccount, runForAccount, SessionChangedError } from "@/app/trainer/session"
 import { httpStatusOf } from "@/utils/activeWorkout"
 import { sendPersonaRequest } from "./paidRequest"
 import {
@@ -24,11 +24,21 @@ import {
 } from "./sandboxContract"
 import { SandboxNotAppliedError, SandboxRequestError, sendSandboxRequest, type SandboxSend } from "./sandboxTransport"
 
-/** The signed-in owner, as confirmed by the gate. The token stays in memory for as long as the screen is open. */
+/** The signed-in owner, as confirmed by the gate. Kept in memory for as long as the screen is open. */
 export interface OwnerLogin {
     accountId: string
-    token: string
+    /** Or where to get the token that is valid now: the screen stays open longer than one lasts. Asked before every request. */
+    token: string | (() => Promise<string>)
 }
+
+/** Runs `send` as the owner, only while requests still go out as that account. A failed renewal sends nothing. */
+const sendAs = <T>({ accountId, token }: OwnerLogin, send: (token: string) => Promise<T>): Promise<T> =>
+    runForAccount(accountId, async () => {
+        if (typeof token === "string") return send(token)
+        const current = await token()
+        assertAccount(accountId)
+        return send(current)
+    })
 
 /** Why a persona was closed. None of these can be repaired by sending the request again. */
 export type CloseReason = "account" | "unauthorized" | "forbidden" | "notReady" | "notSandboxed"
@@ -145,9 +155,10 @@ export function openPersonaSession({ owner, persona, onClosed, onWrite, send = s
         }
         try {
             const { body, ai } = options
-            const answer = await runForAccount(owner.accountId, () =>
-                send({ method, path, token: owner.token, persona, body, ai, signal: cancel.signal }),
-            )
+            const answer = await sendAs(owner, (token) => {
+                assertOpen()
+                return send({ method, path, token, persona, body, ai, signal: cancel.signal })
+            })
             assertOpen()
             return answer
         } catch (cause) {
@@ -217,6 +228,6 @@ export type SandboxControl = Record<keyof typeof CONTROL, () => Promise<SandboxS
 /** The calls about the sandbox itself. They run as the owner, so they carry no persona. */
 export function createSandboxControl(owner: OwnerLogin, send: SandboxSend = sendSandboxRequest): SandboxControl {
     const call = (action: keyof typeof CONTROL) => (): Promise<SandboxState> =>
-        runForAccount(owner.accountId, async () => parseState(await send({ ...CONTROL[action], token: owner.token, persona: null })))
+        sendAs(owner, async (token) => parseState(await send({ ...CONTROL[action], token, persona: null })))
     return { status: call("status"), prepare: call("prepare"), reset: call("reset") }
 }

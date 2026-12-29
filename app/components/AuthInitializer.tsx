@@ -1,9 +1,8 @@
 "use client"
 
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
 import { useRouter } from "next/navigation"
 import { AxiosError } from "axios"
-import { jwtDecode, JwtPayload } from "jwt-decode"
 import { toast } from "sonner"
 import profileApiClient from "@/lib/api/profile/profileApiClient"
 import { clearOnboardingFlags } from "@/lib/api/profile/onboardingFlag"
@@ -11,6 +10,8 @@ import { useAuthStore } from "@/store/authStore"
 import { checkAgreement, failAgreementCheck, isAgreementAccepted } from "@/store/agreementStore"
 import { forgetJoinedHere, rememberSignInNotice } from "@/store/signupState"
 import { buildLoginUrl, isUnsavedWorkPath, rememberReturnPath } from "@/lib/axios/authRedirect"
+import { renewSession } from "@/lib/session/renewal"
+import { isSameLogin, isTokenExpired, loginKeyOf } from "@/lib/session/token"
 
 /** Answers of GET /api/profile/me that mean this login has no usable account behind it. */
 const REJECTED = [401, 403, 404, 410]
@@ -26,6 +27,8 @@ function onUnsavedWorkPage(): boolean {
 export default function AuthInitializer() {
     const { token, logout, setIsLoading } = useAuthStore()
     const router = useRouter()
+    /** The login that passed. Its later tokens are not asked about again; a check that failed is repeated with the next one. */
+    const checkedRef = useRef<string | null>(null)
 
     useEffect(() => {
         const checkAuth = async () => {
@@ -33,17 +36,18 @@ export default function AuthInitializer() {
                 setIsLoading(false)
                 return
             }
+            const login = loginKeyOf(useAuthStore.getState())
 
             try {
-                const decoded = jwtDecode<JwtPayload>(token)
-                const currentTime = Date.now() / 1000
-
-                // Expired tokens are handled by AuthProvider (toast, return path, player exemption).
+                // Nothing is shown before the renewal has an answer. The new token then starts this check again.
+                // Without one, expired tokens are handled by AuthProvider (toast, return path, player exemption).
                 // Logging out here as well would race it and drop the player's session.
-                if (decoded.exp && decoded.exp < currentTime) {
+                if (isTokenExpired(token)) {
+                    if (useAuthStore.getState().renewable && (await renewSession(token)) === "renewed") return
                     failAgreementCheck(token)
                     return
                 }
+                if (checkedRef.current === login) return
 
                 try {
                     await checkAgreement(token)
@@ -56,6 +60,7 @@ export default function AuthInitializer() {
                 }
                 // Before consent no profile is read, and a server that refuses it for that reason ends no session.
                 if (isAgreementAccepted(token)) await profileApiClient.getMe()
+                checkedRef.current = login
             } catch (error: unknown) {
                 const status = statusOf(error)
                 if (status === undefined) {
@@ -68,11 +73,12 @@ export default function AuthInitializer() {
                 // Signed in again or logged out while this was on its way: the answer is about the previous login.
                 // On a 401 the axios interceptor has already cleared the token itself.
                 const current = useAuthStore.getState().token
-                if (current !== token && !(status === 401 && current === null)) return
+                if (current !== token && !isSameLogin(current, token) && !(status === 401 && current === null)) return
 
                 endRejectedSession(status)
             } finally {
-                setIsLoading(false)
+                // Another token has its own check, and what it opens must wait for that one.
+                if (useAuthStore.getState().token === token) setIsLoading(false)
             }
         }
 
@@ -81,7 +87,7 @@ export default function AuthInitializer() {
             clearOnboardingFlags()
             if (GONE.includes(status)) forgetJoinedHere()
             rememberSignInNotice("account")
-            logout()
+            logout({ expired: true })
             // The axios interceptor already announces a 401 and leaves for /login.
             if (status === 401) return
             toast.error("계정을 확인하지 못했어요", { description: "다시 로그인하거나 새로 가입해 주세요.", id: "session-expired" })

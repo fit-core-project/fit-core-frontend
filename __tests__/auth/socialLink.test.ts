@@ -29,7 +29,7 @@ const { local, session, page, router, toast, http, buttons } = vi.hoisted(() => 
     const page = {
         localStorage: local,
         sessionStorage: session,
-        location: { search: "", pathname: "/oauth2/redirect", href: "" },
+        location: { search: "", hash: "", pathname: "/oauth2/redirect", href: "" },
         history: { state: null, replaceState: vi.fn() },
         addEventListener: () => {},
         removeEventListener: () => {},
