@@ -76,6 +76,9 @@ const day = (value: unknown, field: string): string => matching(value, /^\d{4}-\
 /** A name the screen can do without. */
 const label = (value: unknown): string | null => (typeof value === "string" && value.trim()) || null
 
+/** The weight screen reads its answers with the same guards. */
+export { amount, count, day, flag, label, list, oneOf, optional, record, same, text }
+
 /* Sharing */
 
 const ITEM_TYPES: readonly ShareItemType[] = ["ROUTINE", "WORKOUT", "DIET"]

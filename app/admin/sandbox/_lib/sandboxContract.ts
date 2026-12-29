@@ -12,6 +12,7 @@ import type { Capacity, Membership, MembershipStatus, ParticipationCode } from "
 import type { ParseDietItem } from "@/utils/quicklogDraft"
 import { permits as permitsPt } from "../pt/allow"
 import { permits as permitsRoutines } from "../routines/allow"
+import { permits as permitsWeight } from "../weight/allow"
 
 export const SANDBOX_HEADER = "X-FitCore-Sandbox"
 
@@ -67,12 +68,12 @@ const ALLOWED: Record<ReturnType<typeof personaRole>, Route[]> = {
     MEMBER: [...COMMON, ["GET", PATHS.applications], ["POST", PATHS.applications], ["DELETE", PATHS.application(":id")]],
 }
 
-/** Whole-path match, so an id cannot add a segment, a query or another host. The PT and routine screens list their own. */
+/** Whole-path match, so an id cannot add a segment, a query or another host. The PT, routine and weight screens list their own. */
 export function isAllowed(persona: Persona, method: Method, path: string): boolean {
     const own = ALLOWED[personaRole(persona)].some(
         ([allowed, pattern]) => allowed === method && new RegExp(`^${pattern.replace(":id", "[A-Za-z0-9_-]{1,64}")}$`).test(path),
     )
-    return own || permitsPt(method, path, persona) || permitsRoutines(method, path, persona)
+    return own || [permitsPt, permitsRoutines, permitsWeight].some((permits) => permits(method, path, persona))
 }
 
 function record(value: unknown, field: string): Record<string, unknown> {

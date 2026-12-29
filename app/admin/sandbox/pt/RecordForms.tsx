@@ -32,7 +32,7 @@ interface FormProps<T, B> {
 }
 
 /** Problems are shown from the first attempt on, and nothing is sent while there is one. */
-function useAttempt<T, B>({ problems, body }: Checked<T, B>, ready: boolean, onSave: (body: B) => void) {
+export function useAttempt<T, B>({ problems, body }: Checked<T, B>, ready: boolean, onSave: (body: B) => void) {
     const [tried, setTried] = useState(false)
     const submit = (event: FormEvent) => {
         event.preventDefault()
@@ -131,12 +131,12 @@ export function WorkoutForm({
 const plain = (text: string) => text.toLowerCase().replace(/\s+/g, "")
 
 /** Only a catalog exercise can be picked: the server hides the name of any other one from the trainer. */
-function ExerciseSearch({
+export function ExerciseSearch({
     api,
     error,
     onPick,
 }: {
-    api: PtApi
+    api: Pick<PtApi, "exercises">
     error?: string
     onPick: (exercise: CatalogExercise) => void
 }) {

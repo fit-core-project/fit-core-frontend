@@ -9,6 +9,7 @@ import { PERSONA_LABEL, personaRole } from "../_lib/sandboxContract"
 import type { PersonaSession } from "../_lib/sandboxSession"
 import PtExtension from "../pt"
 import SandboxRoutines from "../routines"
+import SandboxWeight from "../weight"
 import { AiSection } from "./AiSection"
 import { MemberSections } from "./MemberSections"
 import { TrainerSections } from "./TrainerSections"
@@ -75,7 +76,13 @@ function PersonaTabs({ session, tab, onTab }: PersonaScreenProps) {
     const panels: Record<PersonaTab, ReactNode> = {
         // Its partners are the links, so a change there starts it again.
         pt: <PtExtension key={linkChanges} session={session} persona={persona} />,
-        routine: <SandboxRoutines session={session} persona={persona} />,
+        routine: (
+            <div className="page-stack">
+                <SandboxRoutines session={session} persona={persona} />
+                {/* Sharing needs a link, so a change there starts it again too. */}
+                <SandboxWeight key={linkChanges} session={session} persona={persona} />
+            </div>
+        ),
         membership: (
             <div className="page-stack">
                 {personaRole(persona) === "TRAINER" ? (

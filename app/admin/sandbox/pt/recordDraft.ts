@@ -89,6 +89,9 @@ function only<T>(found: Problems<T>): Problems<T> {
     return Object.fromEntries(Object.entries(found).filter(([, text]) => text !== undefined)) as Problems<T>
 }
 
+/** The weight screen checks what was typed the same way. */
+export { between, only, read, upTo }
+
 export function checkWorkout(draft: WorkoutDraft, today: string): Checked<WorkoutDraft, WorkoutSaveRequest> {
     const { date, exercise } = draft
     const sets = read(draft.sets, 1, MAX_SETS)

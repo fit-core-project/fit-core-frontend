@@ -22,7 +22,7 @@ export default function PtExtension({ session, persona }: { session: PersonaSess
 }
 
 /** Two partners can carry the same alias, and then only the day they connected tells them apart. */
-function labelOf(link: TrainerLink, links: readonly TrainerLink[]): string {
+export function labelOf(link: TrainerLink, links: readonly TrainerLink[]): string {
     const twins = links.filter(({ partnerAlias }) => partnerAlias === link.partnerAlias)
     return twins.length > 1 ? `${link.partnerAlias} · ${formatKstDateTime(link.createdAt)} 연결` : link.partnerAlias
 }
