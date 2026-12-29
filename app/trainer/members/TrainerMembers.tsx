@@ -73,7 +73,7 @@ export function TrainerMembers({ accountId, onForbidden }: { accountId: string; 
     const action = useMembershipAction<Decision>(refresh, onForbidden)
     /** Holds the raw code. Component state only: never storage, URL, toast or log. */
     const [issued, setIssued] = useState<ParticipationCode | null>(null)
-    const { view, change, onOpen } = useRosterView("members", members.data !== null && (care.data ?? care.error) !== null)
+    const { view, change, onOpen } = useRosterView("members", members.data !== null && !care.waiting)
     /** Decided by the first answer and then left alone: approving somebody must not change the list under the trainer. */
     const [first, setFirst] = useState<MemberFilter | null>(null)
     if (first === null && members.data) setFirst(firstFilter(members.data))
@@ -256,7 +256,7 @@ function PendingNotice({ rows, filter, onShow }: { rows: readonly Membership[]; 
         <div role="status" className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-control bg-tint py-2 pr-2 pl-4">
             <p className="text-body-sm font-bold text-ink tabular-nums">승인을 기다리는 신청이 {pending}건 있어요</p>
             <Button variant="ghost" onClick={onShow}>
-                신청 확인하기
+                신청 보기
             </Button>
         </div>
     )
@@ -318,8 +318,9 @@ function MemberList({
             {block && shown.some(({ status }) => status === "PENDING") && (
                 <Notice>{block === "full" ? "남은 자리가 없어 지금은 승인할 수 없어요." : "정원이 아직 정해지지 않아 지금은 승인할 수 없어요."}</Notice>
             )}
-            {active && care.loading && !care.data ? (
-                // The order depends on the figures. Rows that jump under a finger are worse than a short wait.
+            {active && care.waiting ? (
+                // The order depends on the figures. Rows that jump under a finger are worse than a short wait. Later on the
+                // rows stay whatever happens, because an open PT panel may hold a write that was not answered yet.
                 <Skeleton className="h-40 w-full" />
             ) : shown.length === 0 ? (
                 <NobodyShown rows={rows} filter={filter} narrowed={view.query.trim() !== "" || careFilter !== "ALL"} onReset={() => change({ query: "", care: "ALL" })} />

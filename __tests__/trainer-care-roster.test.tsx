@@ -264,7 +264,7 @@ describe("/trainer/members", () => {
     it("announces applications and decides on them, and the list stays where it is", async () => {
         await mount(<MembersClient />)
         expect(text()).toContain("승인을 기다리는 신청이 1건 있어요")
-        await press("신청 확인하기")
+        await press("신청 보기")
         expect(button("승인 대기 1").getAttribute("aria-pressed")).toBe("true")
         server["post /api/trainer/members/a-4/approve"] = () => {
             server[MEMBERS] = () => [row("a-1", "link-a", "하늘"), row("a-2", "link-b", "바다"), row("a-3", "link-c", "가람"), row("a-4", "link-d", "신입")]
@@ -314,7 +314,7 @@ describe("/trainer/members", () => {
         expect(listed()).toHaveLength(3)
     })
 
-    it.each([404, 500])("still manages members when the figures fail with %i, also under a filter", async (code) => {
+    it.each([401, 404, 500])("still manages members when the figures fail with %i, also under a filter", async (code) => {
         await mount(<MembersClient />)
         await press("확인 필요 2명")
         server[CARE] = () => {
@@ -331,6 +331,8 @@ describe("/trainer/members", () => {
         server[CARE] = late.answer
         await press("요약 다시 불러오기")
         expect(text()).not.toMatch(/최근 7일|잔여/)
+        // The rows stay: one of them may be open with something unanswered in it.
+        expect(listed()).toHaveLength(3)
         late.resolve(care(raw("link-a", "하늘", { attention: ["LOW_PT"] })))
         await settle()
         expect(text()).toContain("최근 7일 3회")

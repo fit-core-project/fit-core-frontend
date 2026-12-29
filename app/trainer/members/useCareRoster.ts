@@ -11,6 +11,8 @@ export interface CareResource {
     data: CareRoster | null
     error: TrainerErrorKind | null
     loading: boolean
+    /** Nothing has been answered yet, good or bad. */
+    waiting: boolean
     reload: () => void
 }
 
@@ -20,7 +22,7 @@ export interface CareResource {
  * and after a failure only when the trainer asks. `onForbidden` must be a stable reference.
  */
 export function useCareRoster(accountId: string, onForbidden: () => void): CareResource {
-    const [state, setState] = useState<Omit<CareResource, "reload">>({ data: null, error: null, loading: true })
+    const [state, setState] = useState<Omit<CareResource, "reload">>({ data: null, error: null, loading: true, waiting: true })
     const [version, setVersion] = useState(0)
 
     useEffect(() => {
@@ -28,12 +30,12 @@ export function useCareRoster(accountId: string, onForbidden: () => void): CareR
         let cancelled = false
         careApi.getRoster(accountId).then(
             (data) => {
-                if (!cancelled && document.visibilityState !== "hidden") setState({ data, error: null, loading: false })
+                if (!cancelled && document.visibilityState !== "hidden") setState({ data, error: null, loading: false, waiting: false })
             },
             (cause: unknown) => {
                 if (cancelled || document.visibilityState === "hidden") return
                 const error = classifyTrainerError(cause)
-                setState({ data: null, error, loading: false })
+                setState({ data: null, error, loading: false, waiting: false })
                 if (error === "forbidden") onForbidden()
             },
         )
@@ -56,7 +58,7 @@ export function useCareRoster(accountId: string, onForbidden: () => void): CareR
     useEffect(() => {
         if (state.error !== null) return
         const reset = () => {
-            setState({ data: null, error: null, loading: true })
+            setState((current) => ({ ...current, data: null, error: null, loading: true }))
             setVersion((current) => current + 1)
         }
         document.addEventListener("visibilitychange", reset)
