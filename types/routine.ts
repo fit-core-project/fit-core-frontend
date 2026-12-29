@@ -14,6 +14,34 @@ export type StatusReasonCode =
     | "ai_disabled"
     | "unknown_ai_error"
 
+export type WeightConfidence = "HIGH" | "MEDIUM" | "LOW"
+
+export interface WeightRecentSet {
+    date: string
+    weightKg: number | null
+    reps: number
+    rir: number | null
+}
+
+/** The server's load suggestion for one set, as read by utils/weightRecommendation. Never computed here. */
+export interface WeightRecommendation {
+    /** Null only without a `weightKg`: then there is nothing to report back. */
+    recommendationId: string | null
+    exerciseId: string
+    /** Null: the server has no number to give. */
+    weightKg: number | null
+    confidence: WeightConfidence
+    /** Sentences for the member, already translated from the server's codes. */
+    reasons: string[]
+    /** There is little or no history yet, so this set is meant to find the right load. */
+    exploration: boolean
+    recent: WeightRecentSet[]
+    /** The server advises against a load now. Then no weight may be offered, whatever `weightKg` says. */
+    blocked: boolean
+    /** KST day it was received; it describes the member's state on that day only. */
+    receivedOn: string
+}
+
 export interface SetPrescription {
     setIndex: number
     setType: string
@@ -21,6 +49,8 @@ export interface SetPrescription {
     targetWeightKg: number | null
     targetRir: number
     targetRestSec: number
+    /** Local only. It holds the member's history, so it is removed before a routine is saved on the server. */
+    weightRecommendation?: WeightRecommendation
 }
 
 export interface SubstitutionCandidate {

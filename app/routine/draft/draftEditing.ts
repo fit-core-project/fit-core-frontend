@@ -1,7 +1,8 @@
 import type { ExerciseCatalogItem, RecentRecord } from "@/services/mockDataFactory"
-import type { RoutineBlock } from "@/types/routine"
+import type { RoutineBlock, SetPrescription } from "@/types/routine"
 import { equipmentLabel, muscleLabel } from "@/utils/displayLabels"
 import { NUMERIC_RANGES, validateNumericRange } from "@/utils/numericValidation"
+import { withoutRecommendation } from "@/utils/weightRecommendation"
 
 export type WeightUnit = "kg" | "lbs"
 
@@ -83,11 +84,18 @@ export function withExercise(block: RoutineBlock, item: ExerciseCatalogItem, rec
         exerciseRationale: `${muscleLabel(item.primaryMuscle)} 주동근 운동 (${equipmentLabel(item.equipment)})`,
         substitutionCandidates: [],
         prescription: block.prescription.map((set) => ({
-            ...set,
+            // The suggested load was for the previous exercise too.
+            ...withoutRecommendation(set),
             targetWeightKg: keepsWeights ? set.targetWeightKg : lastWeight,
             targetReps: lastReps ?? set.targetReps,
         })),
     }
+}
+
+/** One edited value of a set. A suggested load was for the old target, and can be too heavy for more reps, so it goes. */
+export function withSetValue(set: SetPrescription, field: keyof SetPrescription, value: number | null): SetPrescription {
+    const edited = { ...set, [field]: value }
+    return field === "targetReps" || field === "targetRir" ? withoutRecommendation(edited) : edited
 }
 
 /** `order` is the place in the list. Adding and removing leaves gaps and doubles, so it is counted again before saving. */

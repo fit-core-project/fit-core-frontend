@@ -31,9 +31,12 @@ import { NUMERIC_RANGES, toDisplayBound } from "@/utils/numericValidation"
 import { equipmentLabel, fallbackReasonLabel, muscleLabel, routineOriginLabel } from "@/utils/displayLabels"
 import { lineForRoutine, ROUTE_LINE_COLOR_VAR, type RouteLine } from "@/utils/routeLine"
 import { Button, ButtonLink, cx, EmptyState, LineBadge, Notice, RouteStrip, Sheet, Skeleton, StationRow, Tag } from "@/components/ui"
+import { DraftWeightNote, withSuggestedLoads } from "@/app/ai_routine/weights/DraftWeightNote"
+import { EquipmentLink } from "@/app/ai_routine/weights/WeightDetails"
+import { withoutRecommendation, withoutRecommendations } from "@/utils/weightRecommendation"
 import { isBodyweightSet } from "@/utils/workoutSets"
 import { clearPlayerProgress, OVERWRITE_CONFIRM_COPY, readUnfinishedWorkout, type UnfinishedWorkout } from "@/utils/activeWorkout"
-import { DRAFT_INVALID_MESSAGE, DRAFT_WEIGHT_MAX_KG, draftInvalidReason, formatWeight, inOrder, isRetiredDemoDraft, kgToDisplay, parseSetInput, type SetField, type WeightUnit, withExercise } from "./draftEditing"
+import { DRAFT_INVALID_MESSAGE, DRAFT_WEIGHT_MAX_KG, draftInvalidReason, formatWeight, inOrder, isRetiredDemoDraft, kgToDisplay, parseSetInput, type SetField, type WeightUnit, withExercise, withSetValue } from "./draftEditing"
 
 // Korean search words → SSOT muscle slugs, matched with includes() against the catalog primaryMuscle.
 const MUSCLE_KR: Record<string, string[]> = {
@@ -190,7 +193,7 @@ export default function RoutineReviewPage() {
                     : {
                           ...block,
                           prescription: block.prescription.map((set, i) =>
-                              i === arrayIndex ? { ...set, [field]: value } : set
+                              i === arrayIndex ? withSetValue(set, field, value) : set
                           ),
                       }
             ),
@@ -205,7 +208,8 @@ export default function RoutineReviewPage() {
                 if (block.clientBlockId !== blockId) return block
                 const last = block.prescription[block.prescription.length - 1]
                 const newSet: SetPrescription = last
-                    ? { ...last, setIndex: block.prescription.length }
+                    ? // A suggestion belongs to one set only.
+                      { ...withoutRecommendation(last), setIndex: block.prescription.length }
                     : {
                           setIndex: block.prescription.length,
                           setType: "working",
@@ -231,6 +235,11 @@ export default function RoutineReviewPage() {
             }),
         })
     }
+
+    const applySuggestedLoads = (blockId: string) =>
+        setDraft((prev) =>
+            prev ? { ...prev, routineBlocks: prev.routineBlocks.map((b) => (b.clientBlockId === blockId ? withSuggestedLoads(b) : b)) } : prev,
+        )
 
     const reorderBlocks = (activeId: string, overId: string) => {
         setDraft((prev) => {
@@ -424,7 +433,8 @@ export default function RoutineReviewPage() {
         )
         const acceptedWithoutEdits = userEditSummary.length === 0
 
-        const cleanRoutineBlocks = finalDraft.routineBlocks.map((block) => {
+        // Suggestions hold the member's history. A saved routine can be shared, so they stay on this device.
+        const cleanRoutineBlocks = withoutRecommendations(finalDraft.routineBlocks).map((block) => {
             const publicBlock = { ...block }
             delete publicBlock.clientBlockId
             return publicBlock
@@ -594,6 +604,9 @@ export default function RoutineReviewPage() {
                     <div>
                         <h2 className="text-title-sm font-bold">운동 순서 <span className="text-brand">{blocks.length}</span></h2>
                         {blocks.length > 0 && <p className="mt-1 text-body-sm text-ink-2">운동 이름을 누르면 세트와 중량을 바꿀 수 있어요.</p>}
+                        <p className="flex flex-wrap items-center gap-x-2 text-body-sm text-ink-2">
+                            운동을 시작하면 세트마다 중량을 추천해요. <EquipmentLink />
+                        </p>
                     </div>
                     <DndContext
                         sensors={sensors}
@@ -618,6 +631,7 @@ export default function RoutineReviewPage() {
                                         onAddSet={addSet}
                                         onDeleteSet={deleteSet}
                                         onDeleteBlock={requestDeleteBlock}
+                                        onApplyLoads={applySuggestedLoads}
                                         swapDisabled={!catalogReady}
                                         onSwapRequest={(blockId) => {
                                             setSwapBlockId(blockId)
@@ -840,11 +854,12 @@ interface StationProps {
     onAddSet: (blockId: string) => void
     onDeleteSet: (blockId: string, arrayIndex: number) => void
     onDeleteBlock: (blockId: string) => void
+    onApplyLoads: (blockId: string) => void
     onSwapRequest: (blockId: string) => void
     swapDisabled: boolean
 }
 
-function SortableStation({ block, line, isLast, expanded, onToggle, displayUnit, onUpdateSet, onUpdateRestTime, onAddSet, onDeleteSet, onDeleteBlock, onSwapRequest, swapDisabled }: StationProps) {
+function SortableStation({ block, line, isLast, expanded, onToggle, displayUnit, onUpdateSet, onUpdateRestTime, onAddSet, onDeleteSet, onDeleteBlock, onApplyLoads, onSwapRequest, swapDisabled }: StationProps) {
     const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: block.clientBlockId! })
     const color = ROUTE_LINE_COLOR_VAR[line]
     const blockId = block.clientBlockId!
@@ -890,6 +905,7 @@ function SortableStation({ block, line, isLast, expanded, onToggle, displayUnit,
                             {block.exerciseRationale && (
                                 <p className={cx("text-body-sm text-ink-2", !expanded && "line-clamp-2")}>{block.exerciseRationale}</p>
                             )}
+                            <DraftWeightNote block={block} unit={displayUnit} expanded={expanded} onApply={() => onApplyLoads(blockId)} />
                             {expanded && (
                                 <div id={editorId} className="flex flex-col gap-3 rounded-panel bg-surface p-3">
                                     <div className="grid grid-cols-[2rem_minmax(0,1fr)_minmax(0,1fr)_2.75rem] gap-2 text-caption font-bold text-ink-2">

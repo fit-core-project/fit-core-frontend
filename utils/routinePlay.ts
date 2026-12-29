@@ -1,4 +1,5 @@
 import type { RoutineDraft, RoutineFinalResponse } from "@/types/routine"
+import { withoutRecommendation } from "@/utils/weightRecommendation"
 import { prescribedWeight } from "@/utils/workoutSets"
 import { clearProgramContext } from "@/utils/programContext"
 import { needsOverwriteConfirm, OVERWRITE_CONFIRM_COPY, writeActiveRoutine } from "@/utils/activeWorkout"
@@ -20,7 +21,8 @@ export function finalRoutineToDraft(routine: RoutineFinalResponse): RoutineDraft
         routineBlocks: payload.routineBlocks.map((block) => ({
             ...block,
             prescription: block.prescription.map((set) => ({
-                ...set,
+                // A suggestion saved with the routine was for another day.
+                ...withoutRecommendation(set),
                 targetWeightKg: prescribedWeight(set.targetWeightKg),
             })),
         })),

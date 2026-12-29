@@ -2,6 +2,7 @@ import type { RoutineDraft } from "@/types/routine"
 import type { RoutineGenerateRequest } from "@/utils/requestAssembler"
 import { writeActiveRoutine } from "@/utils/activeWorkout"
 import { clearProgramContext } from "@/utils/programContext"
+import { withCheckedRecommendations } from "@/utils/weightRecommendation"
 
 export const UNAVAILABLE_EQUIPMENT_KEY = "fitcore_unavailable_equipment"
 
@@ -21,7 +22,7 @@ export async function generateAndCommitRoutine(
     generate: (payload: RoutineGenerateRequest) => Promise<RoutineDraft>,
     isCancelled: () => boolean,
 ): Promise<GenerateOutcome> {
-    const draft = await generate(payload)
+    const draft = withCheckedRecommendations(await generate(payload))
     if (isCancelled()) return { kind: "cancelled" }
     if (draft.generationStatus === "failed") {
         return { kind: "hardFailed", reasonCode: draft.statusReasonCode ?? null }

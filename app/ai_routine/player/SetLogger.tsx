@@ -1,7 +1,8 @@
 "use client"
 
+import type { CSSProperties } from "react"
 import { Minus, Plus } from "lucide-react"
-import type { ActualSet } from "@/utils/activeWorkout"
+import { type ActualSet, MAX_RIR } from "@/utils/activeWorkout"
 import { MAX_REPS, MAX_WEIGHT_KG, MIN_REPS, stepReps, stepWeight, toDisplayWeight, unitLabel, WEIGHT_STEP, type WeightUnit } from "@/utils/workoutSets"
 import { ToggleChip } from "@/components/ui"
 import type { RouteLine } from "@/utils/routeLine"
@@ -37,6 +38,8 @@ function Stepper({ label, value, unit, decLabel, incLabel, onDec, onInc, decDisa
         </div>
     )
 }
+
+const RIR_CHOICES = Array.from({ length: MAX_RIR + 1 }, (_, rir) => rir)
 
 type SetLoggerProps = {
     bodyweight: boolean
@@ -77,13 +80,57 @@ export function SetLogger({ bodyweight, actual, unit, line, onChange }: SetLogge
                 decDisabled={actual.reps <= MIN_REPS}
                 incDisabled={actual.reps >= MAX_REPS}
             />
-            <div className="flex justify-center">
+            <div role="group" aria-label="더 할 수 있었던 횟수, 선택" className="flex flex-col gap-1.5">
+                <p className="text-body-sm text-ink-2" aria-hidden>
+                    몇 번 더 할 수 있었나요? (선택)
+                </p>
+                <div className="grid grid-cols-[1.6fr_repeat(5,1fr)] gap-1.5">
+                    <ToggleChip
+                        pressed={actual.rir === undefined}
+                        line={line}
+                        className="px-0! text-caption!"
+                        onClick={() => onChange({ ...actual, rir: undefined })}
+                    >
+                        입력 안 함
+                    </ToggleChip>
+                    {RIR_CHOICES.map((rir) => (
+                        <ToggleChip
+                            key={rir}
+                            pressed={actual.rir === rir}
+                            line={line}
+                            aria-label={`여유 ${rir}회${rir === MAX_RIR ? " 이상" : ""}`}
+                            className="px-0! tabular-nums"
+                            onClick={() => onChange({ ...actual, rir })}
+                        >
+                            {rir === MAX_RIR ? `${rir}+` : rir}
+                        </ToggleChip>
+                    ))}
+                </div>
+            </div>
+            <div className="flex flex-wrap justify-center gap-1.5">
                 <ToggleChip
                     pressed={actual.isFailure === true}
                     line={line}
                     onClick={() => onChange({ ...actual, isFailure: !actual.isFailure })}
                 >
                     한계까지 반복했어요
+                </ToggleChip>
+                {/* Only used for the next suggested load, which a bodyweight set does not get. */}
+                {!bodyweight && (
+                    <ToggleChip
+                        pressed={actual.formIssue === true}
+                        line={line}
+                        onClick={() => onChange({ ...actual, formIssue: !actual.formIssue })}
+                    >
+                        자세가 흐트러졌어요
+                    </ToggleChip>
+                )}
+                <ToggleChip
+                    pressed={actual.pain === true}
+                    style={{ "--chip": "var(--color-danger)" } as CSSProperties}
+                    onClick={() => onChange({ ...actual, pain: !actual.pain })}
+                >
+                    통증이 있어요
                 </ToggleChip>
             </div>
         </div>

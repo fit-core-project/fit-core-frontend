@@ -9,11 +9,19 @@ export const SPLIT_LABEL_KEY = "fitcore_split_label"
 export const PLAYER_PROGRESS_KEY = "fitcore_player_progress"
 export const FAILED_SAVE_KEY = "fitcore_failed_workout_save"
 
+/** The highest answer to "how many more could you do"; it stands for this many or more. */
+export const MAX_RIR = 4
+
 /** What the user actually did on one set. weightKg null = bodyweight. */
 export interface ActualSet {
     weightKg: number | null
     reps: number
     isFailure?: boolean
+    /** Reps the member says were left. Absent: not answered, which is not the same as the planned value. */
+    rir?: number
+    formIssue?: boolean
+    /** Health data: it stays on the device unless the member agreed to use it (app/ai_routine/weights). */
+    pain?: boolean
 }
 
 /** Rest timer persisted as absolute times so a refresh or background tab keeps it. */
@@ -29,6 +37,8 @@ export interface PlayerProgress {
     actuals: Record<string, ActualSet>
     startedAt: number
     rest: RestTimerState | null
+    /** Load suggestions and condition answers of this workout; read with parseWeightProgress. */
+    weights?: unknown
 }
 
 export interface FailedWorkoutSave {
@@ -65,7 +75,15 @@ function parseActual(value: unknown): ActualSet | null {
     const weightKg = value.weightKg
     if (typeof reps !== "number" || !Number.isFinite(reps)) return null
     if (weightKg !== null && (typeof weightKg !== "number" || !Number.isFinite(weightKg))) return null
-    return { weightKg, reps, ...(value.isFailure === true ? { isFailure: true } : {}) }
+    const { rir } = value
+    return {
+        weightKg,
+        reps,
+        ...(value.isFailure === true ? { isFailure: true } : {}),
+        ...(typeof rir === "number" && Number.isInteger(rir) && rir >= 0 && rir <= MAX_RIR ? { rir } : {}),
+        ...(value.formIssue === true ? { formIssue: true } : {}),
+        ...(value.pain === true ? { pain: true } : {}),
+    }
 }
 
 /** Parses stored progress; accepts the legacy `{routineId, checkedSets}` shape. */
@@ -85,7 +103,7 @@ export function parsePlayerProgress(raw: string | null, now: number = Date.now()
     if (isRecord(data.rest) && typeof data.rest.endsAt === "number") {
         rest = { endsAt: data.rest.endsAt, pausedAt: typeof data.rest.pausedAt === "number" ? data.rest.pausedAt : null }
     }
-    return { routineId: data.routineId, checkedSets, actuals, startedAt, rest }
+    return { routineId: data.routineId, checkedSets, actuals, startedAt, rest, ...(isRecord(data.weights) ? { weights: data.weights } : {}) }
 }
 
 export function readPlayerProgress(): PlayerProgress | null {

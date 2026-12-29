@@ -9,6 +9,7 @@ import { ArrowLeft, RefreshCw } from "lucide-react"
 import AnatomyModel from "@/app/components/AnatomyModel"
 import { RoutineFormState, WEIGHTED_EQUIPMENT, assembleRoutineRequest } from "@/utils/requestAssembler"
 import { isPresetOn, mergePreferences, type PresetKey, readConditionCheck, splitLabelFor, togglePreset } from "./formState"
+import { EquipmentLink } from "../weights/WeightDetails"
 import { isTrainerEnabled } from "@/app/trainer/flag"
 import { getUserPreferences } from "@/services/userDataService"
 import { generateRoutine } from "@/services/aiRoutineService"
@@ -340,7 +341,10 @@ export default function RoutineGenerator() {
                                 </Link>
                             </Notice>
                         )}
-                        <p className="text-body-sm text-ink-2">맨몸 운동은 장비 선택과 상관없이 항상 넣을 수 있어요.</p>
+                        <div className="text-body-sm text-ink-2">
+                            <p>맨몸 운동은 장비 선택과 상관없이 항상 넣을 수 있어요. 헬스장 장비와 중량을 등록하면 중량을 추천할 때 써요.</p>
+                            <EquipmentLink>내 장비와 중량 등록하기</EquipmentLink>
+                        </div>
                         <div role="group" aria-label="사용할 장비, 여러 개 고르기" className="flex flex-wrap gap-2">
                             {EQUIPMENTS.map((value) => (
                                 <ToggleChip

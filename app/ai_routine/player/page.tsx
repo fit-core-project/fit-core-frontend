@@ -49,6 +49,12 @@ import { requestOutcome } from "@/utils/requestOutcome"
 import { playRestCue, primeRestCue } from "@/utils/restCue"
 import type { RecentRecord } from "@/services/mockDataFactory"
 import { Button, EmptyState, LineBadge, Notice, Route, Sheet, Skeleton, type StationData, TextAreaField } from "@/components/ui"
+import { decodeSession } from "@/app/trainer/session"
+import { ConditionSheet } from "../weights/ConditionSheet"
+import { useWeightRecommendation } from "../weights/useWeightRecommendation"
+import { reportResults } from "../weights/weightApi"
+import { WeightCard } from "../weights/WeightCard"
+import { buildFeedback, EMPTY_WEIGHT_PROGRESS, parseWeightProgress, type WeightProgress } from "../weights/weightSession"
 import { SetLogger } from "./SetLogger"
 import { useWakeLock } from "./useWakeLock"
 import { WorkoutSummaryScreen } from "./WorkoutSummaryScreen"
@@ -130,6 +136,14 @@ export default function WorkoutPlayer() {
     const [finishing, setFinishing] = useState(false)
     const [recentRecords, setRecentRecords] = useState<Record<string, RecentRecord | null>>({})
 
+    const token = useAuthStore((s) => s.token)
+    /** The account load suggestions are asked for. A renewed token names the same one. */
+    const weightAccountId = useMemo(() => decodeSession(token)?.accountId ?? null, [token])
+    const [weightProgress, setWeightProgress] = useState<WeightProgress>(EMPTY_WEIGHT_PROGRESS)
+    /** From the condition check. Read here only to stop suggestions, never sent with them. */
+    const [profilePain, setProfilePain] = useState<string[]>([])
+    const [conditionOpen, setConditionOpen] = useState(false)
+
     const [workoutStatus, setWorkoutStatus] = useState<WorkoutState>("idle")
     const [failReason, setFailReason] = useState<SaveFailure>("unknown")
     const [isRetrying, setIsRetrying] = useState(false)
@@ -189,6 +203,7 @@ export default function WorkoutPlayer() {
         const saved = parsePlayerProgress(localStorage.getItem(PLAYER_PROGRESS_KEY), now)
         if (saved && saved.routineId === currentId) {
             setActuals(saved.actuals)
+            setWeightProgress(parseWeightProgress(saved.weights))
             if (saved.checkedSets.length > 0) {
                 setCheckedSets(new Set(saved.checkedSets))
                 restoredStart = saved.startedAt
@@ -200,6 +215,7 @@ export default function WorkoutPlayer() {
             }
         }
         setStartedAt(restoredStart)
+        setProfilePain(readJsonArray("fitcore_pain_areas"))
         setRoutine(parsedRoutine)
         if (savedFinalId) setRoutineFinalId(savedFinalId)
         if (savedProgramContext) setProgramContext(savedProgramContext)
@@ -277,8 +293,15 @@ export default function WorkoutPlayer() {
 
     useEffect(() => {
         if (!routine || workoutStatus !== "inProgress" || !routineId || stopPersistingRef.current) return
-        writePlayerProgress({ routineId, checkedSets: [...checkedSets], actuals, startedAt, rest })
-    }, [checkedSets, actuals, startedAt, rest, routine, routineId, workoutStatus])
+        writePlayerProgress({
+            routineId,
+            checkedSets: [...checkedSets],
+            actuals,
+            startedAt,
+            rest,
+            ...(weightProgress === EMPTY_WEIGHT_PROGRESS ? {} : { weights: weightProgress }),
+        })
+    }, [checkedSets, actuals, startedAt, rest, routine, routineId, workoutStatus, weightProgress])
 
     const line = useMemo(
         () => lineForRoutine(splitLabelCode, routine?.routineBlocks.flatMap((block) => block.primaryMuscles ?? []) ?? []),
@@ -287,7 +310,23 @@ export default function WorkoutPlayer() {
 
     const blocks = useMemo(() => routine?.routineBlocks ?? [], [routine])
     const currentBlockIndex = blocks.findIndex((block, bi) => block.prescription.some((_, si) => !checkedSets.has(setKey(bi, si))))
+    const currentSetIndex =
+        currentBlockIndex < 0 ? -1 : blocks[currentBlockIndex].prescription.findIndex((_, si) => !checkedSets.has(setKey(currentBlockIndex, si)))
     const currentExerciseId = currentBlockIndex >= 0 ? blocks[currentBlockIndex].exerciseId : null
+
+    const suggestion = useWeightRecommendation({
+        accountId: weightAccountId,
+        active: workoutStatus === "inProgress" && !finishing,
+        blocks,
+        blockIndex: currentBlockIndex,
+        setIndex: currentSetIndex,
+        checkedSets,
+        actuals,
+        setActuals,
+        progress: weightProgress,
+        setProgress: setWeightProgress,
+        profilePain,
+    })
 
     useEffect(() => {
         if (!currentExerciseId || currentExerciseId in recentRecords) return
@@ -325,8 +364,6 @@ export default function WorkoutPlayer() {
     const isSaving = workoutStatus === "saving"
     const u = unitLabel(weightUnit)
 
-    const currentSetIndex =
-        currentBlockIndex < 0 ? -1 : blocks[currentBlockIndex].prescription.findIndex((_, si) => !checkedSets.has(setKey(currentBlockIndex, si)))
     const currentSet = currentBlockIndex < 0 ? null : blocks[currentBlockIndex].prescription[currentSetIndex]
 
     const startRest = (restSec: number) => {
@@ -482,6 +519,8 @@ export default function WorkoutPlayer() {
             setDoneHref(redirectToProgram ? `/workout/programs/${redirectToProgram}` : "/workout")
             setSummary(buildWorkoutSummary(payload, priorPrs))
             setWorkoutStatus("saved")
+            // Only now: a workout that is thrown away reports nothing.
+            if (weightAccountId) void reportResults(weightAccountId, buildFeedback(weightProgress, blocks, checkedSets, actuals))
         } catch (err) {
             console.error("[player] POST /api/workouts failed:", err)
             const isAuth = httpStatusOf(err) === 401
@@ -672,6 +711,17 @@ export default function WorkoutPlayer() {
         const actual = actualFor(actuals, block, bi, currentSetIndex)
         const record = recentRecords[block.exerciseId]
         const setActual = (next: ActualSet) => setActuals((prev) => ({ ...prev, [setKey(bi, currentSetIndex)]: next }))
+        // Signed out there is nobody to ask for; a mark for pain still stops the exercise.
+        const weightCard = (weightAccountId || suggestion.view.kind === "pain") && (
+            <WeightCard
+                key={setKey(bi, currentSetIndex)}
+                weights={suggestion}
+                unit={weightUnit}
+                conditionOn={weightProgress.condition !== null}
+                onCondition={() => setConditionOpen(true)}
+                onEnd={() => setEndOpen(true)}
+            />
+        )
 
         return {
             key: block.clientBlockId ?? `${block.exerciseId}-${bi}`,
@@ -728,6 +778,7 @@ export default function WorkoutPlayer() {
                         </div>
                     ) : (
                         <div className="flex flex-col gap-3">
+                            {weightCard}
                             <SetLogger bodyweight={bodyweight} actual={actual} unit={weightUnit} line={line} onChange={setActual} />
                             <p className="text-center text-body-sm text-ink-2 tabular-nums">
                                 목표 {formatWeight(set.targetWeightKg, weightUnit, bodyweight)} × {set.targetReps}회
@@ -736,6 +787,8 @@ export default function WorkoutPlayer() {
                             </p>
                         </div>
                     )}
+                    {/* During rest there is time to load the bar for the next set. */}
+                    {restRunning && weightCard}
                     <ol aria-label="세트" className="flex flex-wrap justify-center gap-2">
                         {block.prescription.map((s, si) => {
                             const done = checkedSets.has(setKey(bi, si))
@@ -870,6 +923,18 @@ export default function WorkoutPlayer() {
                     </Button>
                 </div>
             </footer>
+
+            {conditionOpen && (
+                <ConditionSheet
+                    condition={weightProgress.condition}
+                    muscles={[...new Set(blocks.flatMap((block) => block.primaryMuscles ?? []))]}
+                    onClose={() => setConditionOpen(false)}
+                    onSave={(condition) => {
+                        suggestion.saveCondition(condition)
+                        setConditionOpen(false)
+                    }}
+                />
+            )}
 
             <Sheet
                 open={exitOpen}

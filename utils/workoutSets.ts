@@ -109,7 +109,8 @@ export function buildSetsPayload(
                     trackingMode: "weightReps",
                     weightKg: normalizeWeightKg(actual.weightKg),
                     reps: clampReps(actual.reps),
-                    rir: set.targetRir ?? null,
+                    // Only what the member answered. The server takes it for real effort and can raise a load because of it.
+                    rir: actual.rir ?? null,
                     rpe,
                     isFailure: actual.isFailure === true,
                     restSec: Math.min(600, Math.max(0, Math.round(set.targetRestSec ?? 0))),
