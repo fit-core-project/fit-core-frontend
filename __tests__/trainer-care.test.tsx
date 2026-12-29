@@ -268,6 +268,28 @@ describe("one member", () => {
         expect(countOf("get /api/trainer/me")).toBe(1)
     })
 
+    it("does not call a day outside a shorter period unshared, and finds it again", async () => {
+        server[CARE()] = ({ params }) => {
+            const { workouts, ...rest } = answer({ days: params.days })
+            return { ...rest, workouts: params.days === 90 ? [...workouts, { ...workouts[0], date: "2026-11-10", shareId: "w-old" }] : workouts }
+        }
+        await open(careHref({ linkId: LINK, days: 90 }))
+        await press("11월 10일 (화), 운동 1건")
+        await press("28일")
+        expect(text()).toContain("11월 10일 (화)은 최근 28일보다 전이라 가장 최근 날을 보여요.")
+        expect(text()).not.toContain("볼 수 있는 운동이 없어")
+        expect(text()).not.toContain("볼 수 있는 기록이 없어")
+        await press("90일")
+        expect(pressed("11월 10일 (화), 운동 1건")).toBe("true")
+        expect(text()).not.toContain("가장 최근 날을 보여요")
+    })
+
+    it("lists the days in the direction of the arrows, oldest first", async () => {
+        await open()
+        const strip = every("BUTTON").map((node) => node.getAttribute("aria-label")).filter((label) => label?.includes("건"))
+        expect(strip).toEqual(["12월 26일 (토), 운동 1건", "12월 29일 (화), 운동 1건, 식단 2건"])
+    })
+
     it("falls back to 28 days for a period the server does not have", async () => {
         await open(`/x?linkId=${LINK}&days=365&date=2026-02-31&show=secret`)
         expect(sent.at(-1)?.params).toEqual({ days: 28 })

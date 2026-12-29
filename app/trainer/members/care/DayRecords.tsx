@@ -17,6 +17,7 @@ import {
     kindLabel,
     mealName,
     minutesText,
+    missedDayText,
     proteinText,
     setText,
     type Show,
@@ -33,6 +34,7 @@ export function DayRecords({ care, view, onView }: { care: Care; view: CareView;
     const found = days.findIndex(({ date }) => date === view.date)
     const index = Math.max(found, 0)
     const day = days.at(index)
+    const missed = found === -1 ? missedDayText(view, care) : null
 
     /** The same day, or the closest earlier one that has this kind of record. */
     const showOnly = (show: Show) =>
@@ -56,9 +58,9 @@ export function DayRecords({ care, view, onView }: { care: Care; view: CareView;
             ) : (
                 <>
                     <DayStrip days={days} selected={day.date} today={today} onPick={(date) => onView({ date })} />
-                    {view.date !== null && found === -1 && (
+                    {missed && (
                         <p role="status" className="text-body-sm text-ink-2">
-                            {dayLabel(view.date, today)}에는 지금 볼 수 있는 {view.show === "all" ? "기록" : SHOW_LABEL[view.show]}이 없어 가장 최근 날을 보여요.
+                            {missed}
                         </p>
                     )}
                     <Surface className="flex flex-col gap-6">
@@ -111,6 +113,7 @@ function NothingShared({ care: { days, member, today }, view: { show } }: { care
     )
 }
 
+/** Oldest on the left, like the charts and the arrows. `days` itself stays newest first. */
 function DayStrip({ days, selected, today, onPick }: { days: CareDay[]; selected: string; today: string; onPick: (date: string) => void }) {
     const strip = useRef<HTMLDivElement>(null)
     const current = useRef<HTMLButtonElement>(null)
@@ -123,11 +126,12 @@ function DayStrip({ days, selected, today, onPick }: { days: CareDay[]; selected
         if (left < box.scrollLeft || left + item.offsetWidth > box.scrollLeft + box.clientWidth) {
             box.scrollLeft = left - (box.clientWidth - item.offsetWidth) / 2
         }
-    }, [selected])
+        // The number of days, not the list: that one is new after every check and would undo scrolling by hand.
+    }, [selected, days.length])
 
     return (
         <div ref={strip} role="group" aria-label="기록이 있는 날짜" className="-mx-1 flex gap-2 overflow-x-auto px-1 py-1">
-            {days.map((day) => {
+            {[...days].reverse().map((day) => {
                 const pressed = day.date === selected
                 const parts = dayParts(day)
                 const label = dayLabel(day.date, today)

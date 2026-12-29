@@ -93,6 +93,17 @@ export function daysOf({ workouts, dietDays }: Pick<Care, "workouts" | "dietDays
     return [...days.values()].sort((a, b) => b.date.localeCompare(a.date))
 }
 
+/**
+ * Why the day in the address is not the one on screen. A day before the period may still be shared, so it must not read
+ * like a share that ended.
+ */
+export function missedDayText({ date, show }: CareView, { today, days }: Pick<Care, "today" | "days">): string | null {
+    if (date === null) return null
+    const label = dayLabel(date, today)
+    if (date < addDays(today, 1 - days)) return `${label}은 최근 ${days}일보다 전이라 가장 최근 날을 보여요.`
+    return `${label}에는 지금 볼 수 있는 ${show === "all" ? "기록" : SHOW_LABEL[show]}이 없어 가장 최근 날을 보여요.`
+}
+
 export const dayParts = ({ workouts, diet }: CareDay): string[] =>
     [workouts.length > 0 ? `운동 ${workouts.length}건` : null, diet ? `식단 ${diet.items.length}건` : null].filter((part): part is string => part !== null)
 
