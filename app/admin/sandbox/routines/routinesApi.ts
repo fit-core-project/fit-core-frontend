@@ -7,6 +7,7 @@ import { ContractError } from "@/app/trainer/contract"
 import type { FinalizePayload } from "@/lib/api/routine/routineApiClient"
 import { requireAllowance } from "@/lib/axios/paidAccess"
 import type { RoutineBlock, RoutineDraft, SetPrescription } from "@/types/routine"
+import { withCheckedRecommendations, withoutRecommendations } from "@/utils/weightRecommendation"
 import { getKstToday } from "@/utils/date"
 import { splitLabel, splitTitle } from "@/utils/displayLabels"
 import type { RoutineGenerateRequest } from "@/utils/requestAssembler"
@@ -84,13 +85,14 @@ function parseBlocks(value: unknown): RoutineBlock[] {
 export function parseDraft(data: unknown): RoutineDraft {
     guardGenerateResponse(data)
     const draft = normalizeRoutineResponse(data)
-    return {
+    const checked = withCheckedRecommendations({
         ...draft,
         routineDraftId: id(draft.routineDraftId, "routineDraftId"),
         isFallback: draft.isFallback || draft.generationStatus === "fallback",
         rationaleSummary: draft.rationaleSummary.filter((line) => line.trim() !== ""),
         routineBlocks: parseBlocks(draft.routineBlocks),
-    }
+    })
+    return { ...checked, routineBlocks: withoutRecommendations(checked.routineBlocks) }
 }
 
 export function parseSaved(data: unknown): SavedRoutine {

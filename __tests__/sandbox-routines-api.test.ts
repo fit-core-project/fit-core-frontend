@@ -160,6 +160,18 @@ describe("saving and reading back", () => {
 })
 
 describe("answers", () => {
+    it("drops private recommendation details and stale AI load text before a persona can save", () => {
+        const [block] = generated().routineBlocks
+        const prescription = [{ ...block.prescription[0], targetWeightKg: 40, weightRecommendation: { recent: [{ reps: 9 }] } }]
+        const routineBlocks = [{ ...block, exerciseRationale: "60 kg", prescription }]
+        const draft = parseDraft(generated({ routineBlocks, rationaleSummary: ["60kg", "유지"] }))
+        expect(draft.rationaleSummary).toEqual(["유지"])
+        expect(draft.routineBlocks[0].exerciseRationale).toBe("")
+        expect(draft.routineBlocks[0].prescription[0]).not.toHaveProperty("weightRecommendation")
+        expect(draft.routineBlocks[0].prescription[0].targetWeightKg).toBe(40)
+    })
+
+
     it("reads the golden generate answers", () => {
         expect(parseDraft(generated())).toEqual(generated())
         expect(parseDraft(fallbackGolden)).toMatchObject({ isFallback: true, generationStatus: "fallback" })
