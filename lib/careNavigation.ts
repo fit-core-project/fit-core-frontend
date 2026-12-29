@@ -5,6 +5,12 @@ export function requestedCareLink(): string | null {
     return links.length === 1 && links[0] ? links[0] : null
 }
 
+/**
+ * What the pressed link asked for. Next.js 16.2 keeps the hash a page was first opened with and puts the one of a later
+ * link behind it: "#member=earlier#member=pressed". An id never holds a "#" of its own, it is encoded.
+ */
+export const pressedHash = (hash: string): string => hash.slice(hash.lastIndexOf("#"))
+
 /** Restore only public navigation fields and only for the original member. Never accept an arbitrary return URL. */
 export function careHref(linkId: string, search = typeof window === "undefined" ? "" : window.location.search) {
     const base = `/trainer/members/care?linkId=${encodeURIComponent(linkId)}`

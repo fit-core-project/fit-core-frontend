@@ -11,3 +11,8 @@ it("does not carry filters to another member or reflect arbitrary untrusted valu
         expect(careHref("a", query)).toBe("/trainer/members/care?linkId=a")
     }
 })
+// Prerendered, they would open the member they were first opened with. The browser test shows why.
+it("renders every screen that takes a member from the address per request", async () => {
+    expect((await import("@/app/trainer/layout")).dynamic).toBe("force-dynamic")
+    expect((await import("@/app/pt-calendar/page")).dynamic).toBe("force-dynamic")
+})

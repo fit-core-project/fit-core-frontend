@@ -214,7 +214,7 @@ export default function ReceivedShares({ link }: { link: TrainerLink }) {
             >
                 {detail && <>
                     <ShareContentView content={detail.content} />
-                    <ButtonLink className="mt-4" href={coachingThreadHref(linkId, detail.shareId)} prefetch={false}>코멘트 남기기</ButtonLink>
+                    <ButtonLink className="mt-4" href={coachingThreadHref(linkId, detail.shareId)}>코멘트 남기기</ButtonLink>
                 </>}
             </Sheet>
         </Section>

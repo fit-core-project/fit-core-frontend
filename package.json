@@ -9,7 +9,8 @@
     "postbuild": "node scripts/check-prod-bundle.js",
     "start": "next start",
     "lint": "eslint",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:navigation": "node --test __tests__/browser/careNavigation.browser.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

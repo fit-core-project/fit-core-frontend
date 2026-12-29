@@ -24,7 +24,8 @@ export function TrainerWeight({ accountId, onForbidden }: { accountId: string; o
     const linked = linkIdOfHash(useSyncExternalStore(subscribeHash, () => window.location.hash, () => ""))
     const [picked, setPicked] = useState<string | null>(null)
     const [initial] = useState(requestedCareLink)
-    const linkId = picked ?? linked ?? initial
+    // No link has both. A hash beside the query is left from an earlier member, and a weight must not go to that one.
+    const linkId = picked ?? initial ?? linked
 
     return (
         <div className="page-stack">

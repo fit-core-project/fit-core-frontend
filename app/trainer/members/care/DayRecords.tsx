@@ -160,11 +160,12 @@ function DayStrip({ days, selected, today, onPick }: { days: CareDay[]; selected
     )
 }
 
+/** Prefetched, unlike the other links here: otherwise the coaching menu would lead back to the first thread that was opened. */
 function CommentLink({ linkId, shareId, about }: { linkId: string; shareId: string; about: string }) {
     const href = commentHref(linkId, shareId)
     return (
         href && (
-            <ButtonLink href={href} prefetch={false} variant="ghost" className="-mr-3 shrink-0" aria-label={`${about}, 코멘트 남기기`} onClick={() => keepPlace(linkId)}>
+            <ButtonLink href={href} variant="ghost" className="-mr-3 shrink-0" aria-label={`${about}, 코멘트 남기기`} onClick={() => keepPlace(linkId)}>
                 코멘트
             </ButtonLink>
         )

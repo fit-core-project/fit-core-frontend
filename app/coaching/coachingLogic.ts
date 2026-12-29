@@ -1,5 +1,6 @@
 /** Pure helpers for the coaching screens. No React and no network, so they are unit-testable. */
 import type { CoachingComment, CoachingSchedule, ScheduleStatus } from "@/app/coaching/coachingTypes"
+import { pressedHash } from "@/lib/careNavigation"
 
 /** Off unless the build sets exactly "true". The server has its own flag and stays the real gate. */
 export function isCoachingEnabled(flag: string | undefined = process.env.NEXT_PUBLIC_TRAINER_ENABLED): boolean {
@@ -15,7 +16,7 @@ export function coachingThreadHref(linkId: string, shareId: string): string {
 }
 
 export function parseThreadHash(hash: string): { linkId: string; shareId: string } | null {
-    const match = THREAD_HASH.exec(hash)
+    const match = THREAD_HASH.exec(pressedHash(hash))
     return match ? { linkId: match[1], shareId: match[2] } : null
 }
 

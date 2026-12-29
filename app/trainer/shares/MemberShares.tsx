@@ -265,7 +265,7 @@ export default function MemberShares({ link, assistantBusy = false, onAssistantS
                                                     보이는 내용
                                                 </summary>
                                                 <ShareContentView content={share.content} />
-                                                <ButtonLink href={coachingThreadHref(linkId, share.shareId)} prefetch={false}>코멘트 보기</ButtonLink>
+                                                <ButtonLink href={coachingThreadHref(linkId, share.shareId)}>코멘트 보기</ButtonLink>
                                             </details>
                                         </Surface>
                                     </li>

@@ -129,6 +129,10 @@ describe("thread links", () => {
         expect(parseThreadHash(url.hash)).toEqual({ linkId: LINK, shareId: SHARE })
     })
 
+    it("reads the pressed link when the hash of an earlier one is still in front", () => {
+        expect(parseThreadHash(`#thread=${SHARE}.${LINK}#thread=${LINK}.${SHARE}`)).toEqual({ linkId: LINK, shareId: SHARE })
+    })
+
     it.each(["", "#thread=", `#thread=${LINK}`, `#thread=${LINK}.${SHARE}x`, `#thread=../../admin.${SHARE}`, `#other=${LINK}.${SHARE}`])(
         "rejects %s",
         (hash) => expect(parseThreadHash(hash)).toBeNull(),

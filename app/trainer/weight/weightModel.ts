@@ -1,4 +1,5 @@
 /** Rules and Korean copy of the weight screens. No React and no network. Nothing here suggests a weight. */
+import { pressedHash } from "@/lib/careNavigation"
 import { MAX_REPS, MAX_WEIGHT_KG, MIN_REPS } from "@/utils/workoutSets"
 import { httpStatusOf } from "@/utils/activeWorkout"
 import { classifyTrainerError, type TrainerErrorKind, trainerErrorMessage } from "../errors"
@@ -12,7 +13,7 @@ export const EQUIPMENT_PATH = "/my/equipment"
 export const memberWeightHref = (linkId: string): string => `${WEIGHT_PATH}#member=${encodeURIComponent(linkId)}`
 
 export function linkIdOfHash(hash: string): string | null {
-    const match = /^#member=([^&]+)$/.exec(hash)
+    const match = /^#member=([^&]+)$/.exec(pressedHash(hash))
     if (!match) return null
     try {
         return decodeURIComponent(match[1])

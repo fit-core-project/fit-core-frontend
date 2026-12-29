@@ -274,6 +274,14 @@ describe("trainer", () => {
         expect(text()).toContain("아직 처방이 없어요")
     })
 
+    it("prefers the member in the query to the hash of an earlier one", async () => {
+        browser().location.search = "?linkId=link-b"
+        browser().location.hash = "#member=link-a"
+        await mount(<WeightClient />)
+        expect(weightRequests().length).toBeGreaterThan(0)
+        expect(weightRequests().every((request) => request.includes("/members/link-b/"))).toBe(true)
+    })
+
     it("asks for nobody when the linked member's connection has ended", async () => {
         browser().location.hash = "#member=link-old"
         await mount(<WeightClient />)

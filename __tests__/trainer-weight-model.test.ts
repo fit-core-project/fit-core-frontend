@@ -243,6 +243,7 @@ describe("errors and addresses", () => {
         const href = memberWeightHref("link/ä")
         expect(new URL(href, "https://example.invalid").pathname).toBe("/trainer/weight")
         expect(linkIdOfHash(new URL(href, "https://example.invalid").hash)).toBe("link/ä")
+        expect(linkIdOfHash("#member=link-a#member=link-b")).toBe("link-b")
         expect(["", "#member=", "#other=1", "#member=%E0%A4%A"].map(linkIdOfHash)).toEqual([null, null, null, null])
     })
 })
