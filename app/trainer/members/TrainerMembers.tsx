@@ -8,6 +8,7 @@ import trainerApi from "../api"
 import { copyText, formatKstDate, formatKstDateTime } from "../format"
 import { ConfirmSheet, RefreshButton, ResourceView } from "../shared"
 import { useAccountResource } from "../useAccountResource"
+import { MemberWeightLink } from "../weight/WeightEntry"
 import membersApi, { type Capacity, type Membership, type ParticipationCode } from "./membersApi"
 import { MembershipGuide } from "./MembershipGuide"
 import {
@@ -192,6 +193,10 @@ export function TrainerMembers({ accountId, onForbidden }: { accountId: string; 
                                                         capacityId={capacityId}
                                                         onDecide={(kind) => action.ask({ kind, member })}
                                                     >
+                                                        <MemberWeightLink
+                                                            member={member}
+                                                            name={`${member.partnerAlias}, ${formatKstDateTime(member.createdAt)} 신청`}
+                                                        />
                                                         <MemberSessions accountId={accountId} member={member} onAccessLost={refresh} />
                                                     </MemberRow>
                                                 ))}

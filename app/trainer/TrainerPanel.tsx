@@ -12,6 +12,7 @@ import { copyText, formatKstDateTime } from "./format"
 import { MembershipEntry } from "./members/MembershipGuide"
 import { ConfirmSheet, RefreshButton, ResourceView, RoutinePreviewList, useRevocation } from "./shared"
 import { useAccountResource } from "./useAccountResource"
+import { WeightEntry } from "./weight/WeightEntry"
 
 const INVITE_STATUS_LABEL: Record<InviteStatus, string> = {
     ACTIVE: "사용 전",
@@ -238,6 +239,7 @@ export function TrainerPanel({ accountId, onForbidden }: { accountId: string; on
                 </Section>
 
                 <MembershipEntry viewer="TRAINER" />
+                <WeightEntry viewer="TRAINER" />
             </div>
 
             <ConfirmSheet

@@ -6,6 +6,7 @@ import { useLoginKey } from "@/hooks/useLogin"
 import { buildLoginUrl } from "@/lib/axios/authRedirect"
 import { isDemoMode } from "@/utils/demoMode"
 import { SignInAgain } from "../members/SignInAgain"
+import { WEIGHT_PATH } from "../weight/weightModel"
 import MemberShares from "./MemberShares"
 import ReceivedShares from "./ReceivedShares"
 import { sharesApi, type TrainerLink, type TrainerMe } from "./sharesApi"
@@ -141,6 +142,14 @@ function AccountShares() {
             ) : (
                 <MemberShares key={link.linkId} link={link} />
             )}
+            <div className="border-t border-hairline pt-5">
+                <p className="text-body-sm text-ink-2">
+                    {isTrainer ? "무게 처방과 실제 무게 기록은 따로 볼 수 있어요." : "추천 무게와 실제 무게 기록은 따로 골라 공유해요. 처음에는 꺼져 있어요."}
+                </p>
+                <ButtonLink href={WEIGHT_PATH} className="mt-2">
+                    {isTrainer ? "회원별 무게 처방" : "무게 공유 관리하기"}
+                </ButtonLink>
+            </div>
         </>
     )
 }

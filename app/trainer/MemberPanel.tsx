@@ -15,6 +15,7 @@ import { INITIAL_MEMBER_FLOW, memberFlowReducer } from "./memberFlow"
 import { ApprovalNeededNotice, ManualRecordNotice, MembershipEntry } from "./members/MembershipGuide"
 import { ConfirmSheet, RoutinePreviewList } from "./shared"
 import { type StartKind, startOwnedRoutine } from "./startRoutine"
+import { WeightEntry } from "./weight/WeightEntry"
 
 const SAVED_ROUTINES_PATH = "/workout#saved"
 
@@ -188,6 +189,7 @@ export function MemberPanel({ accountId, onForbidden }: { accountId: string; onF
 
             <div className="page-stack">
                 <MembershipEntry viewer="MEMBER" />
+                <WeightEntry viewer="MEMBER" />
                 <ManualRecordNotice />
             </div>
 
