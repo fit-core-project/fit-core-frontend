@@ -43,6 +43,9 @@ const ASKED_VERB = /^(?:채우|배우|남기|이기|나가|안가|(?:오|하|주
 /** `named`: a title or a topic follows, as it does after a name: "전인지 PT". */
 export function isPhrase(before: string, word: string, after: string, named: boolean): boolean {
     if (HOW_MANY.test(before) && COUNTER_FORM.test(word)) return true
+    // In colloquial questions the time adverb can follow the predicate.
+    if (BEFORE_ASKED.test(word) && /(?:확정|컨펌|승인|신청|예약|시작|취소|종료)\s+$/u.test(before) &&
+        /^요?\s+(?:아직도?|지금)\s*[?!.,~…]*$/u.test(after)) return true
     if (AT_END.test(after)) {
         if (AT_MOST_FORM.test(word)) return AMOUNT.test(before)
         if (BEFORE_ASKED.test(word) || ASKED_VERB.test(word)) return AFTER_WORD.test(before)

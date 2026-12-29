@@ -38,6 +38,9 @@ describe("ordinary words in the shape of a name", () => {
 
     it.each([
         ...STOPPED,
+        "승인 전인가 지금",
+        "이건 확정 전인가 아직",
+        "신청 전인가요 아직도?",
         // One of something.
         "오늘 예약 한건도 없어?",
         "한장만 남은 거야?",
@@ -206,7 +209,7 @@ describe("the questions that were stopped before", () => {
         const context = { topic: "AGENDA", period: "NEXT_WEEK" }
         expect(sent().slice(1)).toEqual([
             { question: LESSON_LENGTH, linkId: SKY.linkId, context },
-            { question: NOT_CONFIRMED, linkId: SKY.linkId, context },
+            { question: NOT_CONFIRMED, linkId: SKY.linkId, context, history: [context, context] },
         ])
     })
 })
