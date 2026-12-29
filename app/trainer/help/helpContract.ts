@@ -159,6 +159,8 @@ export const COACH_TOPICS = [
     "PT_BALANCE",
     "PT_UNSCHEDULED",
     "INACTIVE",
+    "LOW_ATTENDANCE",
+    "ROSTER_PLATEAU",
     "AGENDA",
     "ATTENDANCE",
     "WORKOUT_DATES",
@@ -170,7 +172,23 @@ export const COACH_TOPICS = [
 ] as const
 export type CoachTopic = (typeof COACH_TOPICS)[number]
 
-export const COACH_PERIODS = ["TODAY", "THIS_WEEK", "NEXT_WEEK", "THIS_MONTH", "LAST_MONTH", "LAST_14_DAYS", "LAST_3_MONTHS"] as const
+export const COACH_PERIODS = [
+    "TODAY", "THIS_WEEK", "NEXT_WEEK", "THIS_MONTH", "LAST_MONTH", "LAST_14_DAYS", "LAST_3_MONTHS",
+    "THIS_WEEK_MON",
+    "THIS_WEEK_TUE",
+    "THIS_WEEK_WED",
+    "THIS_WEEK_THU",
+    "THIS_WEEK_FRI",
+    "THIS_WEEK_SAT",
+    "THIS_WEEK_SUN",
+    "NEXT_WEEK_MON",
+    "NEXT_WEEK_TUE",
+    "NEXT_WEEK_WED",
+    "NEXT_WEEK_THU",
+    "NEXT_WEEK_FRI",
+    "NEXT_WEEK_SAT",
+    "NEXT_WEEK_SUN",
+] as const
 export type CoachPeriod = (typeof COACH_PERIODS)[number]
 
 const COACH_MODES = ["LOCAL", "AI", "GUIDE", "CLARIFY"] as const

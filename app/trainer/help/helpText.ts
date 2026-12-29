@@ -55,6 +55,8 @@ const COACH_TOPIC_LABEL: Record<Exclude<CoachTopic, "GUIDE" | "UNKNOWN">, string
     PT_BALANCE: "PT 잔여 횟수",
     PT_UNSCHEDULED: "PT 일정이 없는 회원",
     INACTIVE: "운동 기록이 뜸한 회원",
+    LOW_ATTENDANCE: "PT 출석률이 가장 낮은 회원",
+    ROSTER_PLATEAU: "중량 정체가 의심되는 회원",
     AGENDA: "PT 일정",
     ATTENDANCE: "출석",
     WORKOUT_DATES: "운동한 날",
@@ -73,6 +75,20 @@ const PERIOD_LABEL: Record<CoachPeriod, string> = {
     LAST_MONTH: "지난달",
     LAST_14_DAYS: "최근 14일",
     LAST_3_MONTHS: "최근 3개월",
+    THIS_WEEK_MON: "이번 주 월요일",
+    THIS_WEEK_TUE: "이번 주 화요일",
+    THIS_WEEK_WED: "이번 주 수요일",
+    THIS_WEEK_THU: "이번 주 목요일",
+    THIS_WEEK_FRI: "이번 주 금요일",
+    THIS_WEEK_SAT: "이번 주 토요일",
+    THIS_WEEK_SUN: "이번 주 일요일",
+    NEXT_WEEK_MON: "다음 주 월요일",
+    NEXT_WEEK_TUE: "다음 주 화요일",
+    NEXT_WEEK_WED: "다음 주 수요일",
+    NEXT_WEEK_THU: "다음 주 목요일",
+    NEXT_WEEK_FRI: "다음 주 금요일",
+    NEXT_WEEK_SAT: "다음 주 토요일",
+    NEXT_WEEK_SUN: "다음 주 일요일",
 }
 
 /** What was looked up, and for when. A remaining count has no period. null: nothing was looked up. */
@@ -83,7 +99,8 @@ export function coachBasis({ topic, period }: Pick<CoachAnswer, "topic" | "perio
 }
 
 /** Lists of all members, also when one is selected. Under that one's name it would look like a list about them. */
-export const isRoster = (topic: CoachTopic): boolean => topic === "PT_UNSCHEDULED" || topic === "INACTIVE"
+export const isRoster = (topic: CoachTopic): boolean =>
+    topic === "PT_UNSCHEDULED" || topic === "INACTIVE" || topic === "LOW_ATTENDANCE" || topic === "ROSTER_PLATEAU"
 
 const WITHOUT_MEMBER: ReadonlySet<CoachTopic> = new Set<CoachTopic>(["GUIDE", "PT_UNSCHEDULED", "INACTIVE", "AGENDA"])
 
