@@ -205,8 +205,9 @@ function CoachReply({ turnId, reply: { answer, scoped, at }, state, session }: A
         )
     }
 
-    const lead = leadOf(answer, parts)
-    const followed = state.followUp?.turnId === turnId ? followUpText(state.followUp.context) : null
+    // Only the individual guides are safe after their original scope disappears.
+    const lead = unsure ? "" : leadOf(answer, parts)
+    const followed = !unsure && state.followUp?.turnId === turnId ? followUpText(state.followUp.context) : null
     return (
         <>
             {parts.length === 0 ? (
@@ -223,7 +224,7 @@ function CoachReply({ turnId, reply: { answer, scoped, at }, state, session }: A
                     )}
                 </>
             )}
-            <NextStep turnId={turnId} answer={answer} results={results} scoped={scoped} state={state} session={session} />
+            {!unsure && <NextStep turnId={turnId} answer={answer} results={results} scoped={scoped} state={state} session={session} />}
         </>
     )
 }

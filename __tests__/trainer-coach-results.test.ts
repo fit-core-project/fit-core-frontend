@@ -333,7 +333,7 @@ describe("nothing was found", () => {
         expect(presses.has(starters(true)[0])).toBe(true)
     })
 
-    it("offers the members where only one is missing, and no other way out", () => {
+    it("offers the members, and no examples, where only a member is missing", () => {
         const text = chat(stateOf([about(null, UNCLEAR)], { member: null }))
         expect(text).toContain("같은 질문을 그 회원으로 다시 물어봐요")
         expect(text).not.toContain("이런 내용은 찾아 드릴 수 있어요")
@@ -377,6 +377,13 @@ describe("whose records are on the screen", () => {
             expect(text).toContain(HIDDEN_TEXT)
             expect(words(text)).not.toMatch(/6회|15일째|하늘|바다/)
         }
+    })
+
+    it("does not repeat what the whole answer said about guides once its question had to go", () => {
+        const answer = inParts([GUIDE_PART, { ...GUIDE_PART, text: "정원도 거기에서 봐요." }], { text: "하늘 님은 6회 왔어요.", rows: [] })
+        const text = chat(stateOf([about(SKY.linkId, answer, { question: null, sent: null })], { member: null }))
+        expect(text).toContain("정원도 거기에서 봐요.")
+        expect(words(text)).not.toMatch(/6회|하늘|고른 회원/)
     })
 
     it("says that an answer from before was not about the member who is selected now, and asks about them on one press", () => {
