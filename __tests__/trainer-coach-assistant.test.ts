@@ -120,7 +120,7 @@ afterEach(() => {
     expect(setItem).not.toHaveBeenCalled()
     for (const method of ["put", "patch", "delete"] as const) expect(http[method]).not.toHaveBeenCalled()
     for (const [url, body] of [...http.get.mock.calls, ...http.post.mock.calls]) {
-        expect(JSON.stringify([url, body?.question ?? null])).not.toMatch(/하늘|바다|철수|철호|영희|헬스왕|example\.invalid/)
+        expect(JSON.stringify([url, body?.question ?? null])).not.toMatch(/하늘|바다|철수|철호|영희|헬스왕|유지은|이해인|정한별|나은|example\.invalid/)
     }
     vi.useRealTimers()
     vi.unstubAllEnvs()
@@ -295,6 +295,8 @@ describe("names in a question", () => {
         ["체질량지수 변화", "지수"],
         ["체질량 지수는 어때?", "지수"],
         ["체질량지수 변화", "김지수"],
+        ["유산소 며칠 했어?", "유산"],
+        ["트레이너는 뭘 할 수 있어?", "트레이"],
         ["수업 몇 개 남았어?", "수"],
         ["회원 10명", "회원 1"],
         ["이름 없는 사용자 출석", "이름 없는 사용자"],
@@ -327,6 +329,14 @@ describe("names in a question", () => {
         expect(readNames("하늘 출석", [sky, star]).isOnly(star)).toBe(false)
     })
 
+    it("reads a long question quickly with many members", () => {
+        const links = linked(...Array.from({ length: 300 }, (_, index) => `김철${String.fromCharCode(0xac00 + index * 28)}`))
+        const started = performance.now()
+        expect(readNames("김철가 회원 PT 몇 회 남았어? ".repeat(15).slice(0, MAX_QUESTION_LENGTH), links).same).toEqual([links[0]])
+        // Far above what it takes, so that a busy computer does not matter.
+        expect(performance.now() - started).toBeLessThan(2_000)
+    })
+
     it("notices when a question is about more than one person", () => {
         expect(read("하늘이랑 바다 출석 비교", "하늘", "바다")).toMatchObject({ several: true, text: "회원이랑 회원 출석 비교", same: ["하늘", "바다"] })
         expect(read("하늘 출석이랑 하늘 PT", "하늘", "바다")).toMatchObject({ several: false, same: ["하늘"] })
@@ -342,6 +352,9 @@ describe("names in a question", () => {
         ["Tom 회원 출석은?", "회원 출석은?"],
         ["남궁민수 출석은?", "회원 출석은?"],
         ["허준 회원 출석은?", "회원 출석은?"],
+        ["유지은 회원 PT 몇 회 남았어?", "회원 PT 몇 회 남았어?"],
+        ["조정은 회원 PT 몇 회 남았어?", "회원 PT 몇 회 남았어?"],
+        ["이해인 PT 몇 회 남았어?", "회원 PT 몇 회 남았어?"],
     ])("%s names nobody who is linked, and that name does not go out either: %s", (text, expected) => {
         expect(read(text, "헬스왕", "바다")).toMatchObject({ text: expected, named: true, certain: false, same: [], similar: [] })
     })
@@ -504,6 +517,33 @@ describe("names in a question", () => {
         session.askAbout("link-king", lastId(session))
         await flush()
         expect(sent()).toEqual([{ question: "회원 PT 몇 회 남았어?", linkId: "link-king" }])
+    })
+
+    it.each<[string, string, string]>([
+        // Names that are also a word, or a word and its ending ("유지" and "은").
+        ["유지은", "유지은 PT 몇 회 남았어?", "회원 PT 몇 회 남았어?"],
+        ["이해인", "이해인 PT 몇 회 남았어?", "회원 PT 몇 회 남았어?"],
+        ["정한별", "정한별 PT 몇 회 남았어?", "회원 PT 몇 회 남았어?"],
+        ["하나", "하나 PT 몇 회 남았어?", "회원 PT 몇 회 남았어?"],
+        ["김나은", "나은 PT 몇 회 남았어?", "회원 PT 몇 회 남았어?"],
+        // Written onto other words, also onto some that are in no list here.
+        ["김철수", "김철수남은횟수는?", "회원남은횟수는?"],
+        ["김철수", "김철수상태는?", "회원상태는?"],
+        ["김철수", "저번달김철수 PT", "저번달회원 PT"],
+        ["김철수", "요새김철수 PT", "요새회원 PT"],
+        ["김철수", "철수상태는?", "회원상태는?"],
+        ["하늘", "하늘상태는?", "회원상태는?"],
+    ])("asks who is meant when %s is linked and 바다 is selected: %s", async (alias, question, expected) => {
+        const member = link("link-named", alias)
+        const session = await open([SEA, member])
+        session.pickMember(SEA.linkId)
+        session.ask(question)
+        await flush()
+        expect([kinds(session), sent()]).toEqual([["who"], []])
+        expect(readNames(question, [SEA, member]).same).toEqual([member])
+        session.askAbout(member.linkId, lastId(session))
+        await flush()
+        expect(sent()).toEqual([{ question: expected, linkId: member.linkId }])
     })
 
     it("does not say that there are no members because none of them fits", async () => {

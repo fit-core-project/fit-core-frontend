@@ -276,10 +276,10 @@ export function createHelpSession(accountId: string): HelpSession {
     /** Role, then links, then every answer on screen. The next round starts only after this one succeeded. */
     function refresh() {
         clearTimeout(timer)
-        const left = validUntil - Date.now()
-        if (state.links && left <= 0) hideMembers()
-        // Starting over, as every focus does, does not add to the time.
-        if (state.links) timer = setTimeout(() => hideMembers("unavailable"), Math.min(left, CHECK_MS))
+        const validFor = validUntil - Date.now()
+        if (state.links && validFor <= 0) hideMembers()
+        // Starting over, as every focus does, cannot go past the end of what was confirmed.
+        if (state.links) timer = setTimeout(() => hideMembers("unavailable"), Math.min(validFor, CHECK_MS))
         run(
             "access",
             async (signal) => {
