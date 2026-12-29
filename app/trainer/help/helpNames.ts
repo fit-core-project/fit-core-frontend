@@ -173,6 +173,19 @@ function isSimilar(typed: string, name: string): boolean {
     return a.length === b.length && a.length > 2 && [...a].filter((letter, index) => letter !== b[index]).length === 1
 }
 
+/**
+ * The members whose nickname, or a part of it, is anywhere in the text. No pattern above can fit any other member, and trying
+ * them all takes seconds with a long question and a few hundred members.
+ */
+function mentionedIn(text: string, links: readonly TrainerLink[]): TrainerLink[] {
+    const joined = (words: string) => words.replace(/\s+/g, "").toLowerCase()
+    const typed = joined(text)
+    return links.filter((link) => {
+        const parts = partsOf(link)
+        return [aliasOf(link) ?? [], parts, givenOf(parts)].flat().some((name) => typed.includes(joined(name)))
+    })
+}
+
 interface Name extends Span {
     word: string
     /** The best rank per member. */
@@ -182,11 +195,12 @@ interface Name extends Span {
 function namesIn(text: string, links: readonly TrainerLink[]): Name[] {
     // Same length, so that the positions stay.
     const readable = text.replace(NO_NAME, (word) => "·".repeat(word.length))
-    const members = links.flatMap((link) => patternsOf(link).flatMap(({ pattern, rank }) => spansOf(readable, pattern).map(({ start, end }) => ({ start, end, link, rank }))))
+    const mentioned = mentionedIn(readable, links)
+    const members = mentioned.flatMap((link) => patternsOf(link).flatMap(({ pattern, rank }) => spansOf(readable, pattern).map(({ start, end }) => ({ start, end, link, rank }))))
     const apartFrom = (taken: Span[]) => (span: Span) => !taken.some(({ start, end }) => start < span.end && span.start < end)
     // "하늘은" is 하늘 with a particle, not a longer name.
-    const others = [...strangersIn(readable), ...longerIn(readable, links).filter(apartFrom(members))]
-    const attached = attachedIn(readable, links).filter(apartFrom([...members, ...others]))
+    const others = [...strangersIn(readable), ...longerIn(readable, mentioned).filter(apartFrom(members))]
+    const attached = attachedIn(readable, mentioned).filter(apartFrom([...members, ...others]))
     const found: (Span & { link: TrainerLink | null; rank: number })[] = [
         ...members,
         ...attached,

@@ -333,8 +333,8 @@ describe("names in a question", () => {
         const links = linked(...Array.from({ length: 300 }, (_, index) => `김철${String.fromCharCode(0xac00 + index * 28)}`))
         const started = performance.now()
         expect(readNames("김철가 회원 PT 몇 회 남았어? ".repeat(15).slice(0, MAX_QUESTION_LENGTH), links).same).toEqual([links[0]])
-        // Far above what it takes, so that a busy computer does not matter.
-        expect(performance.now() - started).toBeLessThan(2_000)
+        // Took 1,850 ms while every nickname was searched for with every pattern. The screen reads the names again as it renders.
+        expect(performance.now() - started).toBeLessThan(500)
     })
 
     it("notices when a question is about more than one person", () => {
