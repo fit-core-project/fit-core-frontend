@@ -325,7 +325,7 @@ describe("an account without consent on the server", () => {
         expect(posts()).toEqual([])
         await tick(BOTH)
         await press(AGREE)
-        expect(posts()).toEqual([[URL_AGREEMENTS, { termsVersion: "2026-12-29.1", privacyVersion: "2026-12-29.1", accepted: true }]])
+        expect(posts()).toEqual([[URL_AGREEMENTS, { termsVersion: "2026-12-30.1", privacyVersion: "2026-12-30.1", accepted: true }]])
         expect([nav.pathname, text()]).toEqual(["/", "PRIVATE"])
         expect(local.getItem(onboardingFlagKey(UID))).toBe("1")
         expect(local.getItem(onboardingFlagKey(EMAIL))).toBeNull()
@@ -453,7 +453,7 @@ describe("ticks on the login page before the provider", () => {
 
     it.each<[string, () => void]>([
         ["there were none (login mode)", () => {}],
-        ["they were for older texts", () => tab.setItem("fitcore_signup_consent_pending", "2026-12-29")],
+        ["they were for older texts", () => tab.setItem("fitcore_signup_consent_pending", "2026-12-29.1|2026-12-29.1")],
         ["the server asks for newer texts", () => (signup.rememberPendingConsent(), void (server.agreements = { ...NEWER, accepted: false }))],
     ])("are not sent when %s", async (_name, arrange) => {
         arrange()

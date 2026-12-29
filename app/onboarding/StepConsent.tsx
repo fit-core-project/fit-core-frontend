@@ -7,7 +7,7 @@ import type { AgreementNotice } from "@/store/agreementStore"
 
 const NOTICES: Record<AgreementNotice, { title: string; body: string }> = {
     changed: { title: "약관을 다시 확인해 주세요", body: "동의하는 사이에 약관 정보가 바뀌어 저장하지 않았어요. 내용을 확인하고 다시 골라 주세요." },
-    unsaved: { title: "동의를 저장하지 못했어요", body: "아직 가입이 끝나지 않았어요. 연결을 확인하고 다시 시도해 주세요." },
+    unsaved: { title: "동의를 저장하지 못했어요", body: "연결을 확인하고 다시 시도해 주세요." },
 }
 
 interface Props {
@@ -27,11 +27,11 @@ export default function StepConsent({ outdated, notice, saving, onAgree, onDecli
     return (
         <div className="flex flex-col gap-8">
             <div>
-                <h1 className="text-title font-bold text-ink">{outdated ? "약관이 새로 바뀌었어요" : "가입을 마치려면 동의가 필요해요"}</h1>
+                <h1 className="text-title font-bold text-ink">{outdated ? "약관이 새로 바뀌었어요" : "Fit Core 이용에 동의가 필요해요"}</h1>
                 <p className="mt-1 text-body-sm text-ink-2">
                     {outdated
                         ? "화면을 새로 불러와 바뀐 내용을 확인한 뒤 동의해 주세요. 계속 이 화면이 보이면 잠시 후 다시 시도해 주세요."
-                        : "이 계정은 지금 약관에 동의한 기록이 없어요. 내용을 확인하고 골라 주세요."}
+                        : "초대 가입과 이메일 로그인, AI 이용과 정보 처리 안내가 바뀌었어요. 기존 회원도 새 약관과 개인정보 안내를 읽고 다시 동의해 주세요."}
                 </p>
             </div>
 
