@@ -5,7 +5,11 @@
  * The 30-day refresh credential is an HttpOnly cookie. JavaScript never sees it: only the access token is read from an
  * answer.
  */
+import { isPersonaPage } from "@/lib/persona/page"
+import { PENDING_LOGOUT_KEY } from "./savedLogin"
 import { namesAccount } from "./token"
+
+export { PENDING_LOGOUT_KEY }
 
 export type SessionAnswer =
     | { kind: "token"; token: string }
@@ -28,6 +32,13 @@ const TIMEOUT_MS: Record<Action, number> = { exchange: 30_000, refresh: 15_000, 
 
 /** The one-time code of a sign-in. Anything else, an access token above all, is never sent to `exchange`. */
 export const isLoginCode = (value: string | null | undefined): value is string => /^[A-Za-z0-9_-]{43}$/.test(value ?? "")
+
+/**
+ * An answer can get lost after the server has replaced the cookie. The old one gets the same answer for 60 seconds and
+ * counts as stolen afterwards, which ends the session. So a "refresh" is repeated right away, and all tries fit in that time.
+ */
+export const REFRESH_TRIES = 3
+export const TRY_AGAIN_MS = 1_000
 
 /** Never repeats a call by itself and never rejects. `code` only goes with "exchange". */
 export async function postSession(action: Action, code?: string): Promise<SessionAnswer> {
@@ -98,12 +109,6 @@ export function withSessionLock<T>(run: () => Promise<T>, busy: () => Promise<T>
         }) as Promise<T>
 }
 
-/**
- * Set from the moment a member signs out until the server has ended the session. Only the server can delete the cookie, so
- * without this a logout without a connection, or one cut off by leaving the page, would leave 30 days of access behind.
- */
-export const PENDING_LOGOUT_KEY = "fitcore_session_logout"
-
 export function isLogoutPending(): boolean {
     try {
         return localStorage.getItem(PENDING_LOGOUT_KEY) === "1"
@@ -137,9 +142,12 @@ export async function flushLogout(): Promise<void> {
     )
 }
 
-/** Ends the server session behind the cookie, whoever it belongs to. Safe to call right before leaving the page. */
+/**
+ * Ends the server session behind the cookie, whoever it belongs to. Safe to call right before leaving the page. In the page
+ * of a test role the cookie is the owner's, and nothing done there signs the owner out.
+ */
 export function requestLogout(): void {
-    if (typeof window === "undefined") return
+    if (typeof window === "undefined" || isPersonaPage()) return
     try {
         localStorage.setItem(PENDING_LOGOUT_KEY, "1")
     } catch {

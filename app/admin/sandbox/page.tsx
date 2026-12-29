@@ -1,5 +1,5 @@
-import { SandboxGate } from "./_components/SandboxGate"
+import { RoleSwitch } from "./_components/RoleSwitch"
 
 export default function SandboxPage() {
-    return <SandboxGate />
+    return <RoleSwitch />
 }

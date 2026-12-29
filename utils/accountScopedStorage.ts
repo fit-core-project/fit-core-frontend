@@ -16,6 +16,7 @@
  * - A demo login sets the real account's workout data aside under one namespaced key, and the next login
  *   of that account restores it. The demo only ever sees its own seeded keys.
  */
+import { accountStorage } from "@/lib/persona/storage"
 import {
     ACTIVE_ROUTINE_KEY,
     type FailedWorkoutSave,
@@ -58,7 +59,7 @@ type KeyStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">
 function defaultStorage(): KeyStorage | null {
     if (typeof window === "undefined") return null
     try {
-        return window.localStorage
+        return accountStorage()
     } catch {
         return null
     }

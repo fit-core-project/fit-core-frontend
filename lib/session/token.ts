@@ -4,34 +4,10 @@
  * An access token lives for an hour and is replaced while the member stays signed in, so the token itself never says who
  * is signed in or whether a screen still belongs to the same login. Compare accounts or logins instead.
  */
-import { jwtDecode } from "jwt-decode"
+import { activePersona, isPersonaPage } from "@/lib/persona/page"
+import { accountOf, AUTH_STORAGE_KEY, claimsOf, parseLogin, readSavedLogin, type StoredLogin } from "./savedLogin"
 
-export const AUTH_STORAGE_KEY = "auth-storage"
-
-interface Claims {
-    uid?: unknown
-    sub?: unknown
-    auth?: unknown
-    demo?: unknown
-    exp?: unknown
-    iat?: unknown
-}
-
-function claimsOf(token: string | null | undefined): Claims | null {
-    if (!token) return null
-    try {
-        return jwtDecode<Claims>(token)
-    } catch {
-        return null
-    }
-}
-
-/** The `uid`, or for a token without one the login exactly as issued. The two kinds never match each other. */
-function accountOf(token: string | null | undefined): string | null {
-    const claims = claimsOf(token)
-    if (typeof claims?.uid === "string" && claims.uid.trim()) return `uid:${claims.uid.trim().toLowerCase()}`
-    return typeof claims?.sub === "string" && claims.sub ? `sub:${claims.sub}` : null
-}
+export { AUTH_STORAGE_KEY, type StoredLogin }
 
 /** False for anything that is not a token of some account. */
 export const namesAccount = (token: string): boolean => accountOf(token) !== null
@@ -80,31 +56,14 @@ export function isTokenExpired(token: string, aheadMs = 0): boolean {
     return typeof claims.exp === "number" && claims.exp * 1000 - serverNow() <= aheadMs
 }
 
-export interface StoredLogin {
-    token: string | null
-    /** This login came with a refresh cookie. Only a hint: the cookie itself cannot be read here. */
-    renewable: boolean
-}
-
-/** `saved` is the whole stored value. Never log it, also not when it cannot be read. */
-function parseLogin(saved: string | null | undefined): StoredLogin {
-    try {
-        const state = (JSON.parse(saved ?? "null") as { state?: Record<string, unknown> } | null)?.state
-        const token = typeof state?.token === "string" && state.token ? state.token : null
-        return { token, renewable: token !== null && state?.renewable === true }
-    } catch {
-        return { token: null, renewable: false }
-    }
-}
-
-/** The login the next request will be sent with. All tabs share it, so it can be newer than this tab's store. */
+/**
+ * The login the next request will be sent with. All tabs share it, so it can be newer than this tab's store. The page of a
+ * test role has the login of that role and, once it has ended, none: never the saved one, which is the owner's.
+ */
 export function readStoredLogin(): StoredLogin {
-    try {
-        return parseLogin(window.localStorage.getItem(AUTH_STORAGE_KEY))
-    } catch {
-        // storage blocked
-        return { token: null, renewable: false }
-    }
+    if (!isPersonaPage()) return readSavedLogin()
+    const token = activePersona()?.token ?? null
+    return { token, renewable: token !== null }
 }
 
 /** Another tab only went on with the login it had. Nothing on screen is about somebody else. */

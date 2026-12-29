@@ -1,3 +1,4 @@
+import { accountStorage } from "@/lib/persona/storage"
 import type { RoutineDraft } from "@/types/routine"
 import type { RoutineGenerateRequest } from "@/utils/requestAssembler"
 import { writeActiveRoutine } from "@/utils/activeWorkout"
@@ -30,7 +31,7 @@ export async function generateAndCommitRoutine(
     writeActiveRoutine(draft, { finalId: null, splitLabel: payload.targetSplitLabel ?? null })
     clearProgramContext()
     try {
-        localStorage.setItem(UNAVAILABLE_EQUIPMENT_KEY, JSON.stringify(payload.unavailableEquipment))
+        accountStorage().setItem(UNAVAILABLE_EQUIPMENT_KEY, JSON.stringify(payload.unavailableEquipment))
     } catch {
         // Storage can be blocked; the draft page falls back to no equipment filter.
     }

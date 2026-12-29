@@ -2,6 +2,7 @@
 
 import { useEffect } from "react"
 import "./globals.css"
+import PersonaBanner from "@/components/persona/PersonaBanner"
 import { Button } from "@/components/ui"
 
 export default function GlobalError({
@@ -17,9 +18,11 @@ export default function GlobalError({
 
     return (
         <html lang="ko" className="h-[100dvh]">
-            <body className="h-[100dvh] bg-surface antialiased">
+            <body className="flex h-[100dvh] flex-col bg-surface antialiased">
                 <title>오류 | Fit Core</title>
-                <main className="mx-auto flex h-full w-full max-w-xl flex-col items-center justify-center gap-3 bg-ground px-4 text-center">
+                {/* This page replaces the root layout, and a test role stays one. */}
+                <PersonaBanner />
+                <main className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col items-center justify-center gap-3 bg-ground px-4 text-center">
                     <h1 className="page-title">앱을 불러오지 못했어요</h1>
                     <p className="max-w-[30ch] text-body text-ink-2">잠시 후 다시 시도해 주세요.</p>
                     {error.digest && <p className="text-caption text-ink-2">오류 코드 {error.digest}</p>}

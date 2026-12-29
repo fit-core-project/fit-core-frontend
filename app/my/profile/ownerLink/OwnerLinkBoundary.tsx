@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { decodeSession, readRequestAccountId, resolveGate, subscribeAccount } from "@/app/trainer/session"
+import { usePersonaPage } from "@/components/persona/usePersonaPage"
 import { Button, Notice, Surface } from "@/components/ui"
 import { useAuthStore } from "@/store/authStore"
 import { isDemoMode } from "@/utils/demoMode"
@@ -71,8 +72,15 @@ export default function OwnerLinkBoundary({ children }: OwnerLinkBoundaryProps) 
     const demoMode = useSyncExternalStore(subscribeAccount, isDemoMode, () => false)
     const gate = resolveGate({ isLoading, session, demoMode, requestAccountId })
 
+    const isRole = usePersonaPage().mode !== "owner"
+
     // Not tied to this component: a logout unmounts the page before an effect of the next render could clean up.
-    useEffect(watchAccount, [])
+    useEffect(() => {
+        if (!isRole) return watchAccount()
+    }, [isRole])
+
+    // The server opens no login of any kind to a test account.
+    if (isRole) return <Notice>테스트 계정에는 소셜 로그인을 연결할 수 없어요.</Notice>
 
     if (gate === "ready" && session) {
         return (

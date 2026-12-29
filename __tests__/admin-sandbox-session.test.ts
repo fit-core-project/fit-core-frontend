@@ -443,8 +443,8 @@ describe("AI", () => {
 describe("isolation of the code", () => {
     const ROOT = resolve(__dirname, "..")
     const SANDBOX = resolve(ROOT, "app/admin/sandbox")
-    /** The owner check uses the real login. Nothing else may. */
-    const OWNER_CHECK = ["page.tsx", "_components/SandboxGate.tsx", "_lib/useOwnerLogin.ts"]
+    /** The owner check and the way into the real screens use the real login. The retired panel may not. */
+    const OWNER_CHECK = ["page.tsx", "_components/OwnerGate.tsx", "_components/RoleSwitch.tsx", "_components/SandboxGate.tsx", "_lib/useOwnerLogin.ts"]
     const files = readdirSync(SANDBOX, { recursive: true, encoding: "utf8" })
         .map((name) => name.replace(/\\/g, "/"))
         .filter((name) => /\.tsx?$/.test(name))

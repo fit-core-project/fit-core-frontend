@@ -3,6 +3,7 @@
  * and how the role cookie is written. Kept free of React so they are unit-testable.
  */
 import { isTrainerArea } from "@/app/trainer/flag"
+import { tabStorage } from "@/lib/persona/storage"
 import { setAsideAccountDataForDemo } from "@/utils/accountScopedStorage"
 
 export const RETURN_PATH_STORAGE_KEY = "fitcore_auth_return_to"
@@ -105,8 +106,8 @@ const MANUAL_LOGOUT_KEY = "fitcore_manual_logout"
 export function markManualLogout(): void {
     if (typeof window === "undefined") return
     try {
-        sessionStorage.setItem(MANUAL_LOGOUT_KEY, "1")
-        sessionStorage.removeItem(RETURN_PATH_STORAGE_KEY)
+        tabStorage().setItem(MANUAL_LOGOUT_KEY, "1")
+        tabStorage().removeItem(RETURN_PATH_STORAGE_KEY)
     } catch {
         // storage blocked: worst case the next login returns to the last page
     }
@@ -116,8 +117,8 @@ export function markManualLogout(): void {
 export function consumeManualLogout(): boolean {
     if (typeof window === "undefined") return false
     try {
-        const marked = sessionStorage.getItem(MANUAL_LOGOUT_KEY) === "1"
-        if (marked) sessionStorage.removeItem(MANUAL_LOGOUT_KEY)
+        const marked = tabStorage().getItem(MANUAL_LOGOUT_KEY) === "1"
+        if (marked) tabStorage().removeItem(MANUAL_LOGOUT_KEY)
         return marked
     } catch {
         return false
@@ -128,7 +129,7 @@ export function rememberReturnPath(path: string | null | undefined): void {
     const safe = sanitizeReturnPath(path)
     if (!safe || typeof window === "undefined") return
     try {
-        sessionStorage.setItem(RETURN_PATH_STORAGE_KEY, safe)
+        tabStorage().setItem(RETURN_PATH_STORAGE_KEY, safe)
     } catch {
         // storage blocked: the ?next param still carries it for non-OAuth logins
     }
@@ -137,7 +138,7 @@ export function rememberReturnPath(path: string | null | undefined): void {
 export function peekReturnPath(): string | null {
     if (typeof window === "undefined") return null
     try {
-        return sanitizeReturnPath(sessionStorage.getItem(RETURN_PATH_STORAGE_KEY))
+        return sanitizeReturnPath(tabStorage().getItem(RETURN_PATH_STORAGE_KEY))
     } catch {
         return null
     }
@@ -148,7 +149,7 @@ export function consumeReturnPath(): string | null {
     const value = peekReturnPath()
     if (typeof window !== "undefined") {
         try {
-            sessionStorage.removeItem(RETURN_PATH_STORAGE_KEY)
+            tabStorage().removeItem(RETURN_PATH_STORAGE_KEY)
         } catch {
             // ignore
         }

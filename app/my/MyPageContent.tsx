@@ -12,6 +12,7 @@ import { useAuthStore } from "@/store/authStore"
 import profileApiClient from "@/lib/api/profile/profileApiClient"
 import { clearOnboardingFlags } from "@/lib/api/profile/onboardingFlag"
 import { markManualLogout } from "@/lib/axios/authRedirect"
+import { isPersonaPage } from "@/lib/persona/page"
 import { Button, Notice } from "@/components/ui"
 import BodyCompositionPage from "@/app/my/body-composition/BodyComposition"
 import {
@@ -65,7 +66,8 @@ export default function MyPageContent() {
         markManualLogout()
         clearOnboardingFlags()
         useAuthStore.getState().logout()
-        window.location.href = "/login"
+        // A test role goes back to its owner by itself, after a save that is still on its way.
+        if (!isPersonaPage()) window.location.href = "/login"
     }, [])
     const afterWithdraw = useCallback(() => {
         markManualLogout()

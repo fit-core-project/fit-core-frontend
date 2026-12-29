@@ -1,3 +1,4 @@
+import { tabStorage } from "@/lib/persona/storage"
 import type { RequestOutcome } from "@/utils/requestOutcome"
 
 /** Per-tab supplement chat history (sessionStorage): survives a refresh, not a new tab. */
@@ -42,7 +43,7 @@ export function parseStoredChat(raw: string | null): StoredChatMessage[] | null 
 export function loadSupplementChat(): StoredChatMessage[] | null {
     if (typeof window === "undefined") return null
     try {
-        return parseStoredChat(window.sessionStorage.getItem(SUPPLEMENT_CHAT_STORAGE_KEY))
+        return parseStoredChat(tabStorage().getItem(SUPPLEMENT_CHAT_STORAGE_KEY))
     } catch {
         return null
     }
@@ -51,7 +52,7 @@ export function loadSupplementChat(): StoredChatMessage[] | null {
 export function saveSupplementChat(messages: StoredChatMessage[]): void {
     if (typeof window === "undefined") return
     try {
-        window.sessionStorage.setItem(SUPPLEMENT_CHAT_STORAGE_KEY, JSON.stringify(messages.slice(-MAX_STORED_MESSAGES)))
+        tabStorage().setItem(SUPPLEMENT_CHAT_STORAGE_KEY, JSON.stringify(messages.slice(-MAX_STORED_MESSAGES)))
     } catch {
         // storage full or blocked: history just won't survive a refresh
     }
@@ -66,7 +67,7 @@ export function clearSupplementChat(storage?: Pick<Storage, "removeItem">): void
     if (!target) {
         if (typeof window === "undefined") return
         try {
-            target = window.sessionStorage
+            target = tabStorage()
         } catch {
             return
         }

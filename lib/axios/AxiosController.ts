@@ -8,6 +8,7 @@ import axios, {
 } from "axios"
 import qs from "qs"
 import { toast } from "sonner"
+import { parsePersonaBudget } from "@/app/admin/sandbox/_lib/sandboxContract"
 import { decodeSession } from "@/app/trainer/session"
 import { isTrainerEnabled } from "@/app/trainer/flag"
 import {
@@ -21,6 +22,14 @@ import { AiAccessError, isAiNotReady, readinessFeature, requireAllowance } from 
 import { isDemoMode } from "@/utils/demoMode"
 import { isNotEmpty } from "@/lib/utill/DataUtil"
 import { useAuthStore } from "@/store/authStore"
+import { isPersonaPage, leavePersona } from "@/lib/persona/page"
+import {
+    acceptPersonaAnswer,
+    closePersonaRequest,
+    openPersonaRequest,
+    refusePersonaAnswer,
+    signPersonaRequest,
+} from "@/lib/persona/transport"
 import { renewAfterRefusal, tokenForRequest } from "@/lib/session/renewal"
 import { isSameAccount, isSameLogin, readStoredLogin } from "@/lib/session/token"
 import { buildLoginUrl, isUnsavedWorkPath, rememberReturnPath } from "@/lib/axios/authRedirect"
@@ -129,7 +138,7 @@ type RepeatableConfig = InternalAxiosRequestConfig & { fitcoreRepeatOf?: string 
 const withoutAnswer = (config: InternalAxiosRequestConfig) =>
     new AxiosError("Network Error", AxiosError.ERR_NETWORK, config)
 
-AxiosController.interceptors.request.use(
+const prepareRequest =
     async (config: RepeatableConfig) => {
         const isPaid = config.method === "post" && isAiRequestUrl(config.url)
         const token = typeof window === "undefined" ? null : await tokenForRequest().catch(() => {
@@ -161,7 +170,8 @@ AxiosController.interceptors.request.use(
                 })
             requireSameLogin()
             const path = toApiPath(config.url).split(/[?#]/)[0].replace(/\/+$/, "")
-            requireAllowance(path, budget)
+            // A test role has its own counts. The owner's, which have no limit, would be an answer about somebody else.
+            requireAllowance(path, budget, isPersonaPage() ? parsePersonaBudget : undefined)
 
             const feature = readinessFeature(path)
             if (feature) {
@@ -181,6 +191,18 @@ AxiosController.interceptors.request.use(
         config.timeout = timeoutFor(config.url, config.timeout)
 
         return config
+    }
+
+AxiosController.interceptors.request.use(
+    async (config: RepeatableConfig) => {
+        if (!isPersonaPage()) return prepareRequest(config)
+        openPersonaRequest(config)
+        try {
+            return signPersonaRequest(await prepareRequest(config))
+        } catch (error) {
+            closePersonaRequest(config)
+            throw error
+        }
     },
     (error) => {
         return Promise.reject(error)
@@ -197,10 +219,12 @@ function currentPath(): string {
 
 /**
  * Sends the user to /login and remembers where they were. Safe to call from pages
- * (e.g. the workout player's "다시 로그인" button after it has kept its payload).
+ * (e.g. the workout player's "다시 로그인" button after it has kept its payload). A test role has no login of its own to go
+ * back to, so its owner chooses the role again.
  */
 export function redirectToLogin(returnPath?: string): void {
     if (typeof window === "undefined") return
+    if (isPersonaPage()) return leavePersona()
     const target = returnPath ?? currentPath()
     rememberReturnPath(target)
     if (window.location.pathname === "/login") return
@@ -232,12 +256,18 @@ function sentToken(config: RepeatableConfig | undefined): string | null {
 
 // [추가] 응답 인터셉터: 401이면 로그인을 한 번 갱신하고, 갱신할 수 없을 때만 로그아웃 처리
 AxiosController.interceptors.response.use(
-    (response) => response.data, // response.data만 바로 반환하도록 설정하면 편리합니다!
+    (response) => {
+        if (isPersonaPage()) acceptPersonaAnswer(response)
+        return response.data // response.data만 바로 반환하도록 설정하면 편리합니다!
+    },
     async (error) => {
-        if (isCanceledError(error)) return Promise.reject(error)
-
         // Reached by a refused preflight as well as a late server answer. The caller still gets the error and its draft.
-        if (typeof window !== "undefined" && isAiNotReady(error)) toast.error(AI_NOT_READY_COPY, { id: "ai-not-ready" })
+        if (!isCanceledError(error) && typeof window !== "undefined" && isAiNotReady(error)) {
+            toast.error(AI_NOT_READY_COPY, { id: "ai-not-ready" })
+        }
+        // None of what follows may happen to a test role: it would renew, or end, the owner's login.
+        if (isPersonaPage()) return refusePersonaAnswer(error, (config) => AxiosController.request(config))
+        if (isCanceledError(error)) return Promise.reject(error)
 
         if (error?.response?.status === 401 && typeof window !== "undefined") {
             const config: RepeatableConfig | undefined = error.config

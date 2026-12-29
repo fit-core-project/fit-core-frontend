@@ -6,6 +6,7 @@ import { Check, ChevronDown, Pause, Play, Volume2, VolumeX, X } from "lucide-rea
 import { RoutineDraft } from "@/types/routine"
 import workoutApiClient, { WorkoutSaveRequest } from "@/lib/api/workout/workoutApiClient"
 import { redirectToLogin } from "@/lib/axios/AxiosController"
+import { accountStorage } from "@/lib/persona/storage"
 import { getKstToday } from "@/utils/date"
 import { WorkoutState } from "@/types/state"
 import { toast } from "sonner"
@@ -98,7 +99,7 @@ const SAVE_FAILURE_COPY: Record<SaveFailure, { title: string; body: string }> = 
 
 function readJsonArray(key: string): string[] {
     try {
-        const value = JSON.parse(localStorage.getItem(key) || "[]")
+        const value = JSON.parse(accountStorage().getItem(key) || "[]")
         return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []
     } catch {
         return []
@@ -107,7 +108,7 @@ function readJsonArray(key: string): string[] {
 
 function readDoms(): Record<string, number> {
     try {
-        const value = JSON.parse(localStorage.getItem("fitcore_doms_data") || "{}")
+        const value = JSON.parse(accountStorage().getItem("fitcore_doms_data") || "{}")
         return value && typeof value === "object" && !Array.isArray(value) ? value : {}
     } catch {
         return {}
@@ -163,10 +164,10 @@ export default function WorkoutPlayer() {
     const routineId = routine ? routineIdOf(routine, routineFinalId) : null
 
     useEffect(() => {
-        const savedRoutine = localStorage.getItem(ACTIVE_ROUTINE_KEY)
-        const savedFinalId = localStorage.getItem(ROUTINE_FINAL_ID_KEY)
+        const savedRoutine = accountStorage().getItem(ACTIVE_ROUTINE_KEY)
+        const savedFinalId = accountStorage().getItem(ROUTINE_FINAL_ID_KEY)
         const savedProgramContext = readValidProgramContext(savedFinalId)
-        setSplitLabelCode(localStorage.getItem(SPLIT_LABEL_KEY))
+        setSplitLabelCode(accountStorage().getItem(SPLIT_LABEL_KEY))
         if (!savedRoutine) {
             // A backup of an unsaved workout (e.g. back from "다시 로그인 후 저장"): the home card retries it.
             if (readFailedSaveFor(useAuthStore.getState().user?.email)) {
@@ -200,7 +201,7 @@ export default function WorkoutPlayer() {
         let restoredStart = now
 
         // Restore progress only when it belongs to this routine.
-        const saved = parsePlayerProgress(localStorage.getItem(PLAYER_PROGRESS_KEY), now)
+        const saved = parsePlayerProgress(accountStorage().getItem(PLAYER_PROGRESS_KEY), now)
         if (saved && saved.routineId === currentId) {
             setActuals(saved.actuals)
             setWeightProgress(parseWeightProgress(saved.weights))

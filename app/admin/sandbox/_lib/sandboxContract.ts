@@ -2,6 +2,9 @@
  * The only file that knows the sandbox endpoints, the header and the answer shapes ("Owner role sandbox: backend
  * contract"). A contract change should stay in here.
  *
+ * Only the control calls are in use. The rest belongs to the retired panels: a role now has a token of its own and opens the
+ * real screens (lib/persona).
+ *
  * - The JWT never changes: the header alone decides who a request acts as, and no header means the real owner.
  * - An applied header is echoed on the response (checked in sandboxTransport.ts). The echo comes after a write has
  *   happened, so before a write GET /api/trainer/me has to answer as the persona too (see isPersonaAnswer).
@@ -9,19 +12,13 @@
 import { parseMemberBudget, type MemberBudget } from "@/app/ai-budget/contract"
 import { ContractError, NEUTRAL_ALIAS, utcInstant } from "@/app/trainer/contract"
 import type { Capacity, Membership, MembershipStatus, ParticipationCode } from "@/app/trainer/members/membersApi"
+import { isPersonaAnswer, PERSONA_LABEL, personaRole, PERSONAS, SANDBOX_HEADER, type Persona } from "@/lib/persona/persona"
 import type { ParseDietItem } from "@/utils/quicklogDraft"
 import { permits as permitsPt } from "../pt/allow"
 import { permits as permitsRoutines } from "../routines/allow"
 import { permits as permitsWeight } from "../weight/allow"
 
-export const SANDBOX_HEADER = "X-FitCore-Sandbox"
-
-export const PERSONAS = ["TRAINER", "MEMBER_1", "MEMBER_2"] as const
-export type Persona = (typeof PERSONAS)[number]
-
-export const PERSONA_LABEL: Record<Persona, string> = { TRAINER: "트레이너", MEMBER_1: "회원 1", MEMBER_2: "회원 2" }
-
-export const personaRole = (persona: Persona): "TRAINER" | "MEMBER" => (persona === "TRAINER" ? "TRAINER" : "MEMBER")
+export { isPersonaAnswer, PERSONA_LABEL, personaRole, PERSONAS, SANDBOX_HEADER, type Persona }
 
 export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
 
@@ -92,13 +89,6 @@ function count(value: unknown, min: number, field: string): number {
 }
 
 const amount = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null)
-
-/** True only for the answer of the persona itself. The real owner is ADMIN with `owner: true`. */
-export function isPersonaAnswer(data: unknown, persona: Persona): boolean {
-    if (typeof data !== "object" || data === null) return false
-    const { role, owner } = data as Record<string, unknown>
-    return role === personaRole(persona) && owner === false
-}
 
 /**
  * A persona has its own standard daily counts. Any other answer, the owner's unlimited one included, is not about the

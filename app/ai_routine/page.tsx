@@ -7,6 +7,7 @@ import { ArrowLeft, Lock, RefreshCw } from "lucide-react"
 import AnatomyModel from "@/app/components/AnatomyModel"
 import { getUserCondition } from "@/services/userDataService"
 import profileApiClient from "@/lib/api/profile/profileApiClient"
+import { accountStorage } from "@/lib/persona/storage"
 import type { UserResponse } from "@/types/project"
 import { muscleLabel } from "@/utils/displayLabels"
 import { Button, Notice, Section, Sheet } from "@/components/ui"
@@ -94,8 +95,8 @@ export default function RoutineHome() {
     }
 
     const goNext = () => {
-        localStorage.setItem("fitcore_doms_data", JSON.stringify(domsData))
-        localStorage.setItem("fitcore_pain_areas", JSON.stringify(painAreas))
+        accountStorage().setItem("fitcore_doms_data", JSON.stringify(domsData))
+        accountStorage().setItem("fitcore_pain_areas", JSON.stringify(painAreas))
         router.push("/ai_routine/generator")
     }
 

@@ -1,3 +1,4 @@
+import { accountStorage } from "@/lib/persona/storage"
 import type { UserResponse } from "@/types/project"
 
 /** Pre-2026-11 key shared by every account on the device. Removed whenever the flag is touched. */
@@ -9,7 +10,7 @@ type FlagStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | 
 function defaultStorage(): FlagStorage | null {
     if (typeof window === "undefined") return null
     try {
-        return window.localStorage
+        return accountStorage()
     } catch {
         return null
     }

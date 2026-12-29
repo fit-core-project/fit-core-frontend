@@ -11,6 +11,7 @@ import { RoutineFormState, WEIGHTED_EQUIPMENT, assembleRoutineRequest } from "@/
 import { isPresetOn, mergePreferences, type PresetKey, readConditionCheck, splitLabelFor, togglePreset } from "./formState"
 import { EquipmentLink } from "../weights/WeightDetails"
 import { isTrainerEnabled } from "@/app/trainer/flag"
+import { accountStorage } from "@/lib/persona/storage"
 import { getUserPreferences } from "@/services/userDataService"
 import { generateRoutine } from "@/services/aiRoutineService"
 import { GenerateState } from "@/types/state"
@@ -97,7 +98,7 @@ export default function RoutineGenerator() {
     }, [formData.domsData])
 
     useEffect(() => {
-        const condition = readConditionCheck(localStorage)
+        const condition = readConditionCheck(accountStorage())
         if (!condition) {
             // E.g. back here after a finished workout cleared it. Without the pain areas the AI would plan as if there were none.
             router.replace("/ai_routine")

@@ -8,6 +8,7 @@
  * result is used.
  */
 import { jwtDecode } from "jwt-decode"
+import { activePersona, isPersonaPage } from "@/lib/persona/page"
 import { normalizeAccountId } from "@/utils/accountScopedStorage"
 
 const AUTH_STORAGE_KEY = "auth-storage"
@@ -29,9 +30,10 @@ export function decodeSession(token: string | null | undefined): TrainerSession 
     }
 }
 
-/** The account the next request will be sent as. */
+/** The account the next request will be sent as. In the page of a test role that is the role, and nobody once it has ended. */
 export function readRequestAccountId(): string | null {
     if (typeof window === "undefined") return null
+    if (isPersonaPage()) return decodeSession(activePersona()?.token)?.accountId ?? null
     try {
         const stored: unknown = JSON.parse(window.localStorage.getItem(AUTH_STORAGE_KEY) ?? "null")
         const token = (stored as { state?: { token?: unknown } } | null)?.state?.token

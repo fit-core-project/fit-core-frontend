@@ -5,6 +5,7 @@
  */
 import { create } from "zustand"
 import agreementApiClient, { type Agreement } from "@/lib/api/auth/agreementApiClient"
+import { isPersonaPage } from "@/lib/persona/page"
 import { isSameLogin, loginKeyOf, readStoredLogin } from "@/lib/session/token"
 import { PRIVACY_VERSION, TERMS_VERSION } from "@/app/terms/version"
 import { useAuthStore } from "@/store/authStore"
@@ -72,10 +73,17 @@ export function carryTickedConsent(token: string): void {
 
 let running: { login: string | null; done: Promise<void> } | null = null
 
-/** Asks the server. Rejects with the request error, after the phase became "failed". */
+/**
+ * Asks the server. Rejects with the request error, after the phase became "failed". A test role is not asked: nobody signed
+ * up for it, and the server keeps the consent of accounts away from it.
+ */
 export function checkAgreement(token: string): Promise<void> {
     if (isAgreementAccepted(token)) return Promise.resolve()
     const login = loginOf(token)
+    if (isPersonaPage()) {
+        settle(login, "accepted")
+        return Promise.resolve()
+    }
     if (running?.login === login) return running.done
     const done = askServer(token, login).finally(() => {
         if (running?.done === done) running = null

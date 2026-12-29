@@ -7,6 +7,8 @@ import AuthInitializer from "@/app/components/AuthInitializer"
 import AgreementGate from "@/components/AgreementGate"
 import { ProtectedContent } from "@/components/AuthProvider"
 import MainLayout from "@/app/components/MainLayout"
+import PersonaBanner from "@/components/persona/PersonaBanner"
+import PersonaBoundary from "@/components/persona/PersonaBoundary"
 import Providers from "@/components/Providers"
 import { Toaster } from "sonner"
 
@@ -55,7 +57,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             <body className="h-[100dvh] bg-surface antialiased">
                 <MainLayout>
                     <div className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-ground">
-                        {isMockMode && MSWProvider ? <MSWProvider>{content}</MSWProvider> : content}
+                        {/* Outside of everything that can fail or be replaced, so a test role is never shown without its name. */}
+                        <PersonaBanner />
+                        <PersonaBoundary>{isMockMode && MSWProvider ? <MSWProvider>{content}</MSWProvider> : content}</PersonaBoundary>
                     </div>
                 </MainLayout>
                 <Toaster richColors position="top-center" />

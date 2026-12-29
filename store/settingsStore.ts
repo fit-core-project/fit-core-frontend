@@ -1,5 +1,6 @@
 import { create } from "zustand"
 import { persist, createJSONStorage } from "zustand/middleware"
+import { accountStorage } from "@/lib/persona/storage"
 
 interface SettingsState {
     weightUnit: "kg" | "lbs"
@@ -19,7 +20,7 @@ export const useSettingsStore = create<SettingsState>()(
         }),
         {
             name: "fitcore-settings",
-            storage: createJSONStorage(() => localStorage),
+            storage: createJSONStorage(accountStorage),
         }
     )
 )

@@ -6,6 +6,7 @@ import { runAccountCutover } from "@/utils/accountCutover"
 import { purgeObsoleteDemoData } from "@/store/obsoleteDemoSession"
 import { forgetJoinedHere, rememberSignInNotice } from "@/store/signupState"
 import { buildRoleCookie, CLEAR_ROLE_COOKIE } from "@/lib/axios/authRedirect"
+import { activePersona, endPersona, getPersonaPage, isPersonaPage, leavePersona, subscribePersona } from "@/lib/persona/page"
 import { requestLogout } from "@/lib/session/sessionApi"
 import { AUTH_STORAGE_KEY, isSameAccount, readStoredLogin, serverNow } from "@/lib/session/token"
 import {
@@ -64,6 +65,7 @@ interface AuthState {
     /**
      * Also ends the session on the server and its refresh cookie. When another account has signed in in another tab, those
      * are theirs, and only the login of this tab ends. The same goes for `clearToken`.
+     * In the page of a test role both only close the role: the session, the cookies and the saved login are its owner's.
      */
     logout: (options?: LogoutOptions) => void
     clearToken: () => void
@@ -163,6 +165,25 @@ function savedByChange(storage: Storage): StateStorage {
 }
 
 /**
+ * What the store of a test role's page is saved in: nothing. It is read from the role this tab has open, and whatever the
+ * store writes goes nowhere, because the saved login is the owner's.
+ */
+const roleLogin: StateStorage = {
+    getItem: () => {
+        const token = activePersona()?.token ?? null
+        return JSON.stringify({ state: { token, renewable: token !== null }, version: 0 })
+    },
+    setItem: () => {},
+    removeItem: () => {},
+}
+
+/** The account itself comes from the token. An app role in it would open the old admin menu, and a picture is never the role's. */
+function roleUser(decoded: FitCoreJwt): UserInfo {
+    const { id, email } = sessionUser(decoded)
+    return { id, email: email || (id ?? ""), role: "", profileImage: null }
+}
+
+/**
  * Login side effects on device data.
  * - What is left of the removed demo mode goes (demo-only keys; the shared workout keys only if demo was on).
  * - The in-progress workout and failed-save backup stay for the same account and are cleared when a
@@ -188,7 +209,8 @@ export function clearWithdrawnAccountData(): void {
     clearSupplementChat()
 }
 
-runAccountCutover()
+// A role opens only from an owner page, which has done this.
+if (!isPersonaPage()) runAccountCutover()
 
 export const useAuthStore = create<AuthState>()(
     persist(
@@ -200,6 +222,7 @@ export const useAuthStore = create<AuthState>()(
             isLoading: true, // 처음엔 true로 설정 (초기화 중)
             setIsLoading: (loading) => set({ isLoading: loading }),
             setToken: (token, { renewable = false } = {}) => {
+                if (isPersonaPage()) throw new Error("nobody signs in on the page of a test role")
                 const decoded = readSession(token)
                 // A login without a cookie of its own must not leave the last one's behind.
                 if (!renewable && get().renewable) requestLogout()
@@ -209,7 +232,7 @@ export const useAuthStore = create<AuthState>()(
                 set((state) => ({ token, renewable, user: sessionUser(decoded), loginId: state.loginId + (token === state.token ? 0 : 1) }))
             },
             continueLogin: (token, renewable) => {
-                if (!isSameAccount(get().token, token)) return false
+                if (isPersonaPage() || !isSameAccount(get().token, token)) return false
                 const decoded = readSession(token)
                 bindAccountLogin(decoded.sub, accountIdOf(decoded))
                 writeRoleCookie(decoded)
@@ -219,6 +242,7 @@ export const useAuthStore = create<AuthState>()(
             // Keeps the in-progress workout and failed-save backup (owned by the account, see
             // utils/accountScopedStorage) so the same account can resume after logging in again.
             logout: (options?: LogoutOptions) => {
+                if (isPersonaPage()) return options?.expired ? endPersona("refused") : leavePersona()
                 const replaced = isReplacedByAnotherAccount(get().token)
                 purgeObsoleteDemoData()
                 // Kept per tab, so it is always this account's.
@@ -233,6 +257,7 @@ export const useAuthStore = create<AuthState>()(
                 if (endOnServer) requestLogout()
             },
             clearToken: () => {
+                if (isPersonaPage()) return endPersona("refused")
                 const replaced = isReplacedByAnotherAccount(get().token)
                 if (!replaced) clearRoleCookie()
                 endLogin(replaced, () => set({ token: null, renewable: false }))
@@ -240,7 +265,7 @@ export const useAuthStore = create<AuthState>()(
         }),
         {
             name: AUTH_STORAGE_KEY,
-            storage: createJSONStorage(() => savedByChange(localStorage)),
+            storage: createJSONStorage(() => (isPersonaPage() ? roleLogin : savedByChange(localStorage))),
             // 초기화 시점에 isLoading을 true로 유지하기 위해 부분적으로만 저장할 수도 있음
             partialize: (state) => ({ token: state.token, user: state.user, renewable: state.renewable }),
             merge: (persisted, current) => {
@@ -248,7 +273,7 @@ export const useAuthStore = create<AuthState>()(
                 const signedOut = { ...current, token: null, user: null, renewable: false }
                 if (!token) return signedOut
                 try {
-                    const user = keepUser(current.user, sessionUser(readSession(token)))
+                    const user = keepUser(current.user, (isPersonaPage() ? roleUser : sessionUser)(readSession(token)))
                     // Absent in a login saved before renewals existed. It never gets one afterwards.
                     return { ...current, token, user, renewable: renewable === true }
                 } catch {
@@ -258,6 +283,12 @@ export const useAuthStore = create<AuthState>()(
             // Re-set the role cookie from the persisted token so /admin (proxy.ts) keeps working
             // after a browser restart dropped the cookie.
             onRehydrateStorage: () => (state) => {
+                if (isPersonaPage()) {
+                    // The workout screens keep their data under the role, in its own storage. Cookies stay the owner's.
+                    if (state?.user) bindAccountLogin(state.user.email, state.user.id)
+                    if (state?.user) claimAccountData(state.user.id)
+                    return
+                }
                 const wasDemo = purgeObsoleteDemoData()
                 if (!state) return
                 if (!state.token) {
@@ -283,3 +314,12 @@ export const useAuthStore = create<AuthState>()(
         }
     )
 )
+
+if (isPersonaPage()) {
+    subscribePersona(() => {
+        const page = getPersonaPage()
+        // After the end the screens are gone (PersonaBoundary) and the page is leaving. Nobody is to be sent to /login.
+        if (page.mode !== "active" || page.entry.token === useAuthStore.getState().token) return
+        useAuthStore.setState({ token: page.entry.token })
+    })
+}

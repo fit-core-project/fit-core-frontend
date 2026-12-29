@@ -1,3 +1,4 @@
+import { accountStorage } from "@/lib/persona/storage"
 import type { ProgramPlayerContext } from "@/types/program"
 
 export const PROGRAM_CONTEXT_STORAGE_KEY = "fitcore_program_context"
@@ -8,13 +9,13 @@ type ProgramContextWriteStorage = Pick<Storage, "getItem" | "removeItem" | "setI
 function resolveStorage(storage?: ProgramContextStorage): ProgramContextStorage | null {
     if (storage) return storage
     if (typeof window === "undefined") return null
-    return window.localStorage
+    return accountStorage()
 }
 
 function resolveWriteStorage(storage?: ProgramContextWriteStorage): ProgramContextWriteStorage | null {
     if (storage) return storage
     if (typeof window === "undefined") return null
-    return window.localStorage
+    return accountStorage()
 }
 
 export function parseProgramPlayerContext(raw: string | null): ProgramPlayerContext | null {

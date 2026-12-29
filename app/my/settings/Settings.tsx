@@ -1,6 +1,7 @@
 "use client"
 
 import { AppInstallRow } from "@/components/AppInstall"
+import { usePersonaPage } from "@/components/persona/usePersonaPage"
 import RoleMenu from "@/app/components/RoleMenu"
 import { markManualLogout } from "@/lib/axios/authRedirect"
 import { useState } from "react"
@@ -150,6 +151,7 @@ function WithdrawSection({ onWithdrawn }: { onWithdrawn: () => void }) {
 }
 
 export default function Settings({ onWithdrawn = defaultAfterWithdraw }: { onWithdrawn?: () => void }) {
+    const isRole = usePersonaPage().mode !== "owner"
     return (
         <div className="flex flex-col gap-8 py-2">
             <RoleMenu />
@@ -180,7 +182,13 @@ export default function Settings({ onWithdrawn = defaultAfterWithdraw }: { onWit
                 </div>
             </Section>
 
-            <WithdrawSection onWithdrawn={onWithdrawn} />
+            {isRole ? (
+                <Section title="계정">
+                    <Notice>테스트 계정은 탈퇴할 수 없어요. 소유자로 돌아가면 테스트 데이터를 초기화할 수 있어요.</Notice>
+                </Section>
+            ) : (
+                <WithdrawSection onWithdrawn={onWithdrawn} />
+            )}
         </div>
     )
 }

@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/ui"
 import { useAuthStore } from "@/store/authStore"
 import { toast } from "sonner"
 import { buildLoginUrl, consumeManualLogout, isProtectedPath, isUnsavedWorkPath, rememberReturnPath } from "@/lib/axios/authRedirect"
+import { isPersonaPage } from "@/lib/persona/page"
 import { keepSession } from "@/lib/session/renewal"
 import { isSameLogin, isTokenExpired, readStoredLogin } from "@/lib/session/token"
 
@@ -26,7 +27,9 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
 
     // A standalone app and a browser tab can remain open across a logout or account switch.
     // A restored document must not repaint another session's protected content.
+    // The page of a test role is watched by lib/persona/page instead. A reload from here could overtake its way out.
     useEffect(() => {
+        if (isPersonaPage()) return
         const sync = () => {
             const stored = readStoredLogin()
             const { token: shown, renewable: shownRenewable, continueLogin } = useAuthStore.getState()

@@ -1,3 +1,4 @@
+import { accountStorage } from "@/lib/persona/storage"
 import type { RoutineDraft } from "@/types/routine"
 import type { WorkoutSaveRequest } from "@/lib/api/workout/workoutApiClient"
 import { clearProgramContext } from "@/utils/programContext"
@@ -52,7 +53,7 @@ export interface FailedWorkoutSave {
 
 function storage(): Storage | null {
     try {
-        return typeof window === "undefined" ? null : window.localStorage
+        return typeof window === "undefined" ? null : accountStorage()
     } catch {
         return null
     }

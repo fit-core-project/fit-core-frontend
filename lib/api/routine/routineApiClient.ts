@@ -1,4 +1,5 @@
 import AxiosController from "@/lib/axios/AxiosController"
+import { accountStorage } from "@/lib/persona/storage"
 import { RoutineDraft, RoutineBlock, RoutineFinalResponse } from "@/types/routine"
 import { RoutineGenerateRequest } from "@/utils/requestAssembler"
 import { guardGenerateResponse, guardFinalizeResponse } from "@/utils/responseGuard"
@@ -56,7 +57,7 @@ const routineApiClient = {
         const finalId = result.routineFinalId ?? null
         guardFinalizeResponse(finalId)
         if (result.targetSplitLabel) {
-            localStorage.setItem("fitcore_split_label", result.targetSplitLabel)
+            accountStorage().setItem("fitcore_split_label", result.targetSplitLabel)
         }
         return finalId
     },
@@ -75,7 +76,7 @@ const routineApiClient = {
         )
         if (!saved) return null
         guardFinalizeResponse(saved.routineFinalId)
-        if (saved.targetSplitLabel) localStorage.setItem("fitcore_split_label", saved.targetSplitLabel)
+        if (saved.targetSplitLabel) accountStorage().setItem("fitcore_split_label", saved.targetSplitLabel)
         return saved.routineFinalId
     },
 

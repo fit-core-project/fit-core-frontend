@@ -10,6 +10,7 @@ import { useAuthStore } from "@/store/authStore"
 import { checkAgreement, failAgreementCheck, isAgreementAccepted } from "@/store/agreementStore"
 import { forgetJoinedHere, rememberSignInNotice } from "@/store/signupState"
 import { buildLoginUrl, isUnsavedWorkPath, rememberReturnPath } from "@/lib/axios/authRedirect"
+import { isPersonaPage } from "@/lib/persona/page"
 import { renewSession } from "@/lib/session/renewal"
 import { isSameLogin, isTokenExpired, loginKeyOf } from "@/lib/session/token"
 
@@ -87,8 +88,8 @@ export default function AuthInitializer() {
             if (GONE.includes(status)) forgetJoinedHere()
             rememberSignInNotice("account")
             logout({ expired: true })
-            // The axios interceptor already announces a 401 and leaves for /login.
-            if (status === 401) return
+            // The axios interceptor already announces a 401 and leaves for /login. A test role has left for its owner's page.
+            if (status === 401 || isPersonaPage()) return
             toast.error("계정을 확인하지 못했어요", { description: "다시 로그인하거나 새로 가입해 주세요.", id: "session-expired" })
             const { pathname, search } = window.location
             if (pathname === "/login") return

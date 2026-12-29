@@ -23,8 +23,9 @@ import {
 } from "./admin-sandbox-server"
 
 /*
- * The whole sandbox page from the owner check to the request, on the real React DOM. The owner check uses the app's own
- * HTTP client (`http`), the sandbox its own (`server`), so a mix-up of the two shows. All data is synthetic.
+ * The retired panel with its own copies of the role screens, from the owner check to the request, on the real React DOM. No
+ * route shows it any more (persona-routes.test.ts). The owner check uses the app's own HTTP client (`http`), the sandbox its
+ * own (`server`), so a mix-up of the two shows. All data is synthetic.
  */
 const auth = vi.hoisted(() => ({ token: null as string | null, isLoading: false }))
 const demo = vi.hoisted(() => ({ on: false }))
@@ -201,7 +202,7 @@ type Root = { render: (element: ReactElement) => void; unmount: () => void }
 let createRoot: (container: Element) => Root
 let root: Root | null = null
 let SandboxLayout: typeof import("@/app/admin/sandbox/layout").default
-let SandboxPage: typeof import("@/app/admin/sandbox/page").default
+let SandboxGate: typeof import("@/app/admin/sandbox/_components/SandboxGate").SandboxGate
 let SandboxError: typeof import("@/app/admin/sandbox/error").default
 let AccountsLayout: typeof import("@/app/admin/accounts/layout").default
 let AccountsPage: typeof import("@/app/admin/accounts/page").default
@@ -296,7 +297,7 @@ async function mount(element: ReactElement) {
 const open = () =>
     mount(
         <SandboxLayout>
-            <SandboxPage />
+            <SandboxGate />
         </SandboxLayout>,
     )
 const openAccounts = () =>
@@ -320,7 +321,7 @@ beforeAll(async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
     createRoot = (await import("react-dom/client")).createRoot as unknown as typeof createRoot
     SandboxLayout = (await import("@/app/admin/sandbox/layout")).default
-    SandboxPage = (await import("@/app/admin/sandbox/page")).default
+    SandboxGate = (await import("@/app/admin/sandbox/_components/SandboxGate")).SandboxGate
     SandboxError = (await import("@/app/admin/sandbox/error")).default
     AccountsLayout = (await import("@/app/admin/accounts/layout")).default
     AccountsPage = (await import("@/app/admin/accounts/page")).default

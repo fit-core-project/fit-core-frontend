@@ -23,6 +23,7 @@ import { useSettingsStore } from "@/store/settingsStore"
 import { getExerciseCatalog, getRecentRecord } from "@/services/exerciseService"
 import { ExerciseCatalogItem, RecentRecord } from "@/services/mockDataFactory"
 import routineApiClient from "@/lib/api/routine/routineApiClient"
+import { accountStorage } from "@/lib/persona/storage"
 import { requestOutcome } from "@/utils/requestOutcome"
 import { generateEditSummary } from "@/utils/routineDiff"
 import { getKstToday } from "@/utils/date"
@@ -138,7 +139,7 @@ export default function RoutineReviewPage() {
     // 1. Load the stored routine first; the catalog loads on its own so a catalog failure never hides the routine.
     useEffect(() => {
         try {
-            const saved = localStorage.getItem("fitcore_active_routine")
+            const saved = accountStorage().getItem("fitcore_active_routine")
             if (saved) {
                 const data = JSON.parse(saved) as RoutineDraft
                 if (isRetiredDemoDraft(data.routineDraftId)) return
@@ -423,7 +424,7 @@ export default function RoutineReviewPage() {
 
         // The player reports this time as the planned one; a hand-made routine has no estimate of its own.
         const finalDraft: RoutineDraft = { ...draft, totalEstimatedTime: totalTime, routineBlocks: inOrder(draft.routineBlocks) }
-        const store = () => localStorage.setItem("fitcore_active_routine", JSON.stringify(finalDraft))
+        const store = () => accountStorage().setItem("fitcore_active_routine", JSON.stringify(finalDraft))
         // Before the request, so the edits survive a new login. An unfinished workout stays until its replacement is saved.
         if (!workout) store()
 
@@ -449,18 +450,18 @@ export default function RoutineReviewPage() {
         }
 
         // An earlier attempt on this draft had no answer, also one from before a reload: look for it before sending again.
-        const unanswered = localStorage.getItem(UNANSWERED_FINALIZE_KEY) === draft.routineDraftId
+        const unanswered = accountStorage().getItem(UNANSWERED_FINALIZE_KEY) === draft.routineDraftId
         let sent = false
         try {
             let finalId = unanswered ? await routineApiClient.findFinalized(draft.routineDraftId, payload) : null
             if (!finalId) {
-                localStorage.setItem(UNANSWERED_FINALIZE_KEY, draft.routineDraftId)
+                accountStorage().setItem(UNANSWERED_FINALIZE_KEY, draft.routineDraftId)
                 sent = true
                 finalId = await routineApiClient.finalize(draft.routineDraftId, payload)
             }
             if (workout) store()
-            localStorage.removeItem(UNANSWERED_FINALIZE_KEY)
-            localStorage.setItem("fitcore_routine_final_id", finalId)
+            accountStorage().removeItem(UNANSWERED_FINALIZE_KEY)
+            accountStorage().setItem("fitcore_routine_final_id", finalId)
             // Sets are remembered by their place in the list, so old ones would count for whatever stands there now.
             clearPlayerProgress()
             if (start) startSavedRoutine()
@@ -469,9 +470,9 @@ export default function RoutineReviewPage() {
             console.error("[draft] finalize failed:", err)
             const refused = sent && requestOutcome(err) === "refused"
             // A refused resend does not tell what became of the unanswered request before it.
-            if (refused && !unanswered) localStorage.removeItem(UNANSWERED_FINALIZE_KEY)
+            if (refused && !unanswered) accountStorage().removeItem(UNANSWERED_FINALIZE_KEY)
             // The final id still names the unfinished workout when nothing replaced it.
-            if (!workout) localStorage.removeItem("fitcore_routine_final_id")
+            if (!workout) accountStorage().removeItem("fitcore_routine_final_id")
             setFinalizeError(refused ? "저장하지 못했어요. 다시 시도하세요." : sent ? FINALIZE_UNKNOWN : FINALIZE_UNCHECKED)
             setFinalizeStatus("failed")
         } finally {
