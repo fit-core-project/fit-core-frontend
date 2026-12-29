@@ -1,12 +1,15 @@
 "use client"
-import React, { useState } from "react"
+import React, { useEffect, useRef, useState } from "react"
 import Image from "next/image"
 import { UserResponse } from "@/types/project"
 import { Edit3, User } from "lucide-react"
 import RoleMenu from "@/app/components/RoleMenu"
 import SocialButton from "@/app/components/SocialButton"
 import profileApiClient from "@/lib/api/profile/profileApiClient"
+import { isAuthExpiredError } from "@/lib/axios/requestPolicy"
 import { getBackendBaseUrl } from "@/utils/backendBaseUrl"
+import { isDemoMode } from "@/utils/demoMode"
+import { rememberOAuthIntent } from "@/utils/oauthIntent"
 import { toast } from "sonner"
 import { Button, Section, Sheet, Skeleton } from "@/components/ui"
 
@@ -24,9 +27,51 @@ export default function Profile({ profile, logout, onEdit }: ProfileProps) {
         setIsImageModalOpen(!isImageModalOpen)
     }
 
-    const handleSocialLogin = async (provider: string) => {
-        await profileApiClient.setLinkMode()
-        window.location.href = `${getBackendBaseUrl()}/oauth2/authorization/${provider}`
+    // The ref stops a second tap that comes before React has drawn the disabled buttons.
+    const linkingRef = useRef(false)
+    const leftRef = useRef(false)
+    const [isLinking, setIsLinking] = useState(false)
+
+    const setLinking = (linking: boolean) => {
+        linkingRef.current = linking
+        setIsLinking(linking)
+    }
+
+    useEffect(() => {
+        leftRef.current = false
+        // Coming back from the provider can restore this page as it was left, with the buttons still locked.
+        const unlock = (event: PageTransitionEvent) => {
+            if (!event.persisted) return
+            linkingRef.current = false
+            setIsLinking(false)
+        }
+        window.addEventListener("pageshow", unlock)
+        return () => {
+            leftRef.current = true
+            window.removeEventListener("pageshow", unlock)
+        }
+    }, [])
+
+    const handleSocialLink = async (provider: string) => {
+        if (linkingRef.current) return
+        if (isDemoMode()) {
+            toast.error("테스트 모드에서는 계정을 연결할 수 없어요")
+            return
+        }
+        setLinking(true)
+        try {
+            if (!rememberOAuthIntent("link")) throw new Error("[Profile] link attempt could not be stored")
+            await profileApiClient.setLinkMode()
+            // Left the profile or logged out while waiting: do not pull the user to the provider.
+            if (leftRef.current) return
+            // Stays locked on success until the browser has left this page.
+            window.location.href = `${getBackendBaseUrl()}/oauth2/authorization/${provider}`
+        } catch (error) {
+            setLinking(false)
+            // An expired login already has its own message and redirect.
+            if (isAuthExpiredError(error)) return
+            toast.error("계정 연결을 시작하지 못했어요", { description: "잠시 후 다시 눌러 주세요.", id: "social-link" })
+        }
     }
 
     if (!profile) {
@@ -88,25 +133,31 @@ export default function Profile({ profile, logout, onEdit }: ProfileProps) {
             <div className="flex min-w-0 flex-col gap-6">
                 <RoleMenu />
                 <Section title="소셜 계정 연동">
-                    <div className="flex flex-col gap-2">
+                    <p className="text-body-sm text-ink-2">
+                        연결할 서비스에 직접 로그인해 본인 확인을 해야 해요. 그 서비스로 따로 쓰던 계정의 기록은 자동으로 합쳐지지 않아요.
+                    </p>
+                    <div className="flex flex-col gap-2" aria-busy={isLinking}>
                         <SocialButton
                             provider="kakao"
                             imageSrc="/images/kakao.png"
-                            onClick={handleSocialLogin}
+                            onClick={handleSocialLink}
+                            disabled={isLinking}
                             isLinked={profile.linkedProviders?.includes("kakao")}
                             isConnect={!profile.linkedProviders?.includes("kakao")}
                         />
                         <SocialButton
                             provider="naver"
                             imageSrc="/images/naver.png"
-                            onClick={handleSocialLogin}
+                            onClick={handleSocialLink}
+                            disabled={isLinking}
                             isLinked={profile.linkedProviders?.includes("naver")}
                             isConnect={!profile.linkedProviders?.includes("naver")}
                         />
                         <SocialButton
                             provider="google"
                             imageSrc="/images/google.png"
-                            onClick={handleSocialLogin}
+                            onClick={handleSocialLink}
+                            disabled={isLinking}
                             isLinked={profile.linkedProviders?.includes("google")}
                             isConnect={!profile.linkedProviders?.includes("google")}
                         />

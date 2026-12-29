@@ -11,6 +11,7 @@ import { useAuthStore } from "@/store/authStore"
 import { getBackendBaseUrl } from "@/utils/backendBaseUrl"
 import { Button } from "@/components/ui"
 import { isDemoLoginEnabled } from "@/utils/demoLoginFlag"
+import { rememberOAuthIntent } from "@/utils/oauthIntent"
 import {
     consumeReturnPath,
     peekReturnPath,
@@ -47,6 +48,8 @@ export default function LoginPage() {
     const handleSocialLogin = (provider: string) => {
         // The OAuth round trip only carries token/mode back, so keep the return path in sessionStorage.
         rememberReturnPath(resolveReturnPath())
+        // Ends an earlier link attempt: from here on another account may be signed in.
+        rememberOAuthIntent("login")
         window.location.href = `${getBackendBaseUrl()}/oauth2/authorization/${provider}`
     }
 

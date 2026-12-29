@@ -6,6 +6,7 @@ import { hasAdminRole } from "@/utils/roleHint"
 import { toast } from "sonner"
 import { useAuthStore } from "@/store/authStore"
 import { consumeReturnPath, peekReturnPath } from "@/lib/axios/authRedirect"
+import { finishLoginIntent, resolveOAuthCallback } from "@/utils/oauthIntent"
 
 export default function OAuth2RedirectHandler() {
     const router = useRouter()
@@ -28,11 +29,31 @@ export default function OAuth2RedirectHandler() {
         // Keep the stashed return path on failure so the next login attempt still returns there.
         const returnPath = peekReturnPath()
 
-        if (error || !token) {
-            toast.error(mode === "link" ? "계정을 연결하지 못했어요" : "로그인하지 못했어요", {
-                description: "잠시 후 다시 시도해 주세요.",
+        // Decided before setToken: that call already replaces the account and clears its data on this device.
+        const currentToken = useAuthStore.getState().token
+        const result = resolveOAuthCallback({ token, mode, error, currentToken })
+
+        if (result === "linkFailed") {
+            toast.error("계정을 연결하지 못했어요", {
+                description: currentToken
+                    ? "쓰던 계정은 그대로예요. 프로필에서 다시 시도해 주세요."
+                    : "로그인한 뒤 프로필에서 다시 시도해 주세요.",
             })
-            router.replace(mode === "link" ? "/my" : "/login")
+            router.replace(currentToken ? "/my" : "/login")
+            return
+        }
+
+        if (result === "accountKept") {
+            toast.error("쓰던 계정을 그대로 유지했어요", {
+                description: "다른 계정으로 로그인하려면 먼저 로그아웃해 주세요.",
+            })
+            router.replace("/my")
+            return
+        }
+
+        if (result === "loginFailed" || !token) {
+            toast.error("로그인하지 못했어요", { description: "잠시 후 다시 시도해 주세요." })
+            router.replace("/login")
             return
         }
 
@@ -47,8 +68,9 @@ export default function OAuth2RedirectHandler() {
         }
 
         consumeReturnPath()
+        finishLoginIntent()
 
-        if (mode === "link") {
+        if (result === "linked") {
             toast.success("계정을 연결했어요")
             router.replace("/my")
             return

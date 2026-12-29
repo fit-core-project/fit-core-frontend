@@ -6,6 +6,7 @@ interface SocialButtonProps {
     onClick: (provider: string) => void
     isLinked?: boolean
     isConnect?: boolean
+    disabled?: boolean
 }
 
 // Brand colours follow each provider's login button guide; they are the one place outside the token palette.
@@ -15,7 +16,7 @@ const PROVIDER = {
     google: { name: "구글", className: "border-rail bg-ground text-ink hover:bg-surface", icon: "size-7" },
 } as const
 
-export default function SocialButton({ provider, imageSrc, onClick, isLinked = false, isConnect = false }: SocialButtonProps) {
+export default function SocialButton({ provider, imageSrc, onClick, isLinked = false, isConnect = false, disabled = false }: SocialButtonProps) {
     const config = PROVIDER[provider]
     const label = isLinked ? `${config.name} 연동됨` : isConnect ? `${config.name} 연결하기` : `${config.name} 로그인`
 
@@ -23,7 +24,7 @@ export default function SocialButton({ provider, imageSrc, onClick, isLinked = f
         <button
             type="button"
             onClick={() => onClick(provider)}
-            disabled={isLinked}
+            disabled={isLinked || disabled}
             className={`relative flex min-h-13 w-full items-center justify-center rounded-control border transition-colors duration-150 disabled:cursor-default disabled:opacity-60 ${config.className}`}
         >
             <span className="absolute left-3 flex w-12 items-center justify-center">
