@@ -38,6 +38,7 @@ import {
 } from "@/utils/quicklogDraft"
 import { Button, cx, EmptyState, Notice, Section, Surface, Tag, TextField, ToggleChip } from "@/components/ui"
 import QuicklogItemSheet from "./QuicklogItemSheet"
+import QuicklogTabs from "./QuicklogTabs"
 import RepeatMealSheet from "./RepeatMealSheet"
 
 interface ParsedDietData {
@@ -446,6 +447,7 @@ export default function QuickLogPage() {
                     <X className="size-5" aria-hidden />
                 </button>
             </header>
+            <QuicklogTabs current="/ai_quicklog" />
 
             {/* 콘텐츠 */}
             <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">

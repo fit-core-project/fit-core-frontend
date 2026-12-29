@@ -23,7 +23,7 @@ import { VIEW_MODE_PATH } from "@/lib/axios/viewModePath"
 import { isDemoMode } from "@/utils/demoMode"
 import { isNotEmpty } from "@/lib/utill/DataUtil"
 import { useAuthStore } from "@/store/authStore"
-import { isPersonaPage, leavePersona } from "@/lib/persona/page"
+import { activePersona, isPersonaPage, leavePersona } from "@/lib/persona/page"
 import {
     acceptPersonaAnswer,
     closePersonaRequest,
@@ -172,7 +172,8 @@ const prepareRequest =
             requireSameLogin()
             const path = toApiPath(config.url).split(/[?#]/)[0].replace(/\/+$/, "")
             // A test role has its own counts. The owner's, which have no limit, would be an answer about somebody else.
-            requireAllowance(path, budget, isPersonaPage() ? parsePersonaBudget : undefined)
+            // Without the role's name, its own answer without a daily limit would be refused as somebody else's.
+            requireAllowance(path, budget, isPersonaPage() ? (data) => parsePersonaBudget(data, activePersona()?.persona) : undefined)
 
             const feature = readinessFeature(path)
             if (feature) {

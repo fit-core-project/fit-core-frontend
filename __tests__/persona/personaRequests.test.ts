@@ -119,12 +119,30 @@ describe("a request of a role", () => {
         expect(calls().at(-1)).toBe("POST /api/ai/parse-diet")
         expect(calls()).toContain("GET /api/trainer/ai-budget/me")
 
+        browser.server.on("GET /api/trainer/ai-budget/me", { data: budget({ quotaScope: "SANDBOX_MEMBER", unlimited: true }) })
+        for (const action of ["parse-diet", "parse-log", "generate-routine", "supplement-chat", "stt"]) {
+            expect(await finish(page.api.post("/api/ai/" + action, { text: "합성" }))).toBe("MEMBER_1 data")
+        }
         browser.server.sent = []
-        for (const answer of [masterAnswer({ dayKst: "2026-12-29" }), budget({ quotaScope: "ACCOUNT" }), { limits: [] }]) {
+        for (const answer of [budget({ quotaScope: "SANDBOX_TRAINER", unlimited: true }), masterAnswer({ dayKst: "2026-12-29" }), budget({ quotaScope: "ACCOUNT" }), { limits: [] }]) {
             browser.server.on("GET /api/trainer/ai-budget/me", { data: answer })
             expect(await failure(page.api.post("/api/ai/parse-diet", { text: "물" }))).not.toBeNull()
         }
         expect(calls()).not.toContain("POST /api/ai/parse-diet")
+    })
+
+    it("reads a workout sentence as a member without a daily limit, but not on the trainer's allowance", async () => {
+        browser.server.on("GET /api/v1/ai/readiness", { data: { paidReady: true, readyFeatures: ["WORKOUT"] } })
+        const limits = [{ feature: "WORKOUT", limit: 15, used: 15, remaining: 0 }]
+        const parse = () => page.api.post("/api/ai/parse-log", { text: "스쿼트 80kg 5회 5세트" })
+
+        browser.server.on("GET /api/trainer/ai-budget/me", { data: budget({ quotaScope: "SANDBOX_TRAINER", unlimited: true, limits }) })
+        expect(await failure(parse())).not.toBeNull()
+        expect(calls()).not.toContain("POST /api/ai/parse-log")
+
+        browser.server.on("GET /api/trainer/ai-budget/me", { data: budget({ quotaScope: "SANDBOX_MEMBER", unlimited: true, limits }) })
+        expect(await finish(parse())).toBe("MEMBER_1 data")
+        expect(calls().filter((call) => call === "POST /api/ai/parse-log")).toHaveLength(1)
     })
 })
 

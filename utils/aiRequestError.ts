@@ -7,7 +7,8 @@ export const AI_REQUEST_TIMEOUT_MS = 90_000
 export const STT_REQUEST_TIMEOUT_MS = 60_000
 
 export type AiErrorKind = "canceled" | "timeout" | "network" | "busy" | "rate_limited" | "invalid" | "generic"
-export type AiTask = "parse" | "chat" | "stt"
+/** "parse" is a sentence about food, "workout" one about exercises. */
+export type AiTask = "parse" | "workout" | "chat" | "stt"
 
 interface ErrorLike {
     code?: string
@@ -37,6 +38,14 @@ const MESSAGES: Record<AiTask, Record<Exclude<AiErrorKind, "canceled">, string>>
         invalid: "문장을 이해하지 못했어요. 음식 이름과 양을 함께 적어 주세요.",
         generic: "분석하지 못했어요. 잠시 후 다시 보내 주세요.",
     },
+    workout: {
+        timeout: "분석이 너무 오래 걸려 멈췄어요. 문장을 조금 짧게 나눠 다시 보내 주세요.",
+        network: "인터넷 연결이 불안정해요. 연결을 확인하고 다시 보내 주세요.",
+        busy: "AI 서버가 바빠요. 잠시 후 다시 보내 주세요.",
+        rate_limited: "요청이 너무 많아요. 잠시 후 다시 보내 주세요.",
+        invalid: "문장을 이해하지 못했어요. 운동 이름과 세트·무게·횟수를 함께 적어 주세요.",
+        generic: "분석하지 못했어요. 잠시 후 다시 보내 주세요.",
+    },
     chat: {
         timeout: "답변이 너무 오래 걸려 멈췄어요. 질문을 조금 짧게 해서 다시 보내 주세요.",
         network: "인터넷 연결이 불안정해요. 연결을 확인하고 다시 보내 주세요.",
@@ -55,14 +64,21 @@ const MESSAGES: Record<AiTask, Record<Exclude<AiErrorKind, "canceled">, string>>
     },
 }
 
+/** What still works after a refusal. */
+const MANUAL: Record<AiTask, string> = {
+    parse: " 식단은 직접 기록할 수 있어요.",
+    workout: " 운동은 운동 화면에서 직접 기록할 수 있어요.",
+    chat: "",
+    stt: " 글로 입력해 주세요.",
+}
+
 /** Friendly Korean copy that never exposes raw axios/server text. Returns null when the user canceled. */
 export function aiErrorMessage(err: unknown, task: AiTask): string | null {
     const blocked = aiBlock(err)
     if (blocked) {
-        const manual = task === "parse" ? " 식단은 직접 기록할 수 있어요." : task === "stt" ? " 글로 입력해 주세요." : ""
         // Only the server's own AI_NOT_READY says that nothing was counted. A request stopped before it was sent gets
         // that from aiCountNote, and every other refusal leaves it open.
-        return (isNotReadyResponse(err) ? AI_NOT_READY_COPY : blockCopy[blocked]) + manual
+        return (isNotReadyResponse(err) ? AI_NOT_READY_COPY : blockCopy[blocked]) + MANUAL[task]
     }
     const kind = classifyAiError(err)
     if (kind === "canceled") return null
