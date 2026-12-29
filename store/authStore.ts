@@ -7,7 +7,7 @@ import { purgeObsoleteDemoData } from "@/store/obsoleteDemoSession"
 import { forgetJoinedHere, rememberSignInNotice } from "@/store/signupState"
 import { buildRoleCookie, CLEAR_ROLE_COOKIE } from "@/lib/axios/authRedirect"
 import { requestLogout } from "@/lib/session/sessionApi"
-import { AUTH_STORAGE_KEY, isSameAccount, serverNow } from "@/lib/session/token"
+import { AUTH_STORAGE_KEY, isSameAccount, readStoredLogin, serverNow } from "@/lib/session/token"
 import {
     adoptLoginNamedOwner,
     backfillAccountOwner,
@@ -61,7 +61,10 @@ interface AuthState {
     setToken: (token: string, options?: { renewable?: boolean }) => void
     /** The login in use with a newer token, or one that can no longer be renewed. False for another account: nothing changes. */
     continueLogin: (token: string, renewable: boolean) => boolean
-    /** Also ends the session on the server and its refresh cookie. */
+    /**
+     * Also ends the session on the server and its refresh cookie. When another account has signed in in another tab, those
+     * are theirs, and only the login of this tab ends. The same goes for `clearToken`.
+     */
     logout: (options?: LogoutOptions) => void
     clearToken: () => void
 }
@@ -114,6 +117,34 @@ function keepUser(previous: UserInfo | null, next: UserInfo): UserInfo {
 }
 
 /**
+ * Another tab has signed in as someone else, and this one, which shows `shown`, has not heard of it yet. The saved login,
+ * the cookies and the workout data on this device are theirs by now.
+ */
+function isReplacedByAnotherAccount(shown: string | null): boolean {
+    const { token } = readStoredLogin()
+    if (!token || token === shown || isSameAccount(token, shown)) return false
+    try {
+        readSession(token)
+        return true
+    } catch {
+        // A token this app does not accept is nobody's login, and it has to go.
+        return false
+    }
+}
+
+let keepsSavedLogin = false
+
+/** `end` changes the login of this tab. With `keep` the saved one, which all tabs share, stays as it is. */
+function endLogin(keep: boolean, end: () => void): void {
+    keepsSavedLogin = keep
+    try {
+        end()
+    } finally {
+        keepsSavedLogin = false
+    }
+}
+
+/**
  * Writes only what this tab changed. Zustand saves the whole login on every update, `isLoading` included, and a tab that
  * has not heard of a renewal or a logout yet would put its old token back for all tabs.
  */
@@ -124,7 +155,7 @@ function savedByChange(storage: Storage): StateStorage {
         setItem: (name, value) => {
             // An emptied storage has nothing newer to protect.
             if (value === known && storage.getItem(name) !== null) return
-            storage.setItem(name, value)
+            if (!keepsSavedLogin) storage.setItem(name, value)
             known = value
         },
         removeItem: (name) => storage.removeItem(name),
@@ -174,7 +205,8 @@ export const useAuthStore = create<AuthState>()(
                 if (!renewable && get().renewable) requestLogout()
                 applyLoginToDeviceData(decoded)
                 writeRoleCookie(decoded)
-                set(({ loginId }) => ({ token, renewable, user: sessionUser(decoded), loginId: loginId + 1 }))
+                // The very token in use, from a callback that was loaded twice, is no new login: no check would start for it.
+                set((state) => ({ token, renewable, user: sessionUser(decoded), loginId: state.loginId + (token === state.token ? 0 : 1) }))
             },
             continueLogin: (token, renewable) => {
                 if (!isSameAccount(get().token, token)) return false
@@ -187,20 +219,23 @@ export const useAuthStore = create<AuthState>()(
             // Keeps the in-progress workout and failed-save backup (owned by the account, see
             // utils/accountScopedStorage) so the same account can resume after logging in again.
             logout: (options?: LogoutOptions) => {
+                const replaced = isReplacedByAnotherAccount(get().token)
                 purgeObsoleteDemoData()
+                // Kept per tab, so it is always this account's.
                 clearSupplementChat()
-                if (options?.withdrawn === true) {
+                if (options?.withdrawn === true && !replaced) {
                     forgetJoinedHere()
                     forgetAccountData()
                 }
-                clearRoleCookie()
-                const endOnServer = options?.expired !== true || get().renewable
-                set({ token: null, user: null, renewable: false })
+                if (!replaced) clearRoleCookie()
+                const endOnServer = !replaced && (options?.expired !== true || get().renewable)
+                endLogin(replaced, () => set({ token: null, user: null, renewable: false }))
                 if (endOnServer) requestLogout()
             },
             clearToken: () => {
-                clearRoleCookie()
-                set({ token: null, renewable: false })
+                const replaced = isReplacedByAnotherAccount(get().token)
+                if (!replaced) clearRoleCookie()
+                endLogin(replaced, () => set({ token: null, renewable: false }))
             },
         }),
         {

@@ -31,7 +31,9 @@ const demo = vi.hoisted(() => ({ on: false }))
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() }))
 
 vi.mock("@/lib/axios/AxiosController", () => ({ default: http }))
-vi.mock("@/store/authStore", () => ({ useAuthStore: (select: (state: typeof auth) => unknown) => select(auth) }))
+vi.mock("@/store/authStore", () => ({
+    useAuthStore: Object.assign((select: (state: typeof auth) => unknown) => select(auth), { getState: () => auth }),
+}))
 vi.mock("@/utils/demoMode", () => ({ isDemoMode: () => demo.on }))
 // The rest of the account page has its own tests and requests.
 vi.mock("@/app/admin/accounts/_components/AccountsPanel", () => ({ default: () => <p>계정 목록 자리</p> }))

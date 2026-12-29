@@ -1,7 +1,7 @@
 import type { MemberBudget } from "@/app/ai-budget/contract"
 import { ContractError } from "@/app/trainer/contract"
 import type { Capacity, Membership, ParticipationCode } from "@/app/trainer/members/membersApi"
-import { assertAccount, runForAccount, SessionChangedError } from "@/app/trainer/session"
+import { runForAccount, SessionChangedError } from "@/app/trainer/session"
 import { httpStatusOf } from "@/utils/activeWorkout"
 import { sendPersonaRequest } from "./paidRequest"
 import {
@@ -31,14 +31,9 @@ export interface OwnerLogin {
     token: string | (() => Promise<string>)
 }
 
-/** Runs `send` as the owner, only while requests still go out as that account. A failed renewal sends nothing. */
+/** Runs `send` as the owner, only while the app is still signed in as that account. Without a token nothing is sent. */
 const sendAs = <T>({ accountId, token }: OwnerLogin, send: (token: string) => Promise<T>): Promise<T> =>
-    runForAccount(accountId, async () => {
-        if (typeof token === "string") return send(token)
-        const current = await token()
-        assertAccount(accountId)
-        return send(current)
-    })
+    runForAccount(accountId, async () => send(typeof token === "string" ? token : await token()))
 
 /** Why a persona was closed. None of these can be repaired by sending the request again. */
 export type CloseReason = "account" | "unauthorized" | "forbidden" | "notReady" | "notSandboxed"

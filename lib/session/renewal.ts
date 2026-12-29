@@ -14,7 +14,7 @@ import {
     sendLogout,
     withSessionLock,
 } from "./sessionApi"
-import { isSameAccount, isTokenExpired, noteServerTime, readStoredLogin } from "./token"
+import { AUTH_STORAGE_KEY, isSameAccount, isTokenExpired, noteServerTime, readStoredLogin } from "./token"
 
 /**
  * - "renewed": the stored login has a newer token, from here or from another tab.
@@ -112,17 +112,25 @@ export class SessionUnavailableError extends Error {
 /** Long enough for the request, and the checks before a paid one, to arrive with a valid token. */
 const REQUEST_MARGIN_MS = 60_000
 
+/** False when another tab has signed in as someone else and this one has not heard of it yet. */
+function isLoginOfThisPage(token: string | null): boolean {
+    const shown = useAuthStore.getState().token
+    return token === shown || isSameAccount(token, shown)
+}
+
 /**
  * The token to send the next request with, renewed first when it is about to end. That way a write that must not be sent
- * twice is not refused in the first place. Throws when the login cannot be confirmed now or is no longer the same.
+ * twice is not refused in the first place. Throws when the login cannot be confirmed now or is not the one of this page.
  */
 export async function tokenForRequest(): Promise<string | null> {
     const { token, renewable } = readStoredLogin()
-    if (!token || !renewable || !isTokenExpired(token, REQUEST_MARGIN_MS)) return token
+    if (!token) return null
+    if (!isLoginOfThisPage(token)) throw new SessionUnavailableError()
+    if (!renewable || !isTokenExpired(token, REQUEST_MARGIN_MS)) return token
     const outcome = await renewSession(token)
     const current = readStoredLogin().token
     // Whoever is signed in by now did not ask for this request.
-    if (!isSameAccount(current, token)) throw new SessionUnavailableError()
+    if (!isSameAccount(current, token) || !isLoginOfThisPage(current)) throw new SessionUnavailableError()
     if (outcome === "unavailable" && isTokenExpired(token)) throw new SessionUnavailableError()
     return current
 }
@@ -134,20 +142,86 @@ export async function renewAfterRefusal(sent: string): Promise<Renewal> {
     return isSameAccount(token, sent) ? "renewed" : "changed"
 }
 
+/** Another account than that of `known` is signed in by now, here or in another tab. */
+function isSwitchedFrom(known: string | null): boolean {
+    const { token } = readStoredLogin()
+    return token !== null && token !== known && !isSameAccount(token, known)
+}
+
+/** The stored login of `token` has lost its cookie and only keeps its hour, also when this page shows another login. */
+function stopRenewing(token: string): void {
+    const { token: shown, continueLogin } = useAuthStore.getState()
+    if (isSameAccount(shown, token)) {
+        continueLogin(token, false)
+        return
+    }
+    // The store of this page would save the login it shows, so only the mark is changed in what the other tab saved.
+    try {
+        const saved = JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) ?? "null")
+        if (saved?.state?.token !== token) return
+        localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({ ...saved, state: { ...saved.state, renewable: false } }))
+    } catch {
+        // storage blocked: nothing was kept either
+    }
+}
+
+/**
+ * Ends the session of a code that was turned down, next to a login stored while its answer was on the way. That login
+ * stays. Without Web Locks its own cookie can be the later one, and a logout would then end it on the server as well. Only
+ * the server can tell whose cookie this browser has, so it is asked first. The token it answers with is not used.
+ */
+async function endSessionBesideOtherLogin(): Promise<void> {
+    const other = readStoredLogin()
+    if (other.token && other.renewable) {
+        const answer = await postSession("refresh")
+        const now = readStoredLogin()
+        // Renewed or signed in again since, so its cookie is newer than the one asked about.
+        if (now.renewable && now.token !== other.token) return
+        if (now.token === other.token) {
+            if (answer.kind === "token" && isSameAccount(answer.token, other.token)) return
+            stopRenewing(other.token)
+            // Refused, the cookie is dead already. Without a certain answer it may be the one of this login.
+            if (answer.kind !== "token") return
+        }
+    }
+    requestLogout()
+}
+
+/** The server has ended `saved`, the stored login, or it was signed out before: nobody stays signed in, in any tab. */
+function endReplacedLogin(saved: string | null): void {
+    const { getState, persist } = useAuthStore
+    // A page that shows somebody else would only end its own login.
+    if (saved && !isSameAccount(getState().token, saved)) void persist.rehydrate()
+    if (getState().token) getState().logout()
+    requestLogout()
+}
+
 export type CodeSignIn = "signedIn" | "refused" | "failed"
 
 /**
  * Signs in with the one-time code from the provider. A successful answer replaces the refresh cookie, whatever `accept`
  * decides, so a code that can only be refused must not get here. `accept` stores the login, or returns false to turn it
  * down. Only the token of this very answer signs in: a code that was used before says nothing about the cookie.
+ *
+ * With the old cookie the server also ends the session of the login it belonged to, access token included. Turned down,
+ * the login stored when the code was sent is therefore over as well. One stored since then is not, and it always stays.
  */
 export function signInWithCode(code: string, accept: (token: string) => boolean): Promise<CodeSignIn> {
+    const asked = readStoredLogin().token
     const run = async (): Promise<CodeSignIn> => {
         // The last session still has to be ended, and its cookie is about to be replaced. One try: it must not block a login.
         if (isLogoutPending()) await sendLogout()
+        // Sent with the cookie of a login that was made while this one waited, the code would end that login. "refused" is
+        // for an account that was kept. From nobody to somebody it can also be this very code, used twice.
+        const unsent = asked ? "refused" : "failed"
+        if (isSwitchedFrom(asked)) return unsent
+        let replaced = readStoredLogin().token
         let answer = await postSession("exchange", code)
-        if (answer.kind === "unavailable") {
+        const lost = answer.kind === "unavailable"
+        if (lost) {
             await pause(TRY_AGAIN_MS)
+            if (isSwitchedFrom(asked)) return unsent
+            replaced = readStoredLogin().token
             answer = await postSession("exchange", code)
         }
         if (answer.kind === "denied") {
@@ -155,23 +229,31 @@ export function signInWithCode(code: string, accept: (token: string) => boolean)
             if (!readStoredLogin().renewable) requestLogout()
             return "failed"
         }
+        if (answer.kind === "used" && lost) {
+            // Maybe by the try whose answer was lost, and that one has ended the session of the login in use. Its own cookie
+            // tells for certain.
+            const { token, renewable } = readStoredLogin()
+            if (token && token === replaced && renewable && (await renew(token)) === "ended") useAuthStore.getState().logout({ expired: true })
+        }
         if (answer.kind !== "token" && answer.kind !== "unreadable") return "failed"
 
-        // The owed logout would now end the new session.
+        // The owed logout would now end the new session. One that is owed after this line was asked for since, and it wins.
         clearPendingLogout()
-        if (answer.kind === "token") {
-            noteServerTime(answer.token)
+        const fresh = answer.kind === "token" ? answer.token : null
+        if (fresh) {
+            noteServerTime(fresh)
             try {
-                if (accept(answer.token)) return "signedIn"
+                if (accept(fresh) && !isLogoutPending()) return "signedIn"
             } catch {
                 // a token this app does not accept
             }
         }
-        // The new cookie belongs to nobody here, and the login in use has lost its own.
-        const { token, continueLogin } = useAuthStore.getState()
-        if (token) continueLogin(token, false)
-        requestLogout()
-        return answer.kind === "token" ? "refused" : "failed"
+        // The new cookie belongs to nobody here. What counts is the stored login: this tab may not have heard of a logout
+        // or a login in another one yet, and its own token must never be saved again after that.
+        const saved = readStoredLogin().token
+        if (saved && saved !== replaced && saved !== fresh) await endSessionBesideOtherLogin()
+        else endReplacedLogin(saved)
+        return fresh ? "refused" : "failed"
     }
     return withSessionLock(run, run)
 }
@@ -181,33 +263,43 @@ const RENEW_AHEAD_MS = 5 * 60_000
 const CHECK_EVERY_MS = 30_000
 const RETRY_MS = { first: 15_000, longest: 5 * 60_000 }
 
+/** Runs `attempt` with every check, and less and less often while it answers false: the server could not be reached. */
+function withRetries(attempt: () => Promise<boolean>) {
+    let failures = 0
+    let waitUntil = 0
+    return async (now: boolean) => {
+        if (!now && Date.now() < waitUntil) return
+        waitUntil = Date.now() + CHECK_EVERY_MS
+        failures = (await attempt()) ? 0 : failures + 1
+        if (failures > 0) waitUntil = Date.now() + Math.min(RETRY_MS.first * 2 ** (failures - 1), RETRY_MS.longest)
+    }
+}
+
 /**
  * Watches the login while the page is open: renews it before it ends, on the way back to the tab, and when the connection
- * returns. Timers stand still while a device sleeps, so a short regular check is used instead of one long timer.
+ * returns. A logout the server has not confirmed yet is sent again in the same way.
+ * Timers stand still while a device sleeps, so a short regular check is used instead of one long timer.
  * Hidden tabs do nothing; a request from one renews for itself.
  */
 export function keepSession(): () => void {
-    let failures = 0
-    let waitUntil = 0
-
-    const check = async () => {
-        if (document.visibilityState !== "visible" || Date.now() < waitUntil) return
+    const renewInTime = withRetries(async () => {
         const { token, renewable } = readStoredLogin()
-        if (!token || !renewable || !isTokenExpired(token, RENEW_AHEAD_MS)) return
-        waitUntil = Date.now() + CHECK_EVERY_MS
-        const outcome = await renewSession(token)
-        failures = outcome === "unavailable" ? failures + 1 : 0
-        if (failures > 0) waitUntil = Date.now() + Math.min(RETRY_MS.first * 2 ** (failures - 1), RETRY_MS.longest)
-    }
-    const wake = () => {
+        if (!token || !renewable || !isTokenExpired(token, RENEW_AHEAD_MS)) return true
+        return (await renewSession(token)) !== "unavailable"
+    })
+    const endOwed = withRetries(async () => {
+        await flushLogout()
+        return !isLogoutPending()
+    })
+    const check = (now: boolean) => {
         if (document.visibilityState !== "visible") return
-        waitUntil = 0
-        void flushLogout()
-        void check()
+        void endOwed(now)
+        void renewInTime(now)
     }
+    const wake = () => check(true)
 
     wake()
-    const timer = setInterval(() => void check(), CHECK_EVERY_MS)
+    const timer = setInterval(() => check(false), CHECK_EVERY_MS)
     document.addEventListener("visibilitychange", wake)
     window.addEventListener("pageshow", wake)
     window.addEventListener("focus", wake)

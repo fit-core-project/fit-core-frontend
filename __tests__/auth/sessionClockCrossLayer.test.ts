@@ -1,3 +1,4 @@
+import { AxiosError, type InternalAxiosRequestConfig } from "axios"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { NextRequest } from "next/server"
 import { POST as exchange } from "@/app/api/session/exchange/route"
@@ -10,6 +11,8 @@ import { POST as refresh } from "@/app/api/session/refresh/route"
  * The backend does what session-contract.md and PROOF.md say and nothing else.
  * After every test: what went over the wire, how the cookie was set, and everything JavaScript could read.
  */
+vi.mock("sonner", () => ({ toast: { error: vi.fn() } }))
+
 const SECOND = 1_000
 const MINUTE = 60 * SECOND
 const HOUR = 60 * MINUTE
@@ -88,18 +91,21 @@ class Backend {
         this.calls.push({ action, url, init, headers })
         const credential = headers.get("cookie")?.slice(COOKIE.length + 1) ?? ""
         const answer =
-            action === "exchange" ? this.exchange(headers.get("authorization")!.slice(7)) : action === "refresh" ? this.refresh(credential) : this.logout(credential)
+            action === "exchange" ? this.exchange(headers.get("authorization")!.slice(7), credential) : action === "refresh" ? this.refresh(credential) : this.logout(credential)
         const { held } = this
         this.held = null
         if (held) await abortable(held, init.signal)
         return answer
     }
 
-    private exchange(code: string): Response {
+    private exchange(code: string, replaced: string): Response {
         const proof = this.codes.get(code)
         if (!proof || this.now() - proof.loginAt >= 2 * MINUTE) return refuse(401, "LOGIN_PROOF_INVALID")
         if (proof.used) return refuse(409, "LOGIN_PROOF_USED")
         proof.used = true
+        // LoginSessionService.exchange revokes the session whose cookie the browser sent, whoever signs in.
+        const known = this.credentials.get(replaced)
+        if (known) known.session.revoked = true
         const session = { uid: proof.uid, end: proof.loginAt + 30 * DAY, credential: "", revoked: false }
         this.sessions.push(session)
         return this.issue(session)
@@ -225,6 +231,8 @@ async function openTab() {
             }),
     }
 }
+
+type Login = ReturnType<Awaited<ReturnType<typeof openTab>>["login"]>
 
 const stored = (): { token: string | null; renewable: boolean } => JSON.parse(local.getItem("auth-storage") ?? "null")?.state ?? { token: null, renewable: false }
 
@@ -376,18 +384,34 @@ describe("signing in with the one-time code", () => {
         expect([tab.login().token, stored().token, backend.count("refresh")]).toEqual([null, null, 0])
     })
 
-    it("keeps the first account when the answer to the second one's code is lost", async () => {
+    it("signs the first account out when the answer to the second one's code is lost, because its session was replaced", async () => {
         const tab = await openTab()
         await tab.signIn(backend.login(A))
+        const ofA = stored().token
         backend.holdNextAnswer()
         const result = tab.signIn(backend.login(B))
         await settle()
         await pass(9 * SECOND, SECOND)
 
-        // The second try finds the code used. Whose cookie the browser has is not guessed from that.
-        expect([await result, backend.count("exchange")]).toEqual(["failed", 3])
+        // The second try finds the code used. Whose cookie the browser has is not guessed from that, but asked once.
+        expect([await result, backend.count("exchange"), backend.count("refresh")]).toEqual(["failed", 3, 1])
+        expect([backend.sessions[0].revoked, backend.whoIs(ofA), stored().token, tab.login().user]).toEqual([true, null, null, null])
         await pass(HOUR)
-        expect(backend.whoIs(await tab.tokenForRequest())).toBe(A)
+        expect([await tab.tokenForRequest(), backend.count("refresh")]).toEqual([null, 1])
+    })
+
+    it("keeps the login in use when a code from before is tried again and only the connection was lost", async () => {
+        const tab = await openTab()
+        const code = backend.login(A)
+        await tab.signIn(code)
+        offline = true
+        const result = tab.signIn(code)
+        await settle()
+        offline = false
+        await pass(2 * SECOND, SECOND)
+
+        expect([await result, backend.count("exchange"), backend.count("logout")]).toEqual(["failed", 2, 0])
+        expect([backend.whoIs(stored().token), stored().renewable, backend.ownerOf(jar?.value), tab.login().user?.id]).toEqual([A, true, A, A])
     })
 })
 
@@ -667,8 +691,27 @@ describe("another account in the same browser", () => {
         expect(await second.signIn(backend.login(B))).toBe("signedIn")
         release()
         expect(await late).toBe("changed")
-        // The browser now has the cookie of one account next to the login of the other.
-        expect([backend.whoIs(stored().token), backend.ownerOf(jar?.value)]).toEqual([B, A])
+        // The browser now has the cookie of one account next to the login of the other. The exchange has ended its session.
+        expect([backend.whoIs(stored().token), backend.ownerOf(jar?.value), backend.sessions[0].revoked]).toEqual([B, A, true])
+
+        await pass(HOUR - MINUTE)
+        const { token } = stored()
+        expect(await second.renewSession(token!)).toBe("ended")
+        expect([stored(), second.login().user?.id, backend.whoIs(token)]).toMatchObject([{ token, renewable: false }, B, B])
+    })
+
+    it("without Web Locks a cookie of the first account that still works signs nobody in as the second", async () => {
+        vi.stubGlobal("navigator", {})
+        // Both codes are sent without a cookie, so neither ends the session of the other. The first page is gone before its
+        // answer is there: the browser keeps the cookie, and no script sees the token.
+        const release = backend.holdNextAnswer()
+        const late = pageFetch("/api/session/exchange", { method: "POST", headers: { Authorization: `Bearer ${backend.login(A)}` } })
+        await settle()
+        const second = await openTab()
+        expect(await second.signIn(backend.login(B))).toBe("signedIn")
+        release()
+        await late
+        expect([backend.whoIs(stored().token), backend.ownerOf(jar?.value), backend.sessions.map(({ revoked }) => revoked)]).toEqual([B, A, [false, false]])
 
         await pass(HOUR - MINUTE)
         const renewal = second.renewSession(stored().token!)
@@ -680,14 +723,166 @@ describe("another account in the same browser", () => {
     it("that is turned down leaves no session behind and is never renewed into the first login", async () => {
         const tab = await openTab()
         await tab.signIn(backend.login(A))
-        const { token } = stored()
+        const ofA = stored().token
+        // Nothing was started in this tab, as when the provider comes back in another one.
+        expect(session.getItem("fitcore_oauth_intent")).toBeNull()
         expect(await tab.signInWithCode(backend.login(B), () => false)).toBe("refused")
         await settle()
-        expect([stored(), jar, backend.sessions[1].revoked]).toMatchObject([{ token, renewable: false }, null, true])
+        const ofB = answers.at(-1)!.accessToken
+        expect(claimsOf(ofB).uid).toBe(B)
+        expect([backend.sessions.map(({ revoked }) => revoked), backend.whoIs(ofA), backend.whoIs(ofB)]).toEqual([[true, true], null, null])
+        expect([stored(), tab.login().token, tab.login().user, jar]).toMatchObject([{ token: null, renewable: false }, null, null, null])
+        expect(local.written.join()).not.toContain(ofB)
 
         const stop = tab.keepSession()
         await pass(2 * HOUR)
         stop()
-        expect([claimsOf(stored().token!).uid, backend.whoIs(stored().token), backend.count("refresh")]).toEqual([A, null, 0])
+        expect([stored().token, await tab.tokenForRequest(), backend.count("refresh")]).toEqual([null, null, 0])
+    })
+})
+
+/** A tab with the real HTTP client. Only what would leave the device is caught: `sent` has the account of each request. */
+async function openTabWithRequests() {
+    const tab = await openTab()
+    const { default: http } = await import("@/lib/axios/AxiosController")
+    const sent: (string | null)[] = []
+    const network = { answers: Promise.resolve() }
+    http.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
+        const token = String(config.headers.Authorization ?? "").slice("Bearer ".length)
+        sent.push(token ? claimsOf(token).uid : null)
+        await network.answers
+        const status = backend.whoIs(token) ? 200 : 401
+        const response = { data: "ok", status, statusText: "", headers: {}, config }
+        if (status === 401) throw new AxiosError("refused", "ERR_BAD_REQUEST", config, {}, response)
+        return response
+    }
+    return { ...tab, http, sent, network }
+}
+
+/* In the moment before a tab hears of the switch. Without the storage event, which these tabs never get, it lasts. */
+describe("a tab that still shows the first account after another tab signed in as the second", () => {
+    it.each([
+        ["right after the switch", 0],
+        ["when the token of the second is about to end", HOUR - 30 * SECOND],
+    ])("sends nothing with the token of the second, %s", async (_name, later) => {
+        const first = await openTab()
+        await first.signIn(backend.login(A))
+        const second = await openTab()
+        await second.signIn(backend.login(B))
+        sleep(later)
+        expect(first.login().user?.id).toBe(A)
+
+        const sent = await first.tokenForRequest().catch(() => null)
+        expect(sent === null ? null : claimsOf(sent).uid).not.toBe(B)
+    })
+
+    it("does not sign the second out when its own login has expired", async () => {
+        const first = await openTab()
+        await first.signIn(backend.login(A))
+        backend.sessions[0].revoked = true
+        expect(await first.renewSession(stored().token!)).toBe("ended")
+        await (await openTab()).signIn(backend.login(B))
+
+        first.login().logout({ expired: true })
+        await settle()
+        expect([backend.ownerOf(jar?.value), backend.sessions[1].revoked]).toEqual([B, false])
+        expect(backend.whoIs(stored().token)).toBe(B)
+    })
+
+    it.each([
+        ["signs out", (login: Login) => login.logout()],
+        ["was withdrawn", (login: Login) => login.logout({ withdrawn: true })],
+        ["has expired", (login: Login) => login.logout({ expired: true })],
+        ["drops its token", (login: Login) => login.clearToken()],
+    ])("ends only itself when it %s", async (_name, end) => {
+        const first = await openTab()
+        await first.signIn(backend.login(A))
+        const second = await openTab()
+        await second.signIn(backend.login(B))
+        // What all tabs share: the login, the workout in progress, the role cookie for /admin and the refresh cookie.
+        local.setItem("fitcore_active_routine", JSON.stringify({ routineBlocks: [] }))
+        local.setItem("fitcore_joined_here", "1")
+        session.setItem("fitcore_supplement_chat_v1", "[]")
+        const shared = () => ({ saved: Object.fromEntries(local.data), role: document.cookie, jar })
+        const before = shared()
+        expect(before.role).toMatch(/^fit-core-role=ROLE_USER;/)
+
+        end(first.login())
+        await settle()
+        expect([first.login().token, shared()]).toEqual([null, before])
+        // A page that finds nobody signed in may sign out once more, and saves other changes.
+        first.login().logout()
+        first.login().setIsLoading(false)
+        await settle()
+        expect([first.login().user, session.getItem("fitcore_supplement_chat_v1"), shared()]).toEqual([null, null, before])
+        expect(backend.count("logout")).toBe(0)
+
+        await expect(first.tokenForRequest()).rejects.toThrow("could not be confirmed")
+        await pass(HOUR)
+        expect(backend.whoIs(await second.tokenForRequest())).toBe(B)
+    })
+
+    it.each([
+        ["right after the switch", 0],
+        ["when the token of the second is about to end", HOUR - 30 * SECOND],
+    ])("sends none of its requests through the real HTTP client, %s", async (_name, later) => {
+        const first = await openTabWithRequests()
+        await first.signIn(backend.login(A))
+        const second = await openTabWithRequests()
+        await second.signIn(backend.login(B))
+        sleep(later)
+
+        await expect(first.http.post("/api/workouts", { memo: "of the first" })).rejects.toMatchObject({ code: "ERR_NETWORK" })
+        expect([first.sent, first.login().user?.id, backend.whoIs(stored().token)]).toEqual([[], A, B])
+        await expect(second.http.get("/api/profile/me")).resolves.toBe("ok")
+        expect(second.sent).toEqual([B])
+    })
+
+    it("does not end or use the login of the second when its own request is refused only then", async () => {
+        const first = await openTabWithRequests()
+        await first.signIn(backend.login(A))
+        let answer = () => {}
+        first.network.answers = new Promise((resolve) => (answer = resolve))
+        const refused = first.http.get("/api/profile/me").catch((error: AxiosError) => error.response?.status)
+        await settle()
+        backend.sessions[0].revoked = true
+        await (await openTab()).signIn(backend.login(B))
+        const before = [stored(), jar, document.cookie]
+        answer()
+
+        expect([await refused, first.sent]).toEqual([401, [A]])
+        await settle()
+        expect([stored(), jar, document.cookie]).toEqual(before)
+        expect([backend.count("refresh"), backend.count("logout")]).toEqual([0, 0])
+    })
+
+    it("sends nothing when the switch happens while it waits for its own renewal", async () => {
+        vi.stubGlobal("navigator", {})
+        const first = await openTab()
+        await first.signIn(backend.login(A))
+        const second = await openTab()
+        await pass(HOUR - 30 * SECOND)
+        const release = backend.holdNextAnswer()
+        const sent = first.tokenForRequest().then(() => "sent", (error: Error) => error.name)
+        await settle()
+        await second.signIn(backend.login(B))
+        release()
+        expect([await sent, backend.whoIs(stored().token)]).toEqual(["SessionUnavailableError", B])
+    })
+})
+
+describe("a tab that has not heard of a renewal in another tab", () => {
+    it("still signs the same account out everywhere", async () => {
+        const first = await openTab()
+        await first.signIn(backend.login(A))
+        const second = await openTab()
+        await pass(HOUR)
+        await second.tokenForRequest()
+        expect(stored().token).not.toBe(first.login().token)
+
+        first.login().logout()
+        await settle()
+        expect([stored().token, jar, backend.sessions[0].revoked]).toEqual([null, null, true])
+        expect(document.cookie).toMatch(/^fit-core-role=; .*Max-Age=0/)
     })
 })

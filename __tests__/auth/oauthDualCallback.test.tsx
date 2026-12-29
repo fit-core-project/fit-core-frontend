@@ -420,7 +420,9 @@ describe("?mode=link#code", () => {
         intent.rememberOAuthIntent("link")
         onExchange = () => granted(B)
         await open(`?mode=link#code=${CODE}`)
-        expect([login()[0], stored()[0], goesTo(), says()]).toEqual([A, A, ["/my"], ["계정을 연결하지 못했어요"]])
+        // The exchange has ended A's session and access token on the server, and B's new session is ended here.
+        expect([login(), stored(), goesTo(), says()]).toEqual([[null, false], [null, false], ["/login"], ["계정을 연결하지 못했어요"]])
+        expect([calls("exchange").length, calls("logout").length, toast.success.mock.calls]).toEqual([1, 1, []])
     })
 
     it.each<[string, string, () => void]>([

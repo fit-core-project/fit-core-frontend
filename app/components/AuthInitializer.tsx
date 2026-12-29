@@ -77,8 +77,7 @@ export default function AuthInitializer() {
 
                 endRejectedSession(status)
             } finally {
-                // Another token has its own check, and what it opens must wait for that one.
-                if (useAuthStore.getState().token === token) setIsLoading(false)
+                setIsLoading(false)
             }
         }
 

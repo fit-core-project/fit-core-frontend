@@ -8,13 +8,30 @@ import { useAuthStore } from "@/store/authStore"
 import { consumeReturnPath, peekReturnPath } from "@/lib/axios/authRedirect"
 import { signInWithCode } from "@/lib/session/renewal"
 import { isLoginCode } from "@/lib/session/sessionApi"
-import { isSameAccount, readStoredLogin } from "@/lib/session/token"
+import { isSameAccount, isTokenExpired, readStoredLogin } from "@/lib/session/token"
 import { finishLoginIntent, resolveOAuthCallback, type OAuthCallback } from "@/utils/oauthIntent"
 import { clearOnboardingFlags } from "@/lib/api/profile/onboardingFlag"
 import { carryTickedConsent } from "@/store/agreementStore"
 import { clearSignInNotice, takePendingConsent } from "@/store/signupState"
 
 const CODE_PREFIX = "#code="
+
+/**
+ * The state of this history entry without the Next router's part. With that in it, the router takes the call for its own:
+ * it keeps the address that has the secret and can write it back. Without it, the router takes the new address over.
+ */
+function stateWithoutRouter(): Record<string, unknown> | null {
+    const state: Record<string, unknown> = { ...window.history.state }
+    delete state.__NA
+    delete state.__PRIVATE_NEXTJS_INTERNALS_TREE
+    return Object.keys(state).length > 0 ? state : null
+}
+
+/** The login to protect. One that cannot be renewed is over with its token, also while that is still stored. */
+function loginInUse(): string | null {
+    const { token, renewable } = useAuthStore.getState()
+    return token && (renewable || !isTokenExpired(token)) ? token : null
+}
 
 /**
  * Two kinds of callback, told apart by the address alone:
@@ -38,7 +55,7 @@ export default function OAuth2RedirectHandler() {
 
         const { search, hash = "", pathname } = window.location
         // Drop the token or code from the address bar and history as soon as it is read.
-        window.history.replaceState(window.history.state, "", pathname)
+        window.history.replaceState(stateWithoutRouter(), "", pathname)
 
         const params = new URLSearchParams(search)
         const token = params.get("token")
@@ -49,11 +66,12 @@ export default function OAuth2RedirectHandler() {
         const returnPath = peekReturnPath()
         const ticked = takePendingConsent()
 
-        // Decided before setToken: that call already replaces the account and clears its data on this device.
-        const currentToken = useAuthStore.getState().token
+        // Asked before setToken: that call already replaces the account and clears its data on this device.
+        // A link only asks whose account it is for, and a login that has ended still tells.
+        const accountInUse = () => (mode === "link" ? useAuthStore.getState().token : loginInUse())
 
         const refuse = (result: OAuthCallback) => {
-            const inUse = useAuthStore.getState().token
+            const inUse = loginInUse()
             if (result === "linkFailed") {
                 toast.error("계정을 연결하지 못했어요", {
                     description: inUse
@@ -96,15 +114,28 @@ export default function OAuth2RedirectHandler() {
         }
 
         const exchange = (code: string) => {
-            const before = [readStoredLogin().token, currentToken]
-            const accept = (fresh: string) => {
+            const storedTokens = () => [readStoredLogin().token, useAuthStore.getState().token]
+            const before = storedTokens()
+            /**
+             * A logout or another account in another tab that this page has not heard of yet. After a refused code the login
+             * this page has goes on, and that would store the one that ended again for every tab.
+             */
+            const followOtherTab = () => {
                 const inUse = useAuthStore.getState().token
+                // Nothing stored before: the browser may not keep a login at all, and an empty storage says nothing then.
+                if (before[0] && inUse && !isSameAccount(readStoredLogin().token, inUse)) void useAuthStore.persist.rehydrate()
+            }
+            const accept = (fresh: string) => {
                 // A logout or another account that came in the meantime, here or in another tab, wins over this answer.
-                const changed = [readStoredLogin().token, inUse].some(
+                // The tokens are compared as they are: one that only expired meanwhile is no logout.
+                const changed = storedTokens().some(
                     (now, index) => now !== before[index] && !isSameAccount(now, before[index]) && !isSameAccount(now, fresh),
                 )
-                const result = resolveOAuthCallback({ token: fresh, mode, error, currentToken: inUse })
-                if (!onPageRef.current || changed || (result !== "login" && result !== "linked")) return false
+                const result = resolveOAuthCallback({ token: fresh, mode, error, currentToken: accountInUse() })
+                if (!onPageRef.current || changed || (result !== "login" && result !== "linked")) {
+                    followOtherTab()
+                    return false
+                }
                 signIn(fresh, result, true)
                 return true
             }
@@ -112,9 +143,9 @@ export default function OAuth2RedirectHandler() {
                 .catch(() => "failed" as const)
                 .then((outcome) => {
                     if (outcome === "signedIn" || !onPageRef.current) return
-                    const inUse = useAuthStore.getState().token
-                    const result = resolveOAuthCallback({ token: null, mode, error, currentToken: inUse })
-                    refuse(outcome === "refused" && inUse && result === "loginFailed" ? "accountKept" : result)
+                    followOtherTab()
+                    const result = resolveOAuthCallback({ token: null, mode, error, currentToken: accountInUse() })
+                    refuse(outcome === "refused" && loginInUse() && result === "loginFailed" ? "accountKept" : result)
                 })
         }
 
@@ -123,6 +154,7 @@ export default function OAuth2RedirectHandler() {
             const valid = hash.startsWith(CODE_PREFIX) && isLoginCode(code) && !params.has("token") && !params.has("code")
             // The exchange replaces the cookie of the login in use, so what can be refused is refused before it. Whose code
             // it is shows only in the answer: a link is taken for the same account here, a login for another one.
+            const currentToken = accountInUse()
             const best = valid ? (mode === "link" ? currentToken : code) : null
             const expected = resolveOAuthCallback({ token: best, mode, error, currentToken })
             if (expected === "login" || expected === "linked") exchange(code)
@@ -130,7 +162,7 @@ export default function OAuth2RedirectHandler() {
             return leave
         }
 
-        const result = resolveOAuthCallback({ token, mode, error, currentToken })
+        const result = resolveOAuthCallback({ token, mode, error, currentToken: accountInUse() })
         if (!token || (result !== "login" && result !== "linked")) {
             refuse(result)
             return leave
