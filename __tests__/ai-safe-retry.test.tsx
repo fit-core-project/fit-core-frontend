@@ -69,7 +69,11 @@ afterEach(async () => {
     vi.clearAllMocks()
 })
 
+/** The harness signs a member in, who never sees a count. */
+const signInAs = (role: "TRAINER" | "ADMIN") => (server["get /api/trainer/me"] = () => ({ role, applicationStatus: "NONE" }))
+
 describe("the unlimited owner after the standard daily limits", () => {
+    beforeEach(() => void signInAs("ADMIN"))
     const { limits, ...rest } = allowance()
     /** Everything used once more than an ordinary account may. */
     const master = (patch: object = {}) => ({
@@ -104,13 +108,14 @@ describe("the unlimited owner after the standard daily limits", () => {
         expect(text()).toContain("지금 쓸 수 있어요: AI 루틴 만들기")
     })
 
-    it("sees what was used on the usage card, and an ordinary account what is left", async () => {
+    it("sees what was used on the usage card, and a trainer what is left", async () => {
         server[BUDGET] = () => master()
         await mount(<AiBudgetCard />)
         for (const part of ["오늘 쓴 AI 횟수", "오늘 11회 사용", "무제한"]) expect(text()).toContain(part)
         expect(text()).not.toContain("오늘 남은 AI 횟수")
         await unmount()
 
+        signInAs("TRAINER")
         server[BUDGET] = () => ({ ...allowance(4), unlimited: false, quotaScope: "ACCOUNT" })
         await mount(<AiBudgetCard />)
         for (const part of ["오늘 남은 AI 횟수", "하루 10회 중 4회 사용", "6회 남음"]) expect(text()).toContain(part)
@@ -124,6 +129,49 @@ describe("the unlimited owner after the standard daily limits", () => {
         expect(text()).not.toContain("무제한")
         expect(button("분석 보내기").disabled).toBe(true)
         expect(countOf(READINESS)).toBe(0)
+    })
+})
+
+describe("a member, who shares the credit of the trainer", () => {
+    /** The contract's answer for a real member. */
+    const shared = (blockReason: string | null = null) => ({ ...allowance(), limits: [], unlimited: false, quotaScope: "ACCOUNT", blockReason })
+    const COUNT = /\d+회|무제한|남은 횟수/
+
+    it("sends an analysis without ever seeing a number, on a new server and on an older one", async () => {
+        server["post /api/ai/parse-diet"] = () => ({ items: [{ food_name: "제육볶음", meal_type: "lunch", source: "ai" }] })
+        for (const [index, answer] of [shared(), allowance(4)].entries()) {
+            server[BUDGET] = () => answer
+            await mount(<QuickLogPage />)
+            expect(text()).toContain("사용 가능: 식단 분석, 운동 추출·음성 입력")
+            await type("quicklog-input", "점심에 제육볶음")
+            await press("분석 보내기")
+            expect(countOf("post /api/ai/parse-diet")).toBe(index + 1)
+            expect(text()).not.toMatch(COUNT)
+            await unmount()
+        }
+    })
+
+    it.each([
+        ["AI_CREDIT_EXHAUSTED", "공동 AI 이용량이 부족해요"],
+        ["AI_TRAINER_REQUIRED", "트레이너와 연결하면 AI를 쓸 수 있어요"],
+        ["AI_RATE_LIMIT", "오늘은 AI 이용이 마감됐어요"],
+    ])("reads why nothing can be sent: %s", async (reason, words) => {
+        server[BUDGET] = () => shared(reason)
+        await mount(<QuickLogPage />)
+        expect(text()).toContain(words)
+        expect(text()).not.toMatch(COUNT)
+        expect(button("분석 보내기").disabled).toBe(true)
+    })
+
+    it("sees states on the usage card", async () => {
+        for (const answer of [shared(), allowance(4)]) {
+            server[BUDGET] = () => answer
+            await mount(<AiBudgetCard />)
+            expect(text()).toContain("지금 쓸 수 있는 AI")
+            expect(text()).toContain("식단 분석사용 가능")
+            expect(text()).not.toMatch(COUNT)
+            await unmount()
+        }
     })
 })
 
@@ -147,6 +195,7 @@ describe("food analysis", () => {
     })
 
     it("never resends on its own, and shows only the server's count after a lost answer", async () => {
+        signInAs("TRAINER")
         server[PARSE] = inTurn(timeout(), food("제육볶음"))
         await mount(<QuickLogPage />)
         server[BUDGET] = () => allowance(1)
@@ -504,6 +553,7 @@ describe("routine", () => {
     })
 
     it("shows the count inside the error sheet and resends once per press", async () => {
+        signInAs("TRAINER")
         server[GENERATE] = inTurn(timeout(), draft)
         await mount(<RoutineGenerator />)
         await press("밀기")

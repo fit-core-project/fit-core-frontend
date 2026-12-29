@@ -9,6 +9,7 @@ import { AiBudgetStatus, useAiBudget } from "@/app/ai-budget/AiBudgetStatus"
 import { loadMemberBudget } from "@/app/ai-budget/budgetApi"
 import { parseAdminBudget, parseMemberBudget, type BudgetFeature } from "@/app/ai-budget/contract"
 import { OutageView } from "@/app/ai-budget/AiOutageNotice"
+import { forRole } from "@/app/ai-budget/memberBudget"
 import AiBudgetPage from "@/app/ai-budget/page"
 import { resolveView, type BudgetView } from "@/app/ai-budget/useBudget"
 import type { AiReadiness } from "@/lib/axios/aiReadiness"
@@ -36,6 +37,10 @@ const noop = () => {}
 const ready = <T,>(budget: T): BudgetView<T> => ({ status: "ready", budget, checkedAt: NOW })
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url")
 const token = (claims: object) => `${encode({ alg: "none" })}.${encode(claims)}.sig`
+/** The budget as `loadMemberBudget` hands it to the screens. */
+const trainers = (answer: unknown) => forRole(parseMemberBudget(answer), "TRAINER")
+const owners = (answer: unknown) => forRole(parseMemberBudget(answer), "ADMIN")
+const members = (answer: unknown) => forRole(parseMemberBudget(answer), "MEMBER")
 
 beforeEach(() => {
     auth.token = null
@@ -100,13 +105,19 @@ describe("paid screens", () => {
         expect(markup).not.toMatch(/테스트 모드|데모|예시/)
     })
 
-    it("show what is left, and name what ran out", () => {
-        const budget = parseMemberBudget(memberAnswer())
+    it("show a trainer what is left, and name what ran out", () => {
+        const budget = trainers(memberAnswer())
         expect(status(ready(budget))).toContain("식단 분석 9회")
         const both = status(ready(budget), ["DIET", "WORKOUT"])
         expect(both).toContain("오늘은 더 쓸 수 없어요: 운동 추출·음성 입력")
         expect(both).toContain("음성 대신 글로 입력할 수 있어요")
         expect(both).toContain("식단 분석 9회")
+    })
+
+    it("tell a member the same without a number", () => {
+        const both = status(ready(members(memberAnswer())), ["DIET", "WORKOUT"])
+        for (const text of ["사용 가능: 식단 분석", "오늘은 더 쓸 수 없어요: 운동 추출·음성 입력", "다시 쓸 수 있어요"]) expect(both).toContain(text)
+        expect(both).not.toMatch(/\d+회|무제한|횟수/)
     })
 
     it("explain a lock without showing the server's reason to a member", () => {
@@ -116,9 +127,12 @@ describe("paid screens", () => {
         expect(paused).not.toMatch(/BUDGET_STOP|9회/)
     })
 
-    it("never send anyone to a trainer for AI, connected or not", () => {
-        const unconnected = status(ready(parseMemberBudget(memberAnswer({ approved: false }))))
-        expect(unconnected).toContain("식단 분석 9회")
+    it("send a member to a trainer only when the server says that one is needed", () => {
+        const required = status(ready(members(memberAnswer({ approved: false, blockReason: "AI_TRAINER_REQUIRED" }))))
+        expect(required).toContain("트레이너와 연결하면 AI를 쓸 수 있어요")
+        expect(required).toContain('href="/trainer/members"')
+        const unconnected = status(ready(members(memberAnswer({ approved: false }))))
+        expect(unconnected).toContain("사용 가능: 식단 분석")
         const refused = status(ready(parseMemberBudget(memberAnswer({ approved: false, blockReason: "AI_APPROVAL_REQUIRED" }))))
         expect(refused).toContain("지금은 AI를 쓸 수 없어요")
         for (const markup of [unconnected, refused]) expect(markup).not.toMatch(/승인|트레이너|회원|\/trainer/)
@@ -126,13 +140,13 @@ describe("paid screens", () => {
 
     it.each([0, 5])("tell the unlimited owner so instead of a count, with remaining %i", (remaining) => {
         const limits = masterAnswer().limits.map((item) => ({ ...item, remaining }))
-        const markup = status(ready(parseMemberBudget(masterAnswer({ limits }))), ["DIET", "WORKOUT"])
+        const markup = status(ready(owners(masterAnswer({ limits }))), ["DIET", "WORKOUT"])
         expect(markup).toContain("하루 횟수 무제한: 식단 분석, 운동 추출·음성 입력. 서비스 전체 한도와 예산은 적용돼요.")
         expect(markup).not.toMatch(/\d+회|쓸 수 없어요|자정/)
     })
 
     it("show the unlimited owner the global limit, without speaking of counts left", () => {
-        const markup = status(ready(parseMemberBudget(masterAnswer({ blockReason: "AI_RATE_LIMIT" }))))
+        const markup = status(ready(owners(masterAnswer({ blockReason: "AI_RATE_LIMIT" }))))
         expect(markup).toContain("오늘의 AI 한도에 도달했어요")
         expect(markup).toContain("서비스 전체 이용 한도에 도달하면")
         expect(markup).not.toMatch(/무제한|\d+회/)
@@ -182,13 +196,15 @@ describe("readiness notice", () => {
 })
 
 describe("own allowance", () => {
-    const view = (patch: object = {}) => html(<MemberBudgetView view={ready(parseMemberBudget(memberAnswer(patch)))} />)
+    const view = (patch: object = {}) => html(<MemberBudgetView view={ready(trainers(memberAnswer(patch)))} />)
+    const memberView = (answer: object) => html(<MemberBudgetView view={ready(members(answer))} />)
+    const COUNT = /\d+회|무제한|횟수/
 
     it.each([
-        ["MEMBER", "NONE"],
-        ["TRAINER", "APPROVED"],
-        ["ADMIN", "NONE"],
-    ])("opens at /ai-budget for a real %s account", async (role, applicationStatus) => {
+        ["MEMBER", "NONE", false],
+        ["TRAINER", "APPROVED", true],
+        ["ADMIN", "NONE", true],
+    ])("opens at /ai-budget for a real %s account", async (role, applicationStatus, hasCounts) => {
         const accountId = "a@example.invalid"
         const stored = JSON.stringify({ state: { token: token({ sub: accountId, auth: "ROLE_USER" }) } })
         vi.stubGlobal("window", { localStorage: { getItem: () => stored } })
@@ -198,7 +214,7 @@ describe("own allowance", () => {
         try {
             const budget = await loadMemberBudget(accountId, new AbortController().signal)
             const markup = html(<MemberBudgetView view={resolveView(true, "ready", { error: null, budget, checkedAt: NOW })} />)
-            expect(markup).toContain("3회 남음")
+            expect([markup.includes("3회 남음"), COUNT.test(markup)]).toEqual([hasCounts, hasCounts])
             expect(markup).not.toMatch(/이 계정으로는 볼 수 없어요|승인|트레이너/)
         } finally {
             vi.unstubAllGlobals()
@@ -212,6 +228,20 @@ describe("own allowance", () => {
         expect(page).not.toMatch(/트레이너|승인|href="\/trainer/)
     })
 
+    it("shows a member a state for each feature and no number at all, whatever the server sent", () => {
+        const states = (markup: string) => [...markup.matchAll(/<li[^>]*><span[^>]*>([^<]*)<\/span><span[^>]*>([^<]*)<\/span>/g)].map(([, name, state]) => [name, state])
+        const open = [["AI 루틴 만들기", "사용 가능"], ["식단 분석", "사용 가능"], ["운동 추출·음성 입력", "사용 가능"], ["영양제 상담", "사용 가능"]]
+        const withheld = { limits: [], unlimited: false, quotaScope: "ACCOUNT" }
+        const older = memberView(memberAnswer())
+        expect(states(older)).toEqual(open.map(([name, state]) => [name, name === "운동 추출·음성 입력" ? "오늘 마감" : state]))
+        const current = memberView(memberAnswer(withheld))
+        expect(states(current)).toEqual(open)
+        const locked = ["AI_CREDIT_EXHAUSTED", "AI_TRAINER_REQUIRED", "AI_RATE_LIMIT", "BUDGET_STOP"].map((blockReason) => memberView(memberAnswer({ ...withheld, blockReason })))
+        expect(locked.map((markup) => new Set(states(markup).map(([, state]) => state)))).toEqual([["잠시 제한"], ["연결 필요"], ["오늘 마감"], ["잠시 제한"]].map((state) => new Set(state)))
+        // Not even for an account that the server calls unlimited, like a test member.
+        for (const markup of [older, current, ...locked, memberView(masterAnswer())]) expect(markup).not.toMatch(COUNT)
+    })
+
     it("shows daily requests, never money", () => {
         const markup = view()
         for (const text of ["3회 남음", "하루 5회 중 2회 사용", "오늘은 다 썼어요", "12월 29일 기준", "한국 시간 자정"]) expect(markup).toContain(text)
@@ -219,7 +249,7 @@ describe("own allowance", () => {
     })
 
     it("shows the unlimited owner what was used, never a limit or a rest", () => {
-        const owner = (patch: object = {}) => html(<MemberBudgetView view={ready(parseMemberBudget(masterAnswer(patch)))} />)
+        const owner = (patch: object = {}) => html(<MemberBudgetView view={ready(owners(masterAnswer(patch)))} />)
         const markup = owner()
         expect(markup.split("무제한").length - 1).toBe(4)
         for (const text of ["오늘 6회 사용", "아직 쓸 수 없어요", "이 계정에는 하루 횟수 제한이 없지만", "서비스 전체 이용 한도", "선불 공용 예산"]) {

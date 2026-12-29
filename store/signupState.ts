@@ -2,10 +2,10 @@
  * What the sign-up screens remember in this browser. None of it is proof of consent: the server keeps that, see
  * store/agreementStore.
  *
- * Ticks: the member ticks both boxes on /login before leaving for the provider. They wait in sessionStorage for the next
+ * Ticks: the member ticks both boxes on /signup before the account is made. They wait in sessionStorage for the next
  * callback, which sends them to the server for the account that comes back.
  *
- * Notice: why the last session ended, shown on /login.
+ * Notice: why the last session or sign-up ended, shown on /login and /signup.
  */
 import { PRIVACY_VERSION, TERMS_VERSION } from "@/app/terms/version"
 import { accountStorage, tabStorage } from "@/lib/persona/storage"
@@ -17,7 +17,17 @@ const NOTICE_KEY = "fitcore_sign_in_notice"
 const TICKED_VERSIONS = `${TERMS_VERSION}|${PRIVACY_VERSION}`
 
 /** "demo": the removed test mode was signed in. "account": the server no longer accepts or knows the account. */
-export type SignInNotice = "demo" | "account"
+const NOTICES = [
+    "demo",
+    "account",
+    // What a login provider came back with for somebody who has no account yet.
+    "inviteRequired",
+    "inviteInvalid",
+    "inviteUnavailable",
+    "linkRequired",
+    "signupFailed",
+] as const
+export type SignInNotice = (typeof NOTICES)[number]
 
 /** Storage can be blocked. Ticks then read as missing and are asked again. */
 function attempt<T>(run: () => T, fallback: T): T {
@@ -44,7 +54,7 @@ export function takePendingConsent(): boolean {
     return versions === TICKED_VERSIONS
 }
 
-/** Someone on this device already joined: /login opens on 로그인 instead of 회원가입. Decides nothing else. */
+/** Someone on this device already joined. Only a hint: it proves neither an account nor a consent. */
 export function hasJoinedHere(): boolean {
     return attempt(() => accountStorage().getItem(JOINED_KEY) === "1", false)
 }
@@ -63,7 +73,7 @@ export function rememberSignInNotice(notice: SignInNotice): void {
 
 export function readSignInNotice(): SignInNotice | null {
     const value = attempt(() => tabStorage().getItem(NOTICE_KEY), null)
-    return value === "demo" || value === "account" ? value : null
+    return NOTICES.find((notice) => notice === value) ?? null
 }
 
 export function clearSignInNotice(): void {

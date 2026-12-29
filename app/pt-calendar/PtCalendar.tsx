@@ -30,6 +30,7 @@ import type { Appointment, PtRole } from "./contract"
 import { ConfirmedMark, DateGrid, PendingMark } from "./DateGrid"
 import { ENDED_MESSAGE } from "./errors"
 import { LinkSessions } from "./PtSessionBridge"
+import { SeriesBooking } from "./SeriesBooking"
 
 const TICK_MS = 30_000
 
@@ -90,10 +91,25 @@ const COVERED: Pick<CalendarState, "phase" | "appointments" | "command" | "draft
  * `covered`: the tab is hidden, or the link was not confirmed since. It stays mounted, because an unanswered write of
  * the session panel must not be forgotten.
  */
-export function PtCalendar({ partnerName, covered, ...options }: PtCalendarOptions & { partnerName: string; covered: boolean }) {
+export function PtCalendar({
+    partnerName,
+    covered,
+    revision: known = 0,
+    onChanged,
+    ...options
+}: PtCalendarOptions & {
+    partnerName: string
+    covered: boolean
+    /** Changes when the host learned that a lesson of somebody changed. The lessons are then read again. */
+    revision?: number
+    /** After every request that may have changed a lesson, answered or not. */
+    onChanged?: () => void
+}) {
     const { role } = options
     const [store] = useState(() => createPtCalendarStore(options))
     const current = useSyncExternalStore(store.subscribe, store.getState, store.getState)
+    const changed = useRef(onChanged)
+    const before = useRef({ busy: false, known })
     // Decided while rendering: the effect below runs only after this was painted once more.
     const state = covered ? { ...current, ...COVERED } : current
     const agenda = useRef<HTMLElement>(null)
@@ -112,13 +128,27 @@ export function PtCalendar({ partnerName, covered, ...options }: PtCalendarOptio
         }
     }, [store])
 
+    useEffect(() => {
+        changed.current = onChanged
+    }, [onChanged])
+    useEffect(() => {
+        if (before.current.busy && !current.busy) changed.current?.()
+        before.current.busy = current.busy
+    }, [current.busy])
+    useEffect(() => {
+        if (before.current.known === known) return
+        before.current.known = known
+        store.refresh()
+    }, [store, known])
+
     const { appointments, clock, command, draft, phase, selected, windowStart } = state
     const locked = isLocked(state)
     const copy = CONFIRM_COPY[command?.kind ?? "propose"]
     const onDay = appointmentsOn(appointments, selected)
     const next = upcoming(appointments, clock)
     /** Differs once an appointment changed or ended, and after a failed load, so the count beside the calendar is read again. */
-    const revision = phase === "loading" ? undefined : appointments.map((item) => `${item.id}:${item.version}:${isEnded(item, clock)}`).sort().join()
+    const revision =
+        phase === "loading" ? undefined : `${known}|${appointments.map((item) => `${item.id}:${item.version}:${isEnded(item, clock)}`).sort().join()}`
 
     const act = (action: AppointmentAction, target: Appointment) => {
         if (action === "reschedule") store.openDraft(target)
@@ -261,7 +291,20 @@ export function PtCalendar({ partnerName, covered, ...options }: PtCalendarOptio
                     )}
                 </Section>
 
-                {/* Always mounted: an unanswered write must outlive a reload of the calendar. */}
+                {/* Both always mounted: an unanswered write must outlive a reload of the calendar. */}
+                {role === "TRAINER" && (
+                    <div hidden={covered}>
+                        <SeriesBooking
+                            accountId={options.accountId}
+                            linkId={options.linkId}
+                            name={partnerName}
+                            onBooked={() => {
+                                store.refresh()
+                                onChanged?.()
+                            }}
+                        />
+                    </div>
+                )}
                 <LinkSessions
                     accountId={options.accountId}
                     linkId={options.linkId}

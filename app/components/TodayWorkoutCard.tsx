@@ -13,7 +13,7 @@ import routineApiClient from "@/lib/api/routine/routineApiClient"
 import { clearProgramContext } from "@/utils/programContext"
 import type { WorkoutSessionResponse } from "@/types/project"
 import type { RoutineFinalResponse } from "@/types/routine"
-import { getKstToday } from "@/utils/date"
+import { getKstToday, koreanDay, kstDayOf } from "@/utils/date"
 import { splitTitle } from "@/utils/displayLabels"
 import { lineForRoutine, ROUTE_LINE_COLOR_VAR } from "@/utils/routeLine"
 import { PLAYER_PATH, prepareFinalRoutineForPlay } from "@/utils/routinePlay"
@@ -23,11 +23,12 @@ import { useAuthStore } from "@/store/authStore"
 import {
     confirmFailedSaveOwnership,
     confirmWorkoutOwnership,
+    countWaitingSaves,
     readFailedSaveOffer,
+    settleFailedSave,
     workoutOwnershipFor,
 } from "@/utils/accountScopedStorage"
 import {
-    clearFailedSave,
     clearWorkoutStorage,
     type FailedWorkoutSave,
     httpStatusOf,
@@ -98,6 +99,7 @@ export default function TodayWorkoutCard() {
     const [unfinishedNeedsConfirm, setUnfinishedNeedsConfirm] = useState(false)
     const [failedSave, setFailedSave] = useState<FailedWorkoutSave | null>(null)
     const [failedNeedsConfirm, setFailedNeedsConfirm] = useState(false)
+    const [waitingSaves, setWaitingSaves] = useState(0)
     const [isRetryingSave, setIsRetryingSave] = useState(false)
     const retryingRef = useRef(false)
     const [discardFailedOpen, setDiscardFailedOpen] = useState(false)
@@ -115,11 +117,13 @@ export default function TodayWorkoutCard() {
     }, [accountId])
 
     // The failed-save backup is offered only to the account embedded in it; a legacy backup asks first.
-    useEffect(() => {
+    const showFailedSave = useCallback(() => {
         const offer = readFailedSaveOffer(accountId)
         setFailedSave(offer?.entry ?? null)
         setFailedNeedsConfirm(offer?.needsConfirm ?? false)
+        setWaitingSaves(offer ? countWaitingSaves(accountId) : 0)
     }, [accountId])
+    useEffect(() => showFailedSave(), [showFailedSave])
 
     useEffect(() => {
         if (!token) return
@@ -181,8 +185,8 @@ export default function TodayWorkoutCard() {
                 clearWorkoutStorage()
                 setUnfinished(null)
             }
-            clearFailedSave()
-            setFailedSave(null)
+            settleFailedSave()
+            showFailedSave()
             toast.success(alreadySaved ? "이미 저장된 운동 기록이라 다시 보내지 않았어요." : "지난 운동 기록을 저장했어요.")
             if (failedSave.programId) {
                 router.push(`/workout/programs/${failedSave.programId}`)
@@ -236,8 +240,8 @@ export default function TodayWorkoutCard() {
             clearWorkoutStorage()
             setUnfinished(null)
         }
-        clearFailedSave()
-        setFailedSave(null)
+        settleFailedSave()
+        showFailedSave()
         setDiscardFailedOpen(false)
     }
 
@@ -298,6 +302,9 @@ export default function TodayWorkoutCard() {
                         <p className="mt-1 text-body-sm text-ink-2">로그인이 만료돼서 저장하지 못했어요. 이제 다시 저장할 수 있어요.</p>
                     )}
                     <p className="mt-1 text-body-sm text-ink-2">다시 저장을 누르면 이미 저장됐는지 먼저 확인하고, 기록에 없을 때만 보내요.</p>
+                    {waitingSaves > 0 && (
+                        <p className="mt-1 text-body-sm text-ink-2 tabular-nums">저장하지 못한 기록이 {waitingSaves}개 더 있어요. 이 기록을 저장하거나 버리면 이어서 보여요.</p>
+                    )}
                 </div>
                 <div className="grid grid-cols-[1fr_auto] gap-2">
                     <Button
@@ -323,6 +330,8 @@ export default function TodayWorkoutCard() {
         // The recovery card already covers a workout whose save failed.
         if (failedSave?.routineId && failedSave.routineId === unfinished.routineId) return null
         const line = lineForRoutine(null, unfinished.routine.routineBlocks.flatMap((b) => b.primaryMuscles ?? []))
+        const startDay = kstDayOf(unfinished.startedAt)
+        const began = `${startDay === today ? "오늘" : koreanDay(startDay)} 시작`
         if (unfinishedNeedsConfirm) {
             return (
                 <Surface tone="sunken" className="flex flex-col gap-3" role="region" aria-label="진행 중인 운동">
@@ -330,7 +339,7 @@ export default function TodayWorkoutCard() {
                         <p className="text-title-sm font-bold text-ink">{OWNERSHIP_QUESTION_TITLE}</p>
                         <p className="mt-0.5 text-body text-ink">{OWNERSHIP_QUESTION}</p>
                         <p className="mt-0.5 text-body-sm text-ink-2 tabular-nums">
-                            {unfinished.title} · {unfinished.doneSets} / {unfinished.totalSets} 세트 완료
+                            {unfinished.title} · {began} · {unfinished.doneSets} / {unfinished.totalSets} 세트 완료
                         </p>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
@@ -350,7 +359,7 @@ export default function TodayWorkoutCard() {
                     <LineBadge line={line} />
                     <p className="mt-1.5 text-title-sm font-bold text-ink">{unfinished.title}</p>
                     <p className="mt-0.5 text-body-sm text-ink-2 tabular-nums">
-                        진행 중 · {unfinished.doneSets} / {unfinished.totalSets} 세트 완료
+                        {began} · {unfinished.doneSets} / {unfinished.totalSets} 세트 완료
                     </p>
                 </div>
                 <Button

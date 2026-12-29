@@ -1,9 +1,10 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { useCallback, useRef, useState } from "react"
 import dietApiClient from "@/lib/api/diet/dietApiClient"
 import type { DietLogRequest, DietLogResponse } from "@/types/project"
 import { httpStatusOf } from "@/utils/activeWorkout"
+import { clearDietDraft, keepUnanswered, type DietDraftSlot } from "@/utils/dietDraftStorage"
 import { matchedRequestCount, sameDietLogs } from "@/utils/dietSaveCheck"
 import { mealLabel } from "@/utils/displayLabels"
 import { requestOutcome } from "@/utils/requestOutcome"
@@ -20,9 +21,12 @@ export type DietSaveResult = { kind: "saved" } | { kind: "refused"; error: unkno
 /**
  * New diet rows. POST /api/diet-logs has no idempotency key, so one press sends one request, and after a lost answer
  * nothing more goes out until the day's records were read and the user decided.
+ *
+ * With a `slot`, the rows are also kept on the device from before they leave until there is an answer, and the draft of
+ * that slot goes away with the save. Both happen here and not in the page, which may be closed by then.
  */
-export function useDietSave() {
-    const [unconfirmed, setUnconfirmed] = useState<UnconfirmedDietSave | null>(null)
+export function useDietSave(slot?: DietDraftSlot, unanswered?: DietLogRequest[] | null) {
+    const [unconfirmed, setUnconfirmed] = useState<UnconfirmedDietSave | null>(unanswered ? { requests: unanswered, check: "needed" } : null)
     const [isSaving, setIsSaving] = useState(false)
     // State updates only on the next render; two taps in one frame would both pass a state check.
     const busyRef = useRef(false)
@@ -31,14 +35,17 @@ export function useDietSave() {
         if (busyRef.current) return { kind: "ignored" }
         busyRef.current = true
         setIsSaving(true)
+        if (slot) keepUnanswered(slot, requests)
         try {
             await dietApiClient.save(requests)
+            if (slot) clearDietDraft(slot)
             setUnconfirmed(null)
             return { kind: "saved" }
         } catch (error) {
             const refused = requestOutcome(error) === "refused"
             // A refused resend says nothing about the lost request before it, unless the values themselves were refused.
             const settled = refused && (!again || httpStatusOf(error) === 400)
+            if (slot && settled) keepUnanswered(slot, null)
             setUnconfirmed(settled ? null : { requests, check: "needed" })
             return refused ? { kind: "refused", error } : { kind: "unknown" }
         } finally {
@@ -46,6 +53,9 @@ export function useDietSave() {
             setIsSaving(false)
         }
     }
+
+    /** Rows kept from an earlier visit: asked about again before anything else is sent. */
+    const restore = useCallback((requests: DietLogRequest[]) => setUnconfirmed({ requests, check: "needed" }), [])
 
     const check = async () => {
         if (!unconfirmed || busyRef.current) return
@@ -72,7 +82,11 @@ export function useDietSave() {
         saveAgain: async (): Promise<DietSaveResult> =>
             unconfirmed && typeof unconfirmed.check === "object" ? send(unconfirmed.requests, true) : { kind: "ignored" },
         /** The user recognised the found rows as this save. */
-        settle: () => setUnconfirmed(null),
+        settle: () => {
+            if (slot) clearDietDraft(slot)
+            setUnconfirmed(null)
+        },
+        restore,
     }
 }
 

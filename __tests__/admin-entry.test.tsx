@@ -26,13 +26,30 @@ afterEach(() => vi.unstubAllEnvs())
 describe("the admin dashboard", () => {
     it("starts with the account management and says what it is for", () => {
         const markup = renderToStaticMarkup(<AdminPage />)
-        expect(hrefs(markup)).toEqual(["/admin/accounts", "/admin/ai-budget", "/admin/exercises"])
-        for (const words of ["회원·계정 관리", "역할 변경", "이용 정지·복구"]) expect(markup).toContain(words)
+        expect(hrefs(markup)).toEqual([
+            "/admin/accounts",
+            "/admin/accounts/trainers",
+            "/admin/accounts/operations",
+            "/admin/accounts/audit",
+            // The delegation screens belong to another part of the app. This page only leads there.
+            "/admin/delegation",
+            "/admin/ai-budget",
+            "/admin/exercises",
+        ])
+        for (const words of ["회원·계정 관리", "역할 변경", "이용 정지·복구", "지금 확인할 일"]) expect(markup).toContain(words)
+    })
+
+    it("shows no personal data and no database names", () => {
+        const markup = renderToStaticMarkup(<AdminPage />)
+        expect(markup).not.toContain("example.invalid")
+        expect(markup).not.toContain("exercise_tier")
     })
 
     it("does not link to it while the feature is off", () => {
         vi.stubEnv("NEXT_PUBLIC_TRAINER_ENABLED", "")
-        expect(hrefs(renderToStaticMarkup(<AdminPage />))).toEqual(["/admin/exercises"])
+        const markup = renderToStaticMarkup(<AdminPage />)
+        expect(hrefs(markup)).toEqual(["/admin/exercises"])
+        expect(markup).not.toContain("지금 확인할 일")
     })
 })
 

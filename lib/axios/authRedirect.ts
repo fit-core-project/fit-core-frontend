@@ -11,10 +11,21 @@ export const FAILED_WORKOUT_SAVE_KEY = "fitcore_failed_workout_save"
 export const ROLE_COOKIE_NAME = "fit-core-role"
 export const RETURN_PATH_PARAM = "next"
 
-const PUBLIC_EXACT = new Set(["/", "/login", "/terms", "/privacy"])
+export const LOGIN_PATH = "/login"
+export const SIGNUP_PATH = "/signup"
+export const PASSWORD_RESET_PATH = "/password-reset"
+export const INVITE_PATH = "/invite"
+
+/** The screens of somebody who is not signed in yet. They have no app navigation. */
+const ENTRY_PATHS = [LOGIN_PATH, SIGNUP_PATH, PASSWORD_RESET_PATH, INVITE_PATH]
+
+// /delegation/accept brings its one-time token in the fragment, which a trip to /login would drop.
+const PUBLIC_EXACT = new Set([...ENTRY_PATHS, "/terms", "/privacy", "/delegation/accept"])
 const PUBLIC_PREFIXES = ["/oauth2", "/terms", "/privacy"]
 
-/** Routes that render without a token. Everything else requires login. */
+export const isEntryPath = (pathname: string | null | undefined): boolean => ENTRY_PATHS.some((path) => path === pathname)
+
+/** Routes that render without a token. Everything else requires login, home included. */
 export function isPublicPath(pathname: string | null | undefined): boolean {
     if (!pathname) return true
     if (isTrainerArea(pathname)) return false
@@ -22,7 +33,13 @@ export function isPublicPath(pathname: string | null | undefined): boolean {
     return PUBLIC_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(prefix + "/"))
 }
 
-/** Known app sections that need login. Unknown paths are not listed so they render the 404 page. */
+/**
+ * The sign-in gate of the whole app. Closed by default: a route nobody listed as public, a new one or a wrong address
+ * included, opens only with a login.
+ */
+export const needsSignIn = (pathname: string | null | undefined): boolean => !isPublicPath(pathname)
+
+/** Known app sections that need login. Unknown paths are not listed, so signed in they render the 404 page. */
 const PROTECTED_PREFIXES = [
     "/my",
     "/workout",
@@ -38,10 +55,10 @@ const PROTECTED_PREFIXES = [
 
 const matchesPrefix = (pathname: string, prefix: string) => pathname === prefix || pathname.startsWith(prefix + "/")
 
-/** Routes that redirect to /login without a token. Public and unknown paths (404) do not. */
+/** Known screens with private content: home, the app sections and the trainer area. Not public and not unknown (404). */
 export function isProtectedPath(pathname: string | null | undefined): boolean {
     if (!pathname || isPublicPath(pathname)) return false
-    if (isTrainerArea(pathname)) return true
+    if (pathname === "/" || isTrainerArea(pathname)) return true
     return PROTECTED_PREFIXES.some((prefix) => matchesPrefix(pathname, prefix))
 }
 
@@ -79,8 +96,9 @@ export function sanitizeReturnPath(value: string | null | undefined): string | n
     if (trimmed.startsWith("//") || trimmed.startsWith("/\\") || trimmed.includes("\\")) return null
     if (/[\u0000-\u001f]/.test(trimmed)) return null
     const pathOnly = trimmed.split(/[?#]/)[0]
-    if (pathOnly === "/login" || pathOnly.startsWith("/login/")) return null
-    if (pathOnly === "/oauth2" || pathOnly.startsWith("/oauth2/")) return null
+    // An invitation link carries its code. Only the page is ever remembered or put into `?next=`.
+    if (pathOnly === INVITE_PATH) return INVITE_PATH
+    if ([LOGIN_PATH, SIGNUP_PATH, PASSWORD_RESET_PATH, "/oauth2"].some((path) => pathOnly === path || pathOnly.startsWith(`${path}/`))) return null
     return trimmed
 }
 

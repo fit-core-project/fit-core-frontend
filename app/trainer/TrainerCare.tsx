@@ -1,7 +1,13 @@
 "use client"
 
+import { useMemo } from "react"
+import { kstClock } from "@/app/pt-calendar/calendar"
 import { isPtCalendarEnabled, PT_CALENDAR_PATH } from "@/app/pt-calendar/flag"
+import { LessonResults } from "@/app/pt-calendar/LessonResults"
+import { isPtSessionsAvailable } from "@/app/pt-sessions/ptSessionApi"
 import { ButtonLink, EmptyState, Section, Skeleton, Tag } from "@/components/ui"
+import { labelsOf } from "./desk/deskModel"
+import { useDesk } from "./desk/useDesk"
 import type { CareRoster } from "./members/careApi"
 import { MEMBERS_PATH } from "./members/membersModel"
 import { byPriority, CARE_FILTERS, lessonsToday, matchesCare, matchesName, SLOT_STATUS_LABEL, weekdayLabel } from "./members/rosterModel"
@@ -33,6 +39,7 @@ export function TrainerCare({ accountId, onForbidden }: { accountId: string; onF
                     {care.data ? <TodayLessons roster={care.data} onOpen={onOpen} /> : <Skeleton className="h-20 w-full" />}
                 </Section>
             )}
+            {isPtSessionsAvailable() && <MissingResults accountId={accountId} onChanged={care.reload} />}
 
             <Section title="회원 살펴보기" action={<RefreshButton resource={care} label="회원 요약" />}>
                 <CareNotice care={care}>
@@ -53,6 +60,26 @@ export function TrainerCare({ accountId, onForbidden }: { accountId: string; onF
                 )}
             </Section>
         </div>
+    )
+}
+
+/**
+ * Lessons of any day that still need a result. It asks on its own and says nothing when it cannot: today's lessons and the
+ * members do not depend on it, and the calendar shows the error.
+ */
+function MissingResults({ accountId, onChanged }: { accountId: string; onChanged: () => void }) {
+    const today = kstClock().date
+    const { data, reload } = useDesk(accountId, today, today)
+    const labels = useMemo(() => labelsOf(data?.members ?? []), [data])
+    return (
+        <LessonResults
+            group={data?.ptEnabled ? data.missingOutcomes : null}
+            labels={labels}
+            onChanged={() => {
+                reload()
+                onChanged()
+            }}
+        />
     )
 }
 
@@ -97,7 +124,7 @@ function HomeRoster({ roster, view, change, onOpen }: View & { roster: CareRoste
         return (
             <EmptyState
                 title="연결된 회원이 없어요"
-                body="참여 코드를 보내고 신청을 승인하면 여기에서 바로 살펴볼 수 있어요."
+                body="초대 링크를 보내 회원이 연결되면 여기에서 바로 살펴볼 수 있어요."
                 action={
                     <ButtonLink href={MEMBERS_PATH} variant="primary">
                         회원 초대하기

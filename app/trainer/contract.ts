@@ -14,6 +14,7 @@ export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number]
 export type InviteStatus = (typeof INVITE_STATUSES)[number]
 
 export interface TrainerMe {
+    owner?: boolean
     role: TrainerRole
     applicationStatus: ApplicationStatus
 }
@@ -125,6 +126,7 @@ export function parseMe(data: unknown): TrainerMe {
     const d = record(data, "me")
     return {
         role: oneOf(d.role, ROLES, "role"),
+        ...(d.owner === true ? { owner: true } : {}),
         applicationStatus: oneOf(d.applicationStatus, APPLICATION_STATUSES, "applicationStatus"),
     }
 }

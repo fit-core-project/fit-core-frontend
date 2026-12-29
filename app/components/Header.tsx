@@ -2,10 +2,12 @@
 
 import Link from "next/link"
 import Image from "next/image"
+import { isEntryPath } from "@/lib/axios/authRedirect"
 import { usePathname } from "next/navigation"
 import { Suspense } from "react"
 import Wordmark from "./Wordmark"
 import BottomNav from "./BottomNav"
+import ModeSwitch from "./ModeSwitch"
 import { User } from "lucide-react"
 import { useAuthStore } from "@/store/authStore"
 import { isSandboxPath, isTrainerEnabled } from "@/app/trainer/flag"
@@ -13,7 +15,7 @@ import AiStatusIndicator from "@/components/AiStatusIndicator"
 
 function shouldHideHeader(pathname: string): boolean {
     return (
-        pathname === "/login" ||
+        isEntryPath(pathname) ||
         pathname.startsWith("/ai_routine") ||
         pathname.startsWith("/ai_quicklog") ||
         pathname.startsWith("/ai_supplement") ||
@@ -27,6 +29,7 @@ function shouldHideHeader(pathname: string): boolean {
 
 export default function Header() {
     const pathname = usePathname()
+    const signedIn = useAuthStore((state) => Boolean(state.token))
     const user = useAuthStore((state) => state.user)
 
     if (shouldHideHeader(pathname)) return null
@@ -34,13 +37,19 @@ export default function Header() {
     return (
         <header className="relative z-40 shrink-0 border-b border-hairline bg-ground">
             <div className="page-width flex min-h-16 items-center justify-between gap-2 md:min-h-20">
-                <Link href="/" className="inline-flex min-h-11 items-center text-ink [&_svg]:text-brand" aria-label="fit-core 홈">
-                    <Wordmark />
-                </Link>
-                <Suspense>
-                    <BottomNav desktop />
-                </Suspense>
-                <div className="flex items-center gap-2">
+                {/* On a narrow phone the tag goes below the name, so that the AI status keeps its one line. */}
+                <div className="flex flex-wrap items-center gap-x-1.5">
+                    <Link href="/" className="inline-flex min-h-11 items-center text-ink [&_svg]:text-brand" aria-label="fit-core 홈">
+                        <Wordmark />
+                    </Link>
+                    <span className="rounded-md bg-tint px-1.5 py-0.5 text-caption font-bold whitespace-nowrap text-brand">베타</span>
+                </div>
+                {signedIn && (
+                    <Suspense>
+                        <BottomNav desktop />
+                    </Suspense>
+                )}
+                <div className="flex shrink-0 items-center gap-2">
                     {isTrainerEnabled() && user && <AiStatusIndicator />}
                     <Link
                         href={user ? "/my" : "/login"}
@@ -57,6 +66,7 @@ export default function Header() {
                     </Link>
                 </div>
             </div>
+            {signedIn && <ModeSwitch />}
         </header>
     )
 }

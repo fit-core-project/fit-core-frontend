@@ -37,6 +37,7 @@ vi.mock("@/utils/displayLabels", () => ({ setTypeLabel: (value: string) => value
 vi.mock("jwt-decode", () => ({ jwtDecode: (token: string) => JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()) }))
 vi.mock("sonner", () => ({ toast: { error: () => {} } }))
 vi.mock("next/navigation", () => ({ notFound: () => null, usePathname: () => nav.path, useRouter: () => nav.router }))
+vi.mock("next/link", () => ({ default: "a" }))
 vi.mock("lucide-react", () => ({ CalendarDays: () => null, ChevronLeft: () => null, ChevronRight: () => null }))
 vi.mock("@/app/admin/ai-budget/AiBudgetAdminEntry", () => ({ AiBudgetAdminEntry: () => null }))
 vi.mock("@/app/trainer/api", () => ({ default: {} }))
@@ -53,6 +54,7 @@ vi.mock("@/components/ui", async () => {
             return h(tag, plain(props))
         }
     return {
+        cx: (...parts: unknown[]) => parts.filter(Boolean).join(" "),
         Surface: box("div"),
         Skeleton: box("div"),
         Tag: box("span"),
@@ -207,7 +209,7 @@ describe("route guard", () => {
         ["true", "TRUE"],
         ["true", "1"],
         ["true", " true"],
-    ])("leaves the route a plain 404 while it is off (trainer=%j pt=%j)", async (trainer, pt) => {
+    ])("treats the route like any unknown address while it is off (trainer=%j pt=%j)", async (trainer, pt) => {
         flags(trainer, pt)
         expect(isPtCalendarEnabled()).toBe(false)
         for (const path of [ROUTE, `${ROUTE}/`, `${ROUTE}/any`]) {
@@ -216,9 +218,14 @@ describe("route guard", () => {
         auth.token = null
         login(null)
         await open()
-        // Asking for a login here would tell a visitor that the feature exists.
+        // Every address that is not public asks for a login, so this answer does not tell a visitor that the feature exists.
+        expect(text()).toBe("")
+        expect(nav.router.replace.mock.calls).toEqual([[LOGIN]])
+        auth.token = tokenFor(ME)
+        login(auth.token)
+        await rerender()
+        // The plain 404 of the page itself.
         expect(text()).toBe("PROBE")
-        expect(nav.router.replace).not.toHaveBeenCalled()
     })
 
     it("covers the route and what is below it when both flags are on, and nothing that only starts alike", () => {
@@ -375,12 +382,14 @@ describe("a calendar in a hidden tab", () => {
         server.role = "TRAINER"
         server.links = [link(LINK), link("link-b", "2026-12-20T03:00:00Z")]
         await mount(h(PtCalendarClient))
-        const people = names()
-        expect(people).toHaveLength(2)
+        const chips = () => walk(page.body).filter((el) => el.getAttribute("aria-label") === "회원 고르기").flatMap(walk).filter((el) => el.tagName === "BUTTON").map(nameOf)
+        const people = chips()
+        expect(people.filter((name) => name.includes("튼튼"))).toHaveLength(2)
         await tab("hidden")
         expect(text()).not.toMatch(PRIVATE)
+        expect(chips()).toHaveLength(0)
         await tab("visible")
-        expect(names()).toEqual(people)
+        expect(chips()).toEqual(people)
         expect(lists()).toHaveLength(0)
     })
 

@@ -4,13 +4,18 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import { Copy } from "lucide-react"
 import { MemberSessions } from "@/app/pt-calendar/PtSessionBridge"
 import { isPtCalendarEnabled } from "@/app/pt-calendar/flag"
-import { Button, EmptyState, Notice, Section, Skeleton, Surface, Tag, ToggleChip } from "@/components/ui"
+import { Button, ButtonLink, EmptyState, Notice, Section, Skeleton, Surface, Tag, ToggleChip } from "@/components/ui"
 import trainerApi from "../api"
+import { MemberNotes } from "../desk/MemberNotes"
 import { copyText, formatKstDate, formatKstDateTime } from "../format"
+import { ApplicationQr } from "../invitations/ApplicationQr"
+import { InvitationIssuer } from "../invitations/InvitationIssuer"
+import { canInvite } from "../invitations/invitationsApi"
 import { ConfirmSheet, RefreshButton, ResourceView } from "../shared"
 import { useAccountResource } from "../useAccountResource"
 import { MemberWeightLink } from "../weight/WeightEntry"
 import type { CareMember } from "./careApi"
+import { LeaveFacts } from "./LeaveFacts"
 import membersApi, { type Capacity, type Membership, type ParticipationCode } from "./membersApi"
 import { MembershipGuide } from "./MembershipGuide"
 import {
@@ -25,14 +30,22 @@ import {
     STATUS_LABEL,
     upsertMembership,
 } from "./membersModel"
+import { PausedMembers } from "./PausedMembers"
+import relationshipsApi, { type Relationship } from "./relationshipsApi"
 import { byPriority, CARE_FILTER_LABEL, CARE_FILTERS, matchesCare } from "./rosterModel"
 import { CareNotice, CareRow, CareTiles, RosterList, RosterSearch } from "./RosterParts"
 import { useRosterView } from "./rosterMemory"
+import settlementApi from "./settlementApi"
+import { StoppedLessons } from "./StoppedLessons"
 import { type CareResource, useCareRoster } from "./useCareRoster"
 import { OutcomeNotice, useMembershipAction } from "./useMembershipAction"
 
-type DecisionKind = "approve" | "reject" | "release"
-type Decision = { kind: DecisionKind; member: Membership }
+type DecisionKind = "approve" | "reject" | "release" | "pause"
+/** `paused`: a link the member list no longer names, so it is ended through the relationship list. */
+type Decision = { kind: DecisionKind; member: Membership } | { kind: "release"; paused: Relationship }
+
+/** Where 회원 초대 starts. On a phone it is below the whole member list. */
+const INVITE_ID = "invite-members"
 
 const DECISION_COPY: Record<DecisionKind, { title: string; confirmLabel: string; notes: string[] }> = {
     approve: {
@@ -41,7 +54,7 @@ const DECISION_COPY: Record<DecisionKind, { title: string; confirmLabel: string;
         notes: [
             "회원과 연결되고 정원에서 한 자리를 써요.",
             "승인해도 회원의 운동·식단 기록은 볼 수 없어요. 회원이 직접 골라 공유한 기록만 보여요.",
-            "루틴은 루틴 초대 코드로 따로 보내요.",
+            "루틴은 따로 보내고, 회원이 확인한 뒤 저장해요.",
         ],
     },
     reject: {
@@ -53,9 +66,20 @@ const DECISION_COPY: Record<DecisionKind, { title: string; confirmLabel: string;
         title: "이 회원과 연결을 끊을까요?",
         confirmLabel: "연결 끊기",
         notes: [
-            "바로 끊기고, 공유받던 기록도 더는 볼 수 없어요.",
+            "바로 끊기고, 공유받던 기록과 내 메모도 더는 볼 수 없어요.",
+            "앞으로 잡힌 PT는 진행할 수 없어요. 남은 횟수는 새 연결이나 다른 트레이너에게 넘어가지 않아요.",
             "회원이 저장한 루틴은 회원에게 그대로 남아요.",
-            "다시 연결하려면 회원이 새로 신청하고 내가 승인해야 해요.",
+            "다시 연결하려면 새로 초대하거나 신청을 승인해야 해요.",
+        ],
+    },
+    pause: {
+        title: "이 회원을 비활성으로 바꿀까요?",
+        confirmLabel: "비활성으로 바꾸기",
+        notes: [
+            "바로 정원에서 빠지고 한 자리가 비어요.",
+            "공유 기록, 코칭, PT가 닫혀요. 앞으로 잡힌 수업은 회원에게 먼저 알려 주세요.",
+            "공유 동의와 공유한 기록, 거기 단 댓글은 지워져요. PT 횟수와 보낸 루틴은 남아요.",
+            "다시 활성으로 바꾸는 건 회원만 할 수 있고, 그때 남은 자리가 있어야 해요.",
         ],
     },
 }
@@ -65,7 +89,14 @@ export function TrainerMembers({ accountId, onForbidden }: { accountId: string; 
     const capacity = useAccountResource(accountId, membersApi.getCapacity, onForbidden)
     /** What each member shares now. The list and everything done to a link work without it. */
     const care = useCareRoster(accountId, onForbidden)
+    /** Who may be paused, and the links of the paused ones. A server without it has no pausing, and all else still works. */
+    const relationships = useAccountResource(accountId, relationshipsApi.list)
+    /** Lessons before a pause or an end that still have no result. Also its own answer, for the same reason. */
+    const settlements = useAccountResource(accountId, settlementApi.listOpen)
+    const names = useMemo(() => new Map(members.data?.map(({ applicationId, partnerAlias }) => [applicationId, partnerAlias])), [members.data])
     const refresh = () => {
+        settlements.reload()
+        relationships.reload()
         members.reload()
         capacity.reload()
         care.reload()
@@ -109,11 +140,38 @@ export function TrainerMembers({ accountId, onForbidden }: { accountId: string; 
         setIssued(null)
     }
 
+    const pausable = new Set(relationships.data?.relationships.filter(({ actions }) => actions.includes("PAUSE")).map(({ linkId }) => linkId))
+    const target =
+        action.target === null
+            ? ""
+            : "paused" in action.target
+              ? `${action.target.paused.partnerAlias} · ${formatKstDate(action.target.paused.startedAt)} 연결`
+              : `${action.target.member.partnerAlias} · ${formatKstDateTime(action.target.member.createdAt)} 신청`
+
     const decide = () => {
         if (!action.target) return
+        if ("paused" in action.target) {
+            const { linkId } = action.target.paused
+            void action.run(
+                "release",
+                () => relationshipsApi.end(accountId, linkId),
+                () => "연결을 끊었어요.",
+            )
+            return
+        }
         const { kind, member } = action.target
         const { applicationId, linkId } = member
-        if (kind !== "release") {
+        if (kind === "pause") {
+            if (linkId === null) return
+            void action.run(
+                "pause",
+                () => relationshipsApi.pause(accountId, linkId),
+                () => {
+                    members.mutate((rows) => endMembership(rows, applicationId, "PAUSED"))
+                    return "비활성으로 바꿨어요. 정원에서 한 자리가 비었어요."
+                },
+            )
+        } else if (kind !== "release") {
             void action.run(
                 kind,
                 () => membersApi[kind](accountId, applicationId),
@@ -139,13 +197,16 @@ export function TrainerMembers({ accountId, onForbidden }: { accountId: string; 
             <ConfirmSheet
                 open={action.target !== null}
                 title={copy.title}
-                description={action.target ? `${action.target.member.partnerAlias} · ${formatKstDateTime(action.target.member.createdAt)} 신청` : ""}
+                description={target}
                 confirmLabel={copy.confirmLabel}
                 danger={action.target !== null && action.target.kind !== "approve"}
                 busy={action.busy}
                 onConfirm={decide}
                 onClose={action.close}
             >
+                {action.target && "member" in action.target && action.target.member.linkId !== null && (
+                    <LeaveFacts accountId={accountId} linkId={action.target.member.linkId} viewer="TRAINER" />
+                )}
                 <ul className="flex list-disc flex-col gap-1.5 pl-5 text-body-sm text-ink">
                     {copy.notes.map((note) => (
                         <li key={note}>{note}</li>
@@ -155,6 +216,10 @@ export function TrainerMembers({ accountId, onForbidden }: { accountId: string; 
 
             <div className="page-stack">
                 <OutcomeNotice outcome={action.outcome} />
+                {/* Side by side from 56rem on, so only a narrow screen needs the way down. */}
+                <ButtonLink href={`#${INVITE_ID}`} variant="primary" className="self-start min-[56rem]:hidden">
+                    회원 초대하기
+                </ButtonLink>
 
                 <Section
                     title="회원 목록"
@@ -169,7 +234,7 @@ export function TrainerMembers({ accountId, onForbidden }: { accountId: string; 
                         {(rows) => (
                             <div className="flex flex-col gap-3">
                                 <div role="group" aria-label="상태로 거르기" className="flex flex-wrap gap-2">
-                                    {MEMBER_FILTERS.map((item) => (
+                                    {statusFilters(rows, filter).map((item) => (
                                         <ToggleChip key={item} pressed={item === filter} onClick={() => change({ status: item })}>
                                             {filterLabel(item)} {filterMemberships(rows, item).length}
                                         </ToggleChip>
@@ -177,44 +242,73 @@ export function TrainerMembers({ accountId, onForbidden }: { accountId: string; 
                                 </div>
                                 <PendingNotice rows={rows} filter={filter} onShow={() => change({ status: "PENDING" })} />
                                 <CareNotice care={care} />
-                                <MemberList
-                                    rows={rows}
-                                    care={care}
-                                    filter={filter}
-                                    block={approvalBlock(capacity.data)}
-                                    view={view}
-                                    change={change}
-                                    onOpen={onOpen}
-                                    row={(member) => ({
-                                        busy: action.busy,
-                                        approvable: approvalBlock(capacity.data) === null,
-                                        capacityId,
-                                        onDecide: (kind) => action.ask({ kind, member }),
-                                        children: (
-                                            <>
-                                                <MemberWeightLink
-                                                    member={member}
-                                                    name={`${member.partnerAlias}, ${formatKstDateTime(member.createdAt)} 신청`}
-                                                />
-                                                <MemberSessions accountId={accountId} member={member} onAccessLost={refresh} />
-                                            </>
-                                        ),
-                                    })}
-                                />
+                                {relationships.error && relationships.error !== "notFound" && (
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <p className="text-body-sm text-ink-2">비활성으로 바꿀 수 있는지 확인하지 못했어요.</p>
+                                        <Button variant="ghost" loading={relationships.loading} onClick={relationships.reload}>
+                                            비활성 다시 확인
+                                        </Button>
+                                    </div>
+                                )}
+                                {filter === "PAUSED" && relationships.data ? (
+                                    <PausedMembers
+                                        relationships={relationships.data.relationships}
+                                        query={view.query}
+                                        onQuery={(query) => change({ query })}
+                                        busy={action.busy}
+                                        onEnd={(paused) => action.ask({ kind: "release", paused })}
+                                    />
+                                ) : (
+                                    <MemberList
+                                        rows={rows}
+                                        care={care}
+                                        filter={filter}
+                                        block={approvalBlock(capacity.data)}
+                                        view={view}
+                                        change={change}
+                                        onOpen={onOpen}
+                                        row={(member) => {
+                                            const name = `${member.partnerAlias}, ${formatKstDateTime(member.createdAt)} 신청`
+                                            return {
+                                                busy: action.busy,
+                                                approvable: approvalBlock(capacity.data) === null,
+                                                pausable: member.linkId !== null && pausable.has(member.linkId),
+                                                capacityId,
+                                                onDecide: (kind) => action.ask({ kind, member }),
+                                                children: (
+                                                    <>
+                                                        <MemberWeightLink member={member} name={name} />
+                                                        <MemberSessions accountId={accountId} member={member} onAccessLost={refresh} />
+                                                        {member.linkId !== null && <MemberNotes accountId={accountId} linkId={member.linkId} name={name} />}
+                                                    </>
+                                                ),
+                                            }
+                                        }}
+                                    />
+                                )}
                             </div>
                         )}
                     </ResourceView>
                 </Section>
+                <StoppedLessons accountId={accountId} settlements={settlements} names={names} />
             </div>
 
             <div className="page-stack">
                 <Section title="정원">
                     <div id={capacityId}>
                         <ResourceView resource={capacity} errorTitle="정원을 불러오지 못했어요">
-                            {(data) => <CapacitySummary capacity={data} />}
+                            {(data) => <CapacitySummary capacity={data} paused={filterMemberships(members.data ?? [], "PAUSED").length} />}
                         </ResourceView>
                     </div>
                 </Section>
+                <Section id={INVITE_ID} className="scroll-mt-5" title="회원 초대">
+                    <InvitationIssuer accountId={accountId} kind="MEMBER" remaining={capacity.data?.maxMembers == null ? null : capacity.data.remaining} />
+                </Section>
+                {canInvite() && (
+                    <Section title="회원 신청 QR">
+                        <ApplicationQr accountId={accountId} />
+                    </Section>
+                )}
                 <Section ref={codeSection} tabIndex={-1} className="outline-none" title="회원 참여 코드">
                     {issued ? (
                         <ParticipationCodeCard
@@ -229,7 +323,7 @@ export function TrainerMembers({ accountId, onForbidden }: { accountId: string; 
                                 24시간 동안 한 명이 한 번 신청할 수 있는 코드예요. 새로 만들면 앞서 만든 코드는 바로 쓸 수 없으니, 앞 회원이 신청한 뒤에 다음 코드를
                                 만들어 주세요.
                             </p>
-                            <Button variant="primary" size="lg" block loading={action.busy && !action.target} onClick={issueCode}>
+                            <Button variant="secondary" size="lg" block loading={action.busy && !action.target} onClick={issueCode}>
                                 참여 코드 만들기
                             </Button>
                             <Button variant="danger-ghost" block disabled={action.busy} onClick={revokeCode}>
@@ -247,6 +341,10 @@ export function TrainerMembers({ accountId, onForbidden }: { accountId: string; 
         </div>
     )
 }
+
+/** Pausing is rare, so its place appears with the first paused member. */
+const statusFilters = (rows: readonly Membership[], current: MemberFilter): MemberFilter[] =>
+    MEMBER_FILTERS.filter((item) => item !== "PAUSED" || item === current || filterMemberships(rows, item).length > 0)
 
 /** Applications wait behind the active members, so they are announced there. */
 function PendingNotice({ rows, filter, onShow }: { rows: readonly Membership[]; filter: MemberFilter; onShow: () => void }) {
@@ -344,7 +442,7 @@ function MemberList({
 }
 
 function NobodyShown({ rows, filter, narrowed, onReset }: { rows: readonly Membership[]; filter: MemberFilter; narrowed: boolean; onReset: () => void }) {
-    if (rows.length === 0) return <EmptyState title="아직 들어온 신청이 없어요" body="참여 코드를 만들어 회원에게 보내 주세요." />
+    if (rows.length === 0) return <EmptyState title="아직 들어온 신청이 없어요" body="초대 링크를 만들어 회원에게 보내 주세요." />
     if (narrowed) {
         return (
             <EmptyState
@@ -358,11 +456,12 @@ function NobodyShown({ rows, filter, narrowed, onReset }: { rows: readonly Membe
             />
         )
     }
-    if (filter === "ACTIVE") return <EmptyState title="연결된 회원이 없어요" body="신청을 승인하면 여기에서 바로 살펴볼 수 있어요." />
+    if (filter === "ACTIVE") return <EmptyState title="연결된 회원이 없어요" body="회원이 초대 링크로 들어오거나 내가 신청을 승인하면 여기에 보여요." />
     return <EmptyState title={filter === "PENDING" ? "승인을 기다리는 신청이 없어요" : "해당하는 신청이 없어요"} />
 }
 
-export function CapacitySummary({ capacity }: { capacity: Capacity }) {
+/** `paused` members are not part of the active ones. */
+export function CapacitySummary({ capacity, paused = 0 }: { capacity: Capacity; paused?: number }) {
     const block = approvalBlock(capacity)
     if (block === "unset") {
         return (
@@ -387,8 +486,11 @@ export function CapacitySummary({ capacity }: { capacity: Capacity }) {
                 ))}
             </dl>
             {block === "full" && (
-                <p className="mt-3 text-body-sm text-ink">남은 자리가 없어 승인할 수 없어요. 연결을 끊거나 관리자가 정원을 늘리면 승인할 수 있어요.</p>
+                <p className="mt-3 text-body-sm text-ink">
+                    남은 자리가 없어 승인할 수 없어요. 쉬는 회원을 비활성으로 바꾸거나 연결을 끊으면 자리가 생겨요. 정원은 관리자가 늘릴 수 있어요.
+                </p>
             )}
+            {paused > 0 && <p className="mt-3 text-body-sm text-ink-2 tabular-nums">비활성 회원 {paused}명은 정원에 들지 않아요.</p>}
         </Surface>
     )
 }
@@ -401,6 +503,7 @@ export function MemberRow({
     repeated = false,
     busy,
     approvable,
+    pausable = false,
     capacityId,
     onDecide,
     onOpen = () => {},
@@ -413,6 +516,8 @@ export function MemberRow({
     repeated?: boolean
     busy: boolean
     approvable: boolean
+    /** The server offers pausing for this link now. */
+    pausable?: boolean
     capacityId: string
     onDecide: (kind: DecisionKind) => void
     onOpen?: (id: string) => void
@@ -437,6 +542,11 @@ export function MemberRow({
                     <>
                         <p className="basis-full px-1">{applied}</p>
                         {children}
+                        {pausable && (
+                            <Button variant="ghost" disabled={busy} onClick={() => onDecide("pause")} aria-label={`${name}, 비활성으로 바꾸기`}>
+                                비활성으로 바꾸기
+                            </Button>
+                        )}
                         <Button variant="danger-ghost" disabled={busy} onClick={() => onDecide("release")} aria-label={`${name}, 연결 끊기`}>
                             연결 끊기
                         </Button>

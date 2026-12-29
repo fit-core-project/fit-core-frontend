@@ -5,26 +5,29 @@ import { useRouter } from "next/navigation"
 import { hasAdminRole } from "@/utils/roleHint"
 import { toast } from "sonner"
 import { useAuthStore } from "@/store/authStore"
-import { consumeReturnPath, peekReturnPath } from "@/lib/axios/authRedirect"
+import { consumeReturnPath, LOGIN_PATH, peekReturnPath, SIGNUP_PATH } from "@/lib/axios/authRedirect"
+import { forgetInviteVisit } from "@/lib/invite/inviteCode"
 import { signInWithCode } from "@/lib/session/renewal"
 import { isLoginCode } from "@/lib/session/sessionApi"
 import { isSameAccount, isTokenExpired, readStoredLogin } from "@/lib/session/token"
 import { finishLoginIntent, resolveOAuthCallback, type OAuthCallback } from "@/utils/oauthIntent"
 import { clearOnboardingFlags } from "@/lib/api/profile/onboardingFlag"
 import { carryTickedConsent } from "@/store/agreementStore"
-import { clearSignInNotice, takePendingConsent } from "@/store/signupState"
+import { clearSignInNotice, rememberSignInNotice, takePendingConsent, type SignInNotice } from "@/store/signupState"
+import { scrubAddress } from "@/utils/addressBar"
 
 const CODE_PREFIX = "#code="
 
 /**
- * The state of this history entry without the Next router's part. With that in it, the router takes the call for its own:
- * it keeps the address that has the secret and can write it back. Without it, the router takes the new address over.
+ * Why somebody without an account came back without one, and where they can do something about it. The page there explains
+ * it, because a toast would be gone before the member has found the invitation again.
  */
-function stateWithoutRouter(): Record<string, unknown> | null {
-    const state: Record<string, unknown> = { ...window.history.state }
-    delete state.__NA
-    delete state.__PRIVATE_NEXTJS_INTERNALS_TREE
-    return Object.keys(state).length > 0 ? state : null
+const SIGNUP_ERRORS: Record<string, { notice: SignInNotice; path: string }> = {
+    INVITATION_REQUIRED: { notice: "inviteRequired", path: SIGNUP_PATH },
+    INVITATION_INVALID: { notice: "inviteInvalid", path: SIGNUP_PATH },
+    INVITATION_UNAVAILABLE: { notice: "inviteUnavailable", path: SIGNUP_PATH },
+    EXPLICIT_LINK_REQUIRED: { notice: "linkRequired", path: LOGIN_PATH },
+    SOCIAL_SIGNUP_FAILED: { notice: "signupFailed", path: SIGNUP_PATH },
 }
 
 /** The login to protect. One that cannot be renewed is over with its token, also while that is still stored. */
@@ -55,7 +58,7 @@ export default function OAuth2RedirectHandler() {
 
         const { search, hash = "", pathname } = window.location
         // Drop the token or code from the address bar and history as soon as it is read.
-        window.history.replaceState(stateWithoutRouter(), "", pathname)
+        scrubAddress(pathname)
 
         const params = new URLSearchParams(search)
         const token = params.get("token")
@@ -84,6 +87,12 @@ export default function OAuth2RedirectHandler() {
                     description: "다른 계정으로 로그인하려면 먼저 로그아웃해 주세요.",
                 })
                 router.replace("/my")
+            } else if (error && Object.hasOwn(SIGNUP_ERRORS, error)) {
+                // No account was made, so /invite has nothing to go on with.
+                forgetInviteVisit()
+                rememberSignInNotice(SIGNUP_ERRORS[error].notice)
+                // Somebody who is signed in only tried another account. /signup would just say that they are signed in.
+                router.replace(inUse ? LOGIN_PATH : SIGNUP_ERRORS[error].path)
             } else {
                 toast.error("로그인하지 못했어요", { description: "잠시 후 다시 시도해 주세요." })
                 router.replace("/login")

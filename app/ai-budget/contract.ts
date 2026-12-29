@@ -26,15 +26,29 @@ export interface FeatureLimit {
     remaining: number
 }
 
+/** "closed": the counts of this account are used up for today. What locks all of AI is `enabled` and `blockReason`. */
+export type Availability = "available" | "closed"
+
 /** One account's own allowance: a member, a trainer or an admin. */
 export interface MemberBudget {
-    /** Still part of the DTO and checked for shape. It does not lock AI: `enabled`, `blockReason` and `limits` do. */
+    /** Still part of the DTO and checked for shape. It does not lock AI: `enabled`, `blockReason` and `availability` do. */
     approved: boolean
     enabled: boolean
     /** Korean calendar day the counts belong to, yyyy-MM-dd. */
     dayKst: string
-    /** For an unlimited account only `used` means something: show neither `limit` nor `remaining`. */
+    /**
+     * What decides whether a feature can be used, and all that a member is told. A feature that is missing here stays
+     * locked, except that the server keeps every count of a real member to itself (credits contract C4): then all are open
+     * until `blockReason` or a refusal says otherwise.
+     */
+    availability: Partial<Record<BudgetFeature, Availability>>
+    /**
+     * For an unlimited account only `used` means something: show neither `limit` nor `remaining`. Empty for a member. Never
+     * show any of it without `showsCounts`.
+     */
     limits: FeatureLimit[]
+    /** Set by the loader, and only for a role that may see its own counts. Missing means hidden. */
+    showsCounts?: true
     blockReason: string | null
     /**
      * No personal daily counts apply. True only when the server said so for MASTER or an isolated role, never derived from a role or a token.
@@ -164,7 +178,19 @@ function parseLimit(value: unknown, unlimited: boolean): FeatureLimit {
     return { feature, limit, used, remaining: count(d.remaining, Math.max(0, limit - used), "remaining") }
 }
 
-/** A feature missing from `limits` is not an error here: it simply stays locked. */
+/**
+ * An empty list for an ordinary account is the server's way of not telling a member any count. It has named the scope since
+ * before that, so an empty list without one, or for any other scope, still means that nothing is allowed.
+ */
+function availabilityOf(limits: FeatureLimit[], { unlimited, quotaScope }: Pick<MemberBudget, "unlimited" | "quotaScope">): MemberBudget["availability"] {
+    const withheld = limits.length === 0 && quotaScope === "ACCOUNT"
+    const states = withheld
+        ? FEATURES.map((feature) => [feature, "available"])
+        : limits.map(({ feature, remaining }) => [feature, unlimited || remaining > 0 ? "available" : "closed"])
+    return Object.fromEntries(states)
+}
+
+/** A feature missing from `limits` is not an error here: see `availability`. */
 export function parseMemberBudget(data: unknown): MemberBudget {
     const d = record(data, "me")
     const quota = parseQuota(d)
@@ -173,6 +199,7 @@ export function parseMemberBudget(data: unknown): MemberBudget {
         approved: flag(d.approved, "approved"),
         enabled: flag(d.enabled, "enabled"),
         dayKst: day(d.dayKst, "dayKst"),
+        availability: availabilityOf(limits, quota),
         limits: FEATURES.flatMap((feature) => limits.filter((item) => item.feature === feature)),
         blockReason: blockReason(d.blockReason),
         ...quota,

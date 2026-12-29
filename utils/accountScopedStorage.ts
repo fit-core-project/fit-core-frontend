@@ -29,6 +29,10 @@ import {
 import { PROGRAM_CONTEXT_STORAGE_KEY } from "@/utils/programContext"
 
 export const ACCOUNT_OWNER_KEY = "fitcore_account_owner"
+/** Older failed saves waiting behind the one in FAILED_SAVE_KEY, oldest first, each with its own owner. */
+export const WAITING_SAVES_KEY = "fitcore_failed_workout_saves_waiting"
+/** Meals that were not saved yet, each with its owner (utils/dietDraftStorage). They leave the device with the workout data. */
+export const DIET_DRAFT_KEYS = { review: "fitcore_diet_review_draft_v1", form: "fitcore_diet_form_draft_v1" } as const
 /** Set while the owner marker is the demo account. */
 export const DEMO_OWNER_FLAG_KEY = "fitcore_account_owner_demo"
 /** `{ accountId, fingerprint }`: the in-progress workout was adopted by a login without a known owner. */
@@ -208,7 +212,7 @@ export function isOwnedByAccount(accountId: string | null | undefined, storage: 
     return workoutOwnershipFor(accountId, storage) !== "other"
 }
 
-/** Removes the in-progress workout and the failed-save backup. */
+/** Removes the in-progress workout, the failed-save backup and the unsaved meals. */
 export function clearAccountWorkoutData(
     storage: KeyStorage | null = defaultStorage(),
     options: { keepDemoSeeded?: boolean } = {},
@@ -219,11 +223,19 @@ export function clearAccountWorkoutData(
         safeRemove(storage, key)
     }
     safeRemove(storage, FAILED_SAVE_KEY)
+    safeRemove(storage, WAITING_SAVES_KEY)
     safeRemove(storage, UNCONFIRMED_WORKOUT_KEY)
+    for (const key of Object.values(DIET_DRAFT_KEYS)) safeRemove(storage, key)
 }
 
-/** Keys a demo login moves aside: the whole in-progress workout, the backup and its unconfirmed mark. */
-const SET_ASIDE_KEYS: readonly string[] = [...IN_PROGRESS_WORKOUT_KEYS, FAILED_SAVE_KEY, UNCONFIRMED_WORKOUT_KEY]
+/** Keys a demo login moves aside: the whole in-progress workout, the backups, its unconfirmed mark and the unsaved meals. */
+const SET_ASIDE_KEYS: readonly string[] = [
+    ...IN_PROGRESS_WORKOUT_KEYS,
+    FAILED_SAVE_KEY,
+    WAITING_SAVES_KEY,
+    UNCONFIRMED_WORKOUT_KEY,
+    ...Object.values(DIET_DRAFT_KEYS),
+]
 
 /**
  * Called right before a demo login seeds its data (seedDemoSession writes the same keys).
@@ -385,6 +397,51 @@ export function writeOwnedFailedSave(
 ): void {
     if (!storage) return
     safeSet(storage, FAILED_SAVE_KEY, JSON.stringify({ ...entry, ownerSub: givenAccountId(ownerId) }))
+}
+
+/** The stored entries as they are, so that an owner written into one is kept. */
+function readWaitingSaves(storage: KeyStorage): string[] {
+    try {
+        const data: unknown = JSON.parse(safeGet(storage, WAITING_SAVES_KEY) ?? "[]")
+        return Array.isArray(data) ? data.map((entry) => JSON.stringify(entry)).filter((raw) => parseFailedSave(raw) !== null) : []
+    } catch {
+        return []
+    }
+}
+
+function writeWaitingSaves(storage: KeyStorage, entries: string[]) {
+    if (entries.length === 0) safeRemove(storage, WAITING_SAVES_KEY)
+    else safeSet(storage, WAITING_SAVES_KEY, `[${entries.join(",")}]`)
+}
+
+/**
+ * Before the workout `routineId` takes the backup slot: a backup of another workout moves behind it instead of being
+ * overwritten. False when it could not be moved (storage full). The slot must then stay as it is.
+ */
+export function makeRoomForFailedSave(routineId: string | null, storage: KeyStorage | null = defaultStorage()): boolean {
+    if (!storage) return false
+    const raw = safeGet(storage, FAILED_SAVE_KEY)
+    const existing = parseFailedSave(raw)
+    if (!raw || !existing || existing.routineId === routineId) return true
+    const waiting = [...readWaitingSaves(storage), raw]
+    writeWaitingSaves(storage, waiting)
+    return readWaitingSaves(storage).length === waiting.length
+}
+
+/** The backup in the slot is saved or thrown away: removes it, and the oldest one that waited is next. */
+export function settleFailedSave(storage: KeyStorage | null = defaultStorage()): void {
+    if (!storage) return
+    const [next, ...rest] = readWaitingSaves(storage)
+    if (next === undefined) safeRemove(storage, FAILED_SAVE_KEY)
+    else safeSet(storage, FAILED_SAVE_KEY, next)
+    writeWaitingSaves(storage, rest)
+}
+
+/** How many more backups of `accountId` wait behind the one that is offered. */
+export function countWaitingSaves(accountId: string | null | undefined, storage: KeyStorage | null = defaultStorage()): number {
+    const id = givenAccountId(accountId)
+    if (!id || !storage) return 0
+    return readWaitingSaves(storage).filter((raw) => (embeddedOwnerOf(raw) ?? id) === id).length
 }
 
 /** The user confirmed a legacy backup is theirs: stamps their owner into it so it is not asked again. */

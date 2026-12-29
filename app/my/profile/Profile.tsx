@@ -3,12 +3,19 @@ import React, { useState } from "react"
 import Image from "next/image"
 import { UserResponse } from "@/types/project"
 import { Edit3, User } from "lucide-react"
+import AnalysisConsentLink from "./AnalysisConsentLink"
+import StaffLinks from "./StaffLinks"
 import RoleMenu from "@/app/components/RoleMenu"
 import SocialButton from "@/app/components/SocialButton"
+import { isTrainerEnabled } from "@/app/trainer/flag"
+import { isPersonaPage } from "@/lib/persona/page"
+import { usePersonaPage } from "@/components/persona/usePersonaPage"
+import { INVITE_PATH } from "@/lib/axios/authRedirect"
+import EmailLink from "./emailLink/EmailLink"
 import OwnerLinkBoundary from "./ownerLink/OwnerLinkBoundary"
 import { PROVIDER_NAME, STATE_TEXT } from "./ownerLink/ownerLinkCopy"
 import { toast } from "sonner"
-import { Button, Section, Sheet, Skeleton } from "@/components/ui"
+import { Button, ButtonLink, Section, Sheet, Skeleton } from "@/components/ui"
 
 interface ProfileProps {
     profile: UserResponse | null
@@ -19,6 +26,10 @@ interface ProfileProps {
 export default function Profile({ profile, logout, onEdit }: ProfileProps) {
     const [isImageModalOpen, setIsImageModalOpen] = useState(false)
     const [isNickName, setIsNickname] = useState(false)
+    // How many logins there are decides which of them may be unlinked, so the social ones are asked for again.
+    const [linkRevision, setLinkRevision] = useState(0)
+    // An invitation is for the real account. The page of a test role does not open it.
+    const takesInvites = usePersonaPage().mode === "owner" && !isPersonaPage() && isTrainerEnabled()
 
     const toggleImageModal = () => {
         setIsImageModalOpen(!isImageModalOpen)
@@ -82,8 +93,15 @@ export default function Profile({ profile, logout, onEdit }: ProfileProps) {
             </div>
             <div className="flex min-w-0 flex-col gap-6">
                 <RoleMenu />
+                <StaffLinks />
+                <AnalysisConsentLink />
+                {takesInvites && (
+                    <ButtonLink href={INVITE_PATH} prefetch={false} variant="secondary" block>
+                        받은 초대 확인
+                    </ButtonLink>
+                )}
                 <Section title="소셜 계정 연동">
-                    <OwnerLinkBoundary>
+                    <OwnerLinkBoundary key={linkRevision}>
                         {({ links, busy, startOwnerLink, askUnlink }) => (
                             <ul className="flex flex-col gap-4" aria-busy={busy}>
                                 {links.map(({ provider, state }) => {
@@ -116,6 +134,7 @@ export default function Profile({ profile, logout, onEdit }: ProfileProps) {
                         )}
                     </OwnerLinkBoundary>
                 </Section>
+                <EmailLink onChanged={() => setLinkRevision((n) => n + 1)} />
 
                 <div className="flex flex-col gap-2 border-t border-hairline pt-6">
                     <button

@@ -9,7 +9,7 @@ import { ENDED } from "./personaCopy"
 import { usePersonaPage } from "./usePersonaPage"
 
 /** Screens about the owner's own account or login. The server refuses them to a role as well. */
-const OWNER_AREAS = ["/admin", "/login", "/oauth2", "/dev"]
+const OWNER_AREAS = ["/admin", "/login", "/signup", "/password-reset", "/invite", "/delegation", "/oauth2", "/dev"]
 
 export const isOwnerArea = (pathname: string): boolean => OWNER_AREAS.some((area) => pathname === area || pathname.startsWith(`${area}/`))
 

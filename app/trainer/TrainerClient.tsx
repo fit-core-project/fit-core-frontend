@@ -12,9 +12,10 @@ import { trainerErrorMessage } from "./errors"
 import { TRAINER_PATH } from "./flag"
 import { MemberPanel } from "./MemberPanel"
 import { forgetRoster, useForgetRoster } from "./members/rosterMemory"
-import { roleLinks, SEND_ROUTINE_ID } from "./roleLinks"
+import { roleLinks } from "./roleLinks"
 import { decodeSession, readRequestAccountId, resolveGate, subscribeAccount, type TrainerGate } from "./session"
 import { TrainerPanel } from "./TrainerPanel"
+import { TrainerTabs } from "./TrainerTabs"
 import { useAccountResource } from "./useAccountResource"
 
 export default function TrainerClient() {
@@ -127,25 +128,20 @@ function RoleGate({ accountId, onForbidden }: { accountId: string; onForbidden: 
 
     if (me.data) {
         const admin = me.data.role === "ADMIN"
-        const trainer = me.data.role === "TRAINER"
         return (
             <div className="page-stack">
-                {/* One line for a trainer on a phone, so that today's lessons are on the first screen. */}
-                <nav
-                    aria-label="트레이너 기능"
-                    className={
-                        trainer
-                            ? "-mx-4 -my-1.5 flex gap-2 overflow-x-auto px-4 py-1.5 *:shrink-0 sm:mx-0 sm:flex-wrap sm:px-0"
-                            : "grid grid-cols-2 gap-2 sm:flex sm:flex-wrap"
-                    }
-                >
-                    {roleLinks(me.data).map(({ href, label }, index) => (
-                        <ButtonLink key={href} href={href} variant={index === 0 ? "primary" : undefined}>
-                            {label}
-                        </ButtonLink>
-                    ))}
-                    {trainer && <ButtonLink href={`#${SEND_ROUTINE_ID}`}>루틴 보내기</ButtonLink>}
-                </nav>
+                {/* One line on a phone, so that today's lessons are on the first screen. */}
+                {me.data.role === "TRAINER" ? (
+                    <TrainerTabs current="today" />
+                ) : (
+                    <nav aria-label="트레이너 기능" className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+                        {roleLinks(me.data).map(({ href, label }, index) => (
+                            <ButtonLink key={href} href={href} variant={index === 0 ? "primary" : undefined}>
+                                {label}
+                            </ButtonLink>
+                        ))}
+                    </nav>
+                )}
                 {admin && <AiBudgetAdminEntry />}
                 {!admin && <RoleContent me={me.data} accountId={accountId} onForbidden={onForbidden} />}
             </div>

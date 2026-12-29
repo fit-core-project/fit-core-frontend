@@ -2,47 +2,40 @@
 
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
-import { BarChart2, Dumbbell, Home, Utensils, User } from "lucide-react"
+import { isActive, isWithin, navItems } from "./modes"
+import { useViewMode } from "./useViewMode"
 
-const navItems = [
-    { label: "홈", href: "/", icon: Home },
-    { label: "운동", href: "/workout", icon: Dumbbell },
-    { label: "식단", href: "/nutrition", icon: Utensils },
-    { label: "통계", href: "/my?tab=stats", icon: BarChart2 },
-    { label: "마이", href: "/my", icon: User },
-]
-
-function isActive(pathname: string, searchParams: URLSearchParams, href: string): boolean {
-    if (href === "/") return pathname === "/"
-    if (href === "/my?tab=stats") return pathname === "/my" && searchParams.get("tab") === "stats"
-    if (href === "/my") return pathname === "/my" && searchParams.get("tab") !== "stats"
-    return pathname === href || pathname.startsWith(href + "/")
-}
-
+/** The menu of the current mode: a row in the header from tablet width on, and the bar at the bottom below it. */
 export default function BottomNav({ desktop }: { desktop: boolean }) {
     const pathname = usePathname()
-    const searchParams = useSearchParams()
+    const tab = useSearchParams().get("tab")
+    const { mode, view } = useViewMode()
+    // Personal tabs under an admin screen would look like a part of it. Before the role is known there are none.
+    if (!desktop && mode !== "admin" && isWithin(pathname, "/admin")) return null
+
     return (
         <nav
             aria-label="주요 메뉴"
             className={
                 desktop
-                    ? "hidden items-center gap-2 md:flex"
+                    ? "hidden items-center gap-1 md:flex lg:gap-2"
                     : "flex w-full shrink-0 border-t border-hairline bg-ground px-1 pt-1.5 pb-[max(.375rem,env(safe-area-inset-bottom))] md:hidden"
             }
         >
-            {navItems.map(({ href, label, icon: Icon }) => {
-                const active = isActive(pathname, searchParams, href)
+            {navItems(mode).filter(({ href }) => href !== "/admin/ai-budget" || view?.owner === true).map((item) => {
+                const { href, label, icon: Icon } = item
+                const active = isActive(item, mode, pathname, tab)
                 return (
                     <Link
                         key={href}
                         href={href}
+                        prefetch={mode === "personal" ? undefined : false}
                         aria-current={active ? "page" : undefined}
                         className={`flex min-h-12 flex-1 items-center justify-center rounded-control font-semibold whitespace-nowrap transition-colors ${
                             desktop ? "gap-2 px-3 text-body lg:px-5" : "flex-col gap-1 text-caption"
                         } ${active ? "text-brand md:bg-tint" : "text-ink-2 hover:bg-surface hover:text-ink"}`}
                     >
-                        <Icon className="size-[22px] md:size-5" strokeWidth={active ? 2.5 : 1.8} aria-hidden />
+                        <Icon className={desktop ? "hidden size-5 lg:block" : "size-[22px]"} strokeWidth={active ? 2.5 : 1.8} aria-hidden />
                         {label}
                     </Link>
                 )

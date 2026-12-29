@@ -1,36 +1,42 @@
 "use client"
 
 import Link from "next/link"
-import { AiBudgetAdminEntry } from "./ai-budget/AiBudgetAdminEntry"
+import { Activity, ChevronRight, ClipboardList, Dumbbell, ShieldCheck, UserCog, Users, type LucideIcon } from "lucide-react"
 import { isTrainerEnabled } from "@/app/trainer/flag"
-import { ChevronRight, Dumbbell, Users, type LucideIcon } from "lucide-react"
-import { useAuthStore } from "@/store/authStore"
+import AdminToday from "./_components/AdminToday"
+import { AUDIT_PAGE, DELEGATION_PATH, OPERATIONS_PAGE, TRAINERS_PATH } from "./accounts/_lib/consoleModel"
+import { AiBudgetAdminEntry } from "./ai-budget/AiBudgetAdminEntry"
 
 export default function AdminPage() {
-    const user = useAuthStore((state) => state.user)
-
+    const enabled = isTrainerEnabled()
     return (
-        <div className="flex flex-1 flex-col bg-ground px-4 pb-10 pt-6">
-            <h1 className="text-headline font-bold text-ink">관리자 대시보드</h1>
-            <p className="mt-1 text-body-sm text-ink-2">로그인 계정 {user?.email}</p>
-            <div className="mt-6 grid gap-3">
-                {isTrainerEnabled() && (
-                    <DashboardLink
-                        href="/admin/accounts"
-                        icon={Users}
-                        title="회원·계정 관리"
-                        body="회원 목록 검색, 역할 변경, 이용 정지·복구, 트레이너 정원"
-                    />
-                )}
-                {isTrainerEnabled() && <AiBudgetAdminEntry />}
-                <DashboardLink
-                    href="/admin/exercises"
-                    icon={Dumbbell}
-                    title="운동 데이터 관리"
-                    body="exercise_tier 운동 목록 추가·수정·삭제"
-                />
+        <main className="page-width page-body">
+            <h1 className="page-title mb-6">관리자 대시보드</h1>
+            <div className={enabled ? "page-grid" : undefined}>
+                {enabled && <AdminToday />}
+                <section aria-labelledby="admin-menu" className="flex min-w-0 flex-col gap-3">
+                    <h2 id="admin-menu" className="text-title-sm font-bold text-ink">
+                        관리 메뉴
+                    </h2>
+                    {enabled && (
+                        <>
+                            <DashboardLink
+                                href="/admin/accounts"
+                                icon={Users}
+                                title="회원·계정 관리"
+                                body="회원 검색, 역할 변경, 이용 정지·복구"
+                            />
+                            <DashboardLink href={TRAINERS_PATH} icon={UserCog} title="트레이너 관리" body="회원 정원 정하기. 소유자는 초대와 AI 크레딧 지급" />
+                            <DashboardLink href={OPERATIONS_PAGE} icon={Activity} title="운영 지표" body="소유자 전용. AI 사용량, 백업, 서버 상태" />
+                            <DashboardLink href={AUDIT_PAGE} icon={ClipboardList} title="관리 이력" body="누가 언제 무엇을 바꿨는지 확인" />
+                            <DashboardLink href={DELEGATION_PATH} icon={ShieldCheck} title="관리자 위임" body="소유자 전용. 운영자 초대와 권한 회수" />
+                            <AiBudgetAdminEntry />
+                        </>
+                    )}
+                    <DashboardLink href="/admin/exercises" icon={Dumbbell} title="운동 데이터 관리" body="추천에 쓰는 운동 추가, 수정, 삭제" />
+                </section>
             </div>
-        </div>
+        </main>
     )
 }
 

@@ -10,8 +10,8 @@ export interface RoleLink {
 /** On the trainer's own screen: where the routine invites start, below the members. */
 export const SEND_ROUTINE_ID = "send-routine"
 
-/** Every role may use AI, each within its own limits. */
-const AI_USAGE: RoleLink = { href: "/ai-budget", label: "AI 이용 횟수" }
+/** Every role may use AI. A member sees a state there and never a count, so the name promises none. */
+const AI_USAGE: RoleLink = { href: "/ai-budget", label: "AI 이용 상태" }
 
 /**
  * The screens an account may open, most important first. `me` must be the answer of GET /api/trainer/me, never the

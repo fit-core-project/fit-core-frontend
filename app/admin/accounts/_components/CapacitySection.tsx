@@ -8,7 +8,7 @@ import { capacityAdminApi } from "../_lib/trainerAdminClient"
 import { DEFAULT_MAX_MEMBERS, capacityFailureMessage, capacityLabel, capacityNotice, readMaxMembers } from "../_lib/trainerAdminModel"
 import { Facts, OutcomeNotice, RemoteSection, type Outcome } from "./parts"
 
-function useCapacity(accountId: string) {
+export function useCapacity(accountId: string) {
     return useRemote(useCallback((signal: AbortSignal) => capacityAdminApi.getCapacity(accountId, signal), [accountId]))
 }
 

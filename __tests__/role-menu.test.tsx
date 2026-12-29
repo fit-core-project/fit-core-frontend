@@ -46,7 +46,7 @@ const answer = (data: TrainerMe | null, error: string | null = null) =>
 
 const MEMBER = ["/trainer", "/trainer/members", "/trainer/shares", "/coaching", "/pt-calendar", "/challenge", "/privacy/trainer", "/ai-budget"]
 const TRAINER = ["/trainer", "/trainer/members", "/trainer/shares", "/coaching", "/pt-calendar", "/trainer/help", "/privacy/trainer", "/ai-budget"]
-const ADMIN = ["/admin/accounts", "/privacy/trainer/reports", "/ai-budget", "/admin/ai-budget"]
+const ADMIN = ["/admin/accounts", "/privacy/trainer/reports", "/ai-budget"]
 const APPLICATION_STATES = ["NONE", "PENDING", "APPROVED", "REJECTED", "REVOKED"] as const
 
 beforeEach(() => {
@@ -71,7 +71,7 @@ describe("role menu", () => {
             answer({ role, applicationStatus })
             const markup = html(<RoleMenu />)
             expect(hrefs(markup)).toEqual(expected)
-            expect(markup).toContain("AI 이용 횟수")
+            expect(markup).toContain("AI 이용 상태")
             expect(markup).not.toContain("트레이너 신청")
         }
         expect(resource.use).toHaveBeenCalledWith(ME, trainerApi.getMe)
@@ -87,6 +87,13 @@ describe("role menu", () => {
         answer({ role: "TRAINER", applicationStatus: "APPROVED" })
         expect(html(<RoleMenu />)).toMatch(/<a href="\/trainer\/help">코치 AI 비서/)
         expect(screenName("/trainer/help")).toBe("코치 AI 비서")
+    })
+
+    it("shows the financial page only for an owner", () => {
+        answer({ role: "ADMIN", applicationStatus: "NONE", owner: false })
+        expect(hrefs(html(<RoleMenu />))).not.toContain("/admin/ai-budget")
+        answer({ role: "ADMIN", applicationStatus: "NONE", owner: true })
+        expect(hrefs(html(<RoleMenu />))).toContain("/admin/ai-budget")
     })
 
     it("follows each feature flag", () => {

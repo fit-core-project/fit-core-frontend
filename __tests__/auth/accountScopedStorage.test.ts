@@ -18,7 +18,7 @@ import {
 } from "@/utils/accountScopedStorage"
 import { parseFailedSave } from "@/utils/activeWorkout"
 import { clearDemoSession, DEMO_MODE_STORAGE_KEY } from "@/utils/demoMode"
-import { clearSupplementChat, SUPPLEMENT_CHAT_STORAGE_KEY } from "@/utils/supplementChatStorage"
+import { clearSupplementChat, SUPPLEMENT_CHAT_STORAGE_KEY, SUPPLEMENT_INPUT_STORAGE_KEY } from "@/utils/supplementChatStorage"
 
 class MemoryStorage {
     private map = new Map<string, string>()
@@ -220,11 +220,13 @@ describe("clearDemoSession", () => {
 })
 
 describe("clearSupplementChat", () => {
-    it("removes the stored chat", () => {
+    it("removes the stored chat and the question being written", () => {
         const s = new MemoryStorage()
         s.setItem(SUPPLEMENT_CHAT_STORAGE_KEY, "[]")
+        s.setItem(SUPPLEMENT_INPUT_STORAGE_KEY, "마그네슘은")
         clearSupplementChat(s)
         expect(s.has(SUPPLEMENT_CHAT_STORAGE_KEY)).toBe(false)
+        expect(s.has(SUPPLEMENT_INPUT_STORAGE_KEY)).toBe(false)
     })
 })
 

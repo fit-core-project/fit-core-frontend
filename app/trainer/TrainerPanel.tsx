@@ -7,6 +7,7 @@ import { getRoutineProgramDisplay } from "@/utils/routineProgramCreation"
 import { Button, ButtonLink, cx, EmptyState, Notice, Section, Surface, Tag } from "@/components/ui"
 import trainerApi from "./api"
 import { type CreatedInvite, type InviteStatus, type InviteSummary, isShareable, toPreviewBlocks } from "./contract"
+import { SendRoutine } from "./desk/SendRoutine"
 import { classifyTrainerError, trainerErrorMessage } from "./errors"
 import { copyText, formatKstDateTime } from "./format"
 import { MembershipEntry } from "./members/MembershipGuide"
@@ -172,9 +173,10 @@ function RoutineInvites({ accountId, onForbidden }: { accountId: string; onForbi
                                                 setCreateError(null)
                                             }}
                                         >
+                                            <SendRoutine accountId={accountId} routineFinalId={routine.routineFinalId} />
                                             {createError && <Notice tone="danger">{createError}</Notice>}
                                             <Button
-                                                variant="primary"
+                                                variant="secondary"
                                                 size="lg"
                                                 block
                                                 loading={creating}

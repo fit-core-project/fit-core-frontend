@@ -52,7 +52,7 @@ export function AccountRoleMenu({ accountId }: { accountId: string }) {
         return (
             <MenuList
                 label="계정 메뉴"
-                links={me.data.role === "ADMIN" ? [...links, { href: ADMIN_AI_BUDGET_PATH, label: "AI 예산" }] : [HOME, ...links]}
+                links={me.data.role === "ADMIN" ? (me.data.owner ? [...links, { href: ADMIN_AI_BUDGET_PATH, label: "AI 예산" }] : links) : [HOME, ...links]}
             />
         )
     }

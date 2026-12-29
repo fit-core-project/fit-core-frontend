@@ -43,6 +43,7 @@ vi.mock("next/navigation", () => ({
         throw new Error("NOT_FOUND")
     },
 }))
+vi.mock("next/link", () => ({ default: "a" }))
 vi.mock("lucide-react", () => ({ CalendarDays: () => null, ChevronLeft: () => null, ChevronRight: () => null }))
 vi.mock("@/app/admin/ai-budget/AiBudgetAdminEntry", () => ({ AiBudgetAdminEntry: () => null }))
 vi.mock("@/app/trainer/api", () => ({ default: {} }))
@@ -59,6 +60,7 @@ vi.mock("@/components/ui", async () => {
             return h(tag, plain(props))
         }
     return {
+        cx: (...parts: unknown[]) => parts.filter(Boolean).join(" "),
         Surface: box("div"),
         Skeleton: box("div"),
         Tag: box("span"),

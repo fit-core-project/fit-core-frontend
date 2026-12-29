@@ -7,13 +7,16 @@ import { AiBudgetStatus, useAiBudget } from "@/app/ai-budget/AiBudgetStatus"
 import { AiOutageNotice } from "@/app/ai-budget/AiOutageNotice"
 import { DietSaveCheck, useDietSave, type DietSaveResult } from "@/app/components/DietSaveCheck"
 import { useRouter } from "next/navigation"
-import { Loader2, Mic, NotebookPen, Pencil, Save, Send, StopCircle, Trash2, X } from "lucide-react"
+import { History, Loader2, Mic, NotebookPen, Pencil, Save, Send, StopCircle, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 import AxiosController from "@/lib/axios/AxiosController"
 import nutritionTargetApiClient from "@/lib/api/nutrition/nutritionTargetApiClient"
 import { httpStatusOf } from "@/utils/activeWorkout"
+import type { DietLogResponse } from "@/types/project"
+import { readReviewDraft, writeReviewDraft } from "@/utils/dietDraftStorage"
+import { toRepeatedItems } from "@/utils/dietRepeat"
 import { mealLabel } from "@/utils/displayLabels"
-import { getKstToday } from "@/utils/date"
+import { getKstToday, koreanDay } from "@/utils/date"
 import { AI_REQUEST_TIMEOUT_MS, STT_REQUEST_TIMEOUT_MS, aiErrorMessage, micErrorMessage } from "@/utils/aiRequestError"
 import { discardRecorder, stopStreamTracks } from "@/utils/mediaRecorderCleanup"
 import { AI_CANCEL_NOTE, aiCountNote, requestOutcome } from "@/utils/requestOutcome"
@@ -35,6 +38,7 @@ import {
 } from "@/utils/quicklogDraft"
 import { Button, cx, EmptyState, Notice, Section, Surface, Tag, TextField, ToggleChip } from "@/components/ui"
 import QuicklogItemSheet from "./QuicklogItemSheet"
+import RepeatMealSheet from "./RepeatMealSheet"
 
 interface ParsedDietData {
     items: ParseDietItem[]
@@ -102,9 +106,36 @@ export default function QuickLogPage() {
     const audioChunksRef = useRef<BlobPart[]>([])
     const parseAbortRef = useRef<AbortController | null>(null)
     const sttAbortRef = useRef<AbortController | null>(null)
-    const dietSave = useDietSave()
-    const { isSaving, unconfirmed } = dietSave
+    const dietSave = useDietSave("review")
+    const { isSaving, unconfirmed, restore: restoreUnanswered } = dietSave
     const mountedRef = useRef(true)
+    const [draftRead, setDraftRead] = useState(false)
+    /** The foods on screen come from an earlier visit. */
+    const [resumed, setResumed] = useState(false)
+    const [repeatOpen, setRepeatOpen] = useState(false)
+
+    // What was left here unsaved. Read after mount so the server render and the first client render match.
+    useEffect(() => {
+        const draft = readReviewDraft()
+        if (draft) {
+            setInputText((prev) => prev || draft.text)
+            if (draft.items) {
+                setItems(draft.items)
+                setParsedStatus(draft.fallback ? "fallback" : null)
+                // The day the meal was analysed for. After midnight that is yesterday, and it stays yesterday.
+                setLogDate(draft.logDate)
+                setResumed(true)
+            }
+            if (draft.unanswered) restoreUnanswered(draft.unanswered)
+        }
+        if (window.location.hash === "#repeat" && !draft?.unanswered) setRepeatOpen(true)
+        setDraftRead(true)
+    }, [restoreUnanswered])
+
+    // Kept from the first word on, and only once the earlier draft was read: the empty first render must not erase it.
+    useEffect(() => {
+        if (draftRead) writeReviewDraft({ text: inputText, items, fallback: parsedStatus === "fallback", logDate })
+    }, [draftRead, inputText, items, parsedStatus, logDate])
 
     useEffect(() => {
         let interval: NodeJS.Timeout
@@ -250,6 +281,7 @@ export default function QuickLogPage() {
             setItems(toDraftItems(data.items, defaultMealTypeByKstHour()))
             setParsedStatus(data.status ?? null)
             setLogDate(getKstToday())
+            setResumed(false)
         } catch (err) {
             const message = aiErrorMessage(err, "parse")
             if (message) setParseError({ message, countNote: aiCountNote(requestOutcome(err)) })
@@ -279,10 +311,24 @@ export default function QuickLogPage() {
         setItems((prev) => prev?.map((item) => ({ ...item, mealType })) ?? prev)
     }
 
-    const resetReview = () => {
-        setItems(null)
+    /** Foods without nutrition values were not part of the save. They stay in the list to be filled in. */
+    const resetReview = (left: QuicklogDraftItem[] = []) => {
+        setItems(left.length > 0 ? left : null)
         setParsedStatus(null)
         setEditingKey(null)
+        setResumed(false)
+        setInputText("")
+    }
+
+    const addRepeated = (logs: DietLogResponse[]) => {
+        setRepeatOpen(false)
+        if (!items?.length) {
+            setLogDate(getKstToday())
+            setParsedStatus(null)
+            setResumed(false)
+        }
+        const added = toRepeatedItems(logs, Date.now())
+        setItems((prev) => [...(prev ?? []), ...added])
     }
 
     const handleSaveLog = async () => {
@@ -323,7 +369,7 @@ export default function QuickLogPage() {
         if (result.kind === "saved") {
             if (excluded.length > 0) {
                 const names = excluded.map((i) => `"${i.foodName}"`).join(", ")
-                toast.warning(`${saveable.length}건을 저장했어요. ${names}은(는) 영양 정보가 없어 빠졌어요.`, { duration: 7000 })
+                toast.warning(`${saveable.length}건을 저장했어요. 영양 정보가 없는 ${names} 항목은 목록에 남겨 뒀어요.`, { duration: 7000 })
             } else {
                 toast.success("식단을 저장했어요.", {
                     action: {
@@ -332,8 +378,7 @@ export default function QuickLogPage() {
                     },
                 })
             }
-            resetReview()
-            setInputText("")
+            resetReview(excluded)
         } else if (result.kind === "refused") {
             const index = rejectedDietItemIndex(result.error, saveable.length)
             const rejected = index != null ? saveable[index] : null
@@ -353,8 +398,7 @@ export default function QuickLogPage() {
 
     const handleAlreadySaved = () => {
         dietSave.settle()
-        resetReview()
-        setInputText("")
+        resetReview(items?.filter((item) => !isDraftItemSaveable(item)))
         toast.success("이미 저장된 기록이라 다시 보내지 않았어요.")
     }
 
@@ -379,6 +423,8 @@ export default function QuickLogPage() {
                     onDelete={() => removeItem(editingItem.key)}
                 />
             )}
+
+            {repeatOpen && <RepeatMealSheet today={today} onClose={() => setRepeatOpen(false)} onPick={addRepeated} />}
 
             {/* 헤더 */}
             <header className="flex shrink-0 items-center justify-between gap-3 border-b border-hairline px-4 py-3">
@@ -423,7 +469,16 @@ export default function QuickLogPage() {
                     />
                 )}
 
-                {allowed && !items && !isLoading && !parseError && (
+                {resumed && items && !unconfirmed && !isLoading && (
+                    <Notice title="저장하지 않은 식단을 불러왔어요">
+                        {logDate !== "" && logDate !== today && <p>저장할 날짜는 {koreanDay(logDate)}이에요. 맞는지 확인해 주세요.</p>}
+                        <Button className="mt-3" disabled={isSaving} onClick={() => resetReview()}>
+                            지우고 새로 적기
+                        </Button>
+                    </Notice>
+                )}
+
+                {allowed && !items && !isLoading && !parseError && !unconfirmed && (
                     <ChatPrompts image="meal" title="오늘 어떤 음식을 드셨나요?"
                         description="끼니와 양을 함께 적으면 더 정확하게 나눠요."
                         examples={showExamples ? EXAMPLE_INPUTS : []}
@@ -432,6 +487,12 @@ export default function QuickLogPage() {
                             document.getElementById("quicklog-input")?.focus()
                         }}
                     />
+                )}
+
+                {!items && !isLoading && !unconfirmed && (
+                    <Button block icon={<History className="size-4" aria-hidden />} onClick={() => setRepeatOpen(true)}>
+                        지난 식단에서 고르기
+                    </Button>
                 )}
 
                 {isLoading && (
@@ -490,7 +551,7 @@ export default function QuickLogPage() {
                                             const saveable = isDraftItemSaveable(item)
                                             const outOfRange = saveable && hasDraftItemErrors(item)
                                             const meta = [
-                                                item.amount != null && item.unit ? `${item.amount}${item.unit}` : null,
+                                                item.recordedAmount?.amountRaw ?? (item.amount != null && item.unit ? `${item.amount}${item.unit}` : null),
                                                 item.mealType ? mealLabel(item.mealType) : null,
                                                 item.loggedAt,
                                             ].filter(Boolean)
@@ -584,6 +645,9 @@ export default function QuickLogPage() {
                             </Surface>
                         )}
 
+                        <Button block icon={<History className="size-4" aria-hidden />} onClick={() => setRepeatOpen(true)}>
+                            지난 식단에서 고르기
+                        </Button>
                         <Button
                             variant="primary"
                             size="lg"

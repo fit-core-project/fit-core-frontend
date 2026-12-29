@@ -1,12 +1,14 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { Layers } from "lucide-react"
 import { Button, Notice, Skeleton, Surface, TextField, ToggleChip } from "@/components/ui"
 import dietApiClient from "@/lib/api/diet/dietApiClient"
 import routineApiClient from "@/lib/api/routine/routineApiClient"
 import workoutApiClient from "@/lib/api/workout/workoutApiClient"
 import { getKstToday, toYmd } from "@/utils/date"
 import { mealLabel } from "@/utils/displayLabels"
+import { weekUntil, type BundleRequest } from "./shareBundle"
 import type { ShareItemType } from "./sharesApi"
 import { dayText, ITEM_LABEL } from "./shareText"
 
@@ -56,9 +58,21 @@ type RecordPickerProps = {
     shared: ReadonlySet<string>
     pendingId: string | null
     onPick: (itemType: ShareItemType, itemId: string) => void
+    onPickBundle: (request: BundleRequest) => void
 }
 
-export default function RecordPicker({ shared, pendingId, onPick }: RecordPickerProps) {
+/** "12월 22일~12월 28일 식단": one confirmation for a week of meals. */
+function WeekButton({ date, onPickBundle }: { date: string; onPickBundle: RecordPickerProps["onPickBundle"] }) {
+    const week = weekUntil(date)
+    const title = `${dayText(week.from)}~${dayText(week.to)} 식단`
+    return (
+        <Button icon={<Layers className="size-4" aria-hidden />} onClick={() => onPickBundle({ itemType: "DIET", title, ...week })}>
+            {title} 한 번에 확인
+        </Button>
+    )
+}
+
+export default function RecordPicker({ shared, pendingId, onPick, onPickBundle }: RecordPickerProps) {
     const [type, setType] = useState<ShareItemType>("WORKOUT")
     const [date, setDate] = useState(getKstToday)
 
@@ -80,6 +94,7 @@ export default function RecordPicker({ shared, pendingId, onPick }: RecordPicker
                     onChange={(event) => event.target.value && setDate(event.target.value)}
                 />
             )}
+            {type === "DIET" && <WeekButton date={date} onPickBundle={onPickBundle} />}
             <RecordList
                 key={type === "DIET" ? `DIET:${date}` : type}
                 type={type}
@@ -87,12 +102,13 @@ export default function RecordPicker({ shared, pendingId, onPick }: RecordPicker
                 shared={shared}
                 pendingId={pendingId}
                 onPick={onPick}
+                onPickBundle={onPickBundle}
             />
         </div>
     )
 }
 
-function RecordList({ type, date, shared, pendingId, onPick }: RecordPickerProps & { type: ShareItemType; date: string }) {
+function RecordList({ type, date, shared, pendingId, onPick, onPickBundle }: RecordPickerProps & { type: ShareItemType; date: string }) {
     const [records, setRecords] = useState<OwnRecord[]>([])
     const [page, setPage] = useState(0)
     const [last, setLast] = useState(true)
@@ -116,8 +132,19 @@ function RecordList({ type, date, shared, pendingId, onPick }: RecordPickerProps
         }
     }, [type, page, date, attempt])
 
+    const open = records.filter((record) => !shared.has(`${type}:${record.id}`))
+    const bundleTitle = type === "DIET" ? `${dayText(date)} 식단` : `최근 ${ITEM_LABEL[type]}`
+
     return (
         <div className="flex flex-col gap-2" aria-busy={status === "loading" || undefined}>
+            {status === "ready" && open.length > 1 && (
+                <Button
+                    icon={<Layers className="size-4" aria-hidden />}
+                    onClick={() => onPickBundle({ itemType: type, title: `${bundleTitle} ${open.length}개`, itemIds: open.map((record) => record.id) })}
+                >
+                    {bundleTitle} {open.length}개 한 번에 확인
+                </Button>
+            )}
             <ul className="flex flex-col gap-2">
                 {records.map((record) => {
                     const isShared = shared.has(`${type}:${record.id}`)

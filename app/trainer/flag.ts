@@ -5,9 +5,15 @@ export const SANDBOX_PATH = "/admin/sandbox"
 
 export const isSandboxPath = (path: string) => path === SANDBOX_PATH || path.startsWith(`${SANDBOX_PATH}/`)
 
+/** The owner's list of delegated admins and researchers, with their invites. An invite is accepted at /delegation/accept. */
+export const DELEGATION_PATH = "/admin/delegation"
+
+const isDelegationPath = (path: string) => path === DELEGATION_PATH || path.startsWith(`${DELEGATION_PATH}/`)
+
+/** Admin screens that ask the server for the role themselves, so an admin without the old ROLE_ADMIN can open them. */
 export function isAccountManagement(path: string) {
     return isTrainerEnabled() && (path === "/admin/accounts" || path.startsWith("/admin/accounts/") ||
-        path === "/admin/ai-budget" || path === "/admin/ai-budget/" || isSandboxPath(path))
+        path === "/admin/ai-budget" || path === "/admin/ai-budget/" || isSandboxPath(path) || isDelegationPath(path))
 }
 
 export function isTrainerArea(path: string) {

@@ -481,7 +481,7 @@ describe("/trainer", () => {
         expect(listed()).toEqual(["바다", "가람", "하늘"])
         // Two lessons and three rows, each with an id of its own.
         expect(new Set(openLinks().map((link) => link.getAttribute("id"))).size).toBe(5)
-        expect(labels("A")).toEqual(expect.arrayContaining(["회원 관리", "루틴 보내기", "신청 승인과 정원 보기"]))
+        expect(labels("A")).toEqual(expect.arrayContaining(["오늘", "회원", "일정", "루틴 보내기", "신청 승인과 정원 보기"]))
         expect(sent.map((config) => config.url)).not.toContain("/api/trainer/members")
     })
 

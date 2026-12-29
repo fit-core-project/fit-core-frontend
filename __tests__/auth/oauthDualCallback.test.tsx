@@ -439,6 +439,53 @@ describe("?mode=link#code", () => {
     })
 })
 
+describe("a provider that came back without an account", () => {
+    const VISIT = "fitcore_invite_visit"
+
+    it.each([
+        ["INVITATION_REQUIRED", "inviteRequired", "/signup"],
+        ["INVITATION_INVALID", "inviteInvalid", "/signup"],
+        ["INVITATION_UNAVAILABLE", "inviteUnavailable", "/signup"],
+        ["SOCIAL_SIGNUP_FAILED", "signupFailed", "/signup"],
+        ["EXPLICIT_LINK_REQUIRED", "linkRequired", "/login"],
+    ])("%s: the page where something can be done about it says why", async (error, notice, path) => {
+        intent.rememberOAuthIntent("login")
+        signup.rememberPendingConsent()
+        tab.setItem(VISIT, "signup:MEMBER")
+        await open(`?error=${error}`)
+        expect([goesTo(), signup.readSignInNotice(), says()]).toEqual([[path], notice, []])
+        // Without a new account the invitation page has nothing to go on with, and the ticks were for that account.
+        expect([tab.getItem(VISIT), signup.takePendingConsent()]).toEqual([null, false])
+        expect([fetchMock.mock.calls.length, login(), address.search]).toEqual([0, [null, false], ""])
+    })
+
+    it.each(["INVITATION_REQUIRED", "EXPLICIT_LINK_REQUIRED"])("%s: the login in use stays, and the reason is on the login page", async (error) => {
+        auth.getState().setToken(B, { renewable: true })
+        intent.rememberOAuthIntent("login")
+        await open(`?error=${error}`)
+        expect([login(), stored(), goesTo(), fetchMock.mock.calls.length]).toEqual([[B, true], [B, true], ["/login"], 0])
+        expect(signup.readSignInNotice()).not.toBeNull()
+    })
+
+    it.each(["access_denied", "constructor", "invitation_required", "INVITATION_REQUIRED%20"])("%s is no reason this app knows", async (error) => {
+        await open(`?error=${error}`)
+        expect([goesTo(), says(), signup.readSignInNotice()]).toEqual([["/login"], ["로그인하지 못했어요"], null])
+    })
+
+    it("a failed link stays a failed link", async () => {
+        auth.getState().setToken(B, { renewable: true })
+        intent.rememberOAuthIntent("link")
+        await open("?mode=link&error=EXPLICIT_LINK_REQUIRED")
+        expect([goesTo(), says(), signup.readSignInNotice()]).toEqual([["/my"], ["계정을 연결하지 못했어요"], null])
+    })
+
+    it("forgets the reason with the next login that works", async () => {
+        signup.rememberSignInNotice("inviteRequired")
+        await open(`#code=${CODE}`)
+        expect([login(), signup.readSignInNotice()]).toEqual([[A, true], null])
+    })
+})
+
 describe("?token from a server without codes", () => {
     it("signs in for its hour only, without any session call", async () => {
         tab.setItem("fitcore_auth_return_to", "/workout")

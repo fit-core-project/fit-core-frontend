@@ -33,6 +33,8 @@ export interface QuicklogDraftItem {
     estimateNote?: string
     mealType: string | null
     loggedAt: string | null
+    /** The amount of an earlier record, word for word ("반 공기", or a bowl with its grams). Goes out as it is until the amount is edited. */
+    recordedAmount?: { amountG: number | null; amountRaw: string | null }
 }
 
 export type QuicklogDraftPatch = Partial<Pick<QuicklogDraftItem, "foodName" | "amount" | "unit" | "proteinG" | "carbsG" | "fatG" | "mealType">>
@@ -159,6 +161,7 @@ export function draftTotals(items: QuicklogDraftItem[]): { kcal: number; protein
 export function applyDraftEdit(item: QuicklogDraftItem, patch: QuicklogDraftPatch, typedKcal?: number | null): QuicklogDraftItem {
     const next: QuicklogDraftItem = { ...item, ...patch, source: "manual" }
     delete next.estimateNote
+    if (next.amount !== item.amount || next.unit !== item.unit) delete next.recordedAmount
     if (typedKcal !== undefined) {
         next.kcal = typedKcal
         return next
@@ -184,8 +187,8 @@ export function draftItemToRequest(item: QuicklogDraftItem, logDate: string): Di
         mealType: item.mealType ?? null,
         loggedAt: item.loggedAt ?? null,
         foodName: item.foodName.trim(),
-        amountG: isGram && item.amount != null ? item.amount : null,
-        amountRaw: item.amount != null && unit ? `${item.amount}${unit}` : null,
+        amountG: item.recordedAmount ? item.recordedAmount.amountG : isGram && item.amount != null ? item.amount : null,
+        amountRaw: item.recordedAmount ? item.recordedAmount.amountRaw : item.amount != null && unit ? `${item.amount}${unit}` : null,
         proteinG: item.proteinG,
         carbsG: item.carbsG,
         fatG: item.fatG,

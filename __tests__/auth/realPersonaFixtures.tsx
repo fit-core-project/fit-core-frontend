@@ -280,6 +280,8 @@ export class Api {
                 return { body: this.profile(who) }
             case "GET /api/trainer/me":
                 return { body: { role: who === "OWNER" ? "ADMIN" : trainer ? "TRAINER" : "MEMBER", applicationStatus: "NONE", owner: who === "OWNER" } }
+            case "GET /api/trainer/relationships":
+                return who === "OWNER" ? { status: 403 } : { body: { role: trainer ? "TRAINER" : "MEMBER", relationships: [], transfers: [] } }
             case "GET /api/trainer/members":
                 return trainer ? { body: [membership("a1", "PENDING", `${nickname}의 신청자`)] } : { status: 403 }
             case "GET /api/trainer/members/capacity":
@@ -321,8 +323,22 @@ export class Api {
             switch (call) {
                 case "GET /api/v1/auth/agreements":
                     return { body: { termsVersion: TERMS_VERSION, privacyVersion: PRIVACY_VERSION, accepted: true } }
+                // Closed to a persona like the rest of /api/v1/auth, so one that asks ends up in `blocked`.
+                case "GET /api/v1/auth/mode": {
+                    const owner = who === "OWNER"
+                    return {
+                        body: {
+                            mode: owner ? "ADMIN" : "MEMBER", availableModes: owner ? ["MEMBER", "TRAINER", "ADMIN"] : ["MEMBER"],
+                            accountRole: owner ? "ADMIN" : "MEMBER", owner, grants: [], mfa: { required: false, verified: false, verifiedUntil: null },
+                            access: { trainer: false, admin: owner, operator: false, research: false },
+                        },
+                    }
+                }
                 case "GET /api/v1/auth/owner-link/providers":
-                    return { body: { providers: ["google"], linkedProviders: ["kakao", "naver"], currentProvider: "kakao", owner: who === "OWNER" } }
+                    return { body: { providers: ["google"], linkedProviders: ["kakao", "naver", "email"], currentProvider: "kakao", owner: who === "OWNER" } }
+                // A role never gets here: the call would be unknown, which fails the test.
+                case "GET /api/v1/auth/email/link":
+                    return { body: { email: PERSON[who].email } }
                 case "POST /api/admin/accounts/search":
                     return who === "OWNER" ? { body: page([]) } : { status: 403 }
             }

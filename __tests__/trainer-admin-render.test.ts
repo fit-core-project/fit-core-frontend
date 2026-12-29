@@ -70,7 +70,18 @@ describe("DecisionSheet", () => {
         const html = render({ kind: "suspend", currentRole: "MEMBER", targetLabel: "운동하는곰 (be***)" })
         expect(html).toContain("운동하는곰 (be***)")
         expect(html).toMatch(/<option value="" selected="">사유를 선택하세요/)
-        expect(html).not.toContain('type="checkbox"')
+        expect(html).toContain("대상 계정과 끝나는 연결을 확인했어요")
+        expect(html).not.toContain('checked=""')
+    })
+
+    it.each([
+        [3, "지금 연결된 3건이 바로 끝나요."],
+        [0, "지금 연결된 상대가 없어요."],
+        [null, "지금 연결된 수를 확인하지 못했어요."],
+    ])("says how many connections end: %j", (endingLinks, text) => {
+        for (const kind of ["suspend", "demote"] as const) {
+            expect(render({ kind, currentRole: "TRAINER", targetLabel: "곰", endingLinks })).toContain(text)
+        }
     })
 
     it("does not restore the trainer status unless asked", () => {

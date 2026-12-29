@@ -1,7 +1,6 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react"
-import { isPtCalendarEnabled } from "@/app/pt-calendar/flag"
 import { Button, ButtonLink, EmptyState, Notice } from "@/components/ui"
 import { buildLoginUrl } from "@/lib/axios/authRedirect"
 import { useAuthStore } from "@/store/authStore"
@@ -12,6 +11,7 @@ import { trainerErrorMessage } from "../errors"
 import { TRAINER_PATH } from "../flag"
 import { decodeSession, readRequestAccountId, resolveGate, subscribeAccount } from "../session"
 import { GateMessage } from "../TrainerClient"
+import { TrainerTabs } from "../TrainerTabs"
 import { useAccountResource } from "../useAccountResource"
 import { MemberApplications } from "./MemberApplications"
 import { MEMBERS_PATH } from "./membersModel"
@@ -72,9 +72,15 @@ function MembersHeader({ role }: { role?: TrainerRole }) {
     return (
         <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
             <h1 className="page-title">{role === "MEMBER" ? "회원 신청" : "회원 관리"}</h1>
-            <ButtonLink href={TRAINER_PATH} variant="ghost">
-                {role === "TRAINER" && isPtCalendarEnabled() ? "오늘 수업과 루틴 초대" : "루틴 초대로 가기"}
-            </ButtonLink>
+            {role === "TRAINER" ? (
+                <div className="w-full">
+                    <TrainerTabs current="members" />
+                </div>
+            ) : (
+                <ButtonLink href={TRAINER_PATH} variant="ghost">
+                    루틴 받기로 가기
+                </ButtonLink>
+            )}
         </div>
     )
 }

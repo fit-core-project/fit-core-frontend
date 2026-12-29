@@ -6,6 +6,7 @@ interface SocialButtonProps {
     onClick: (provider: string) => void
     isLinked?: boolean
     isConnect?: boolean
+    isSignup?: boolean
     disabled?: boolean
 }
 
@@ -16,9 +17,17 @@ const PROVIDER = {
     google: { name: "구글", className: "border-rail bg-ground text-ink hover:bg-surface", icon: "size-7" },
 } as const
 
-export default function SocialButton({ provider, imageSrc, onClick, isLinked = false, isConnect = false, disabled = false }: SocialButtonProps) {
+export default function SocialButton({
+    provider,
+    imageSrc,
+    onClick,
+    isLinked = false,
+    isConnect = false,
+    isSignup = false,
+    disabled = false,
+}: SocialButtonProps) {
     const config = PROVIDER[provider]
-    const label = isLinked ? `${config.name} 연동됨` : isConnect ? `${config.name} 연결하기` : `${config.name} 로그인`
+    const label = `${config.name} ${isLinked ? "연동됨" : isConnect ? "연결하기" : isSignup ? "계정으로 가입" : "로그인"}`
 
     return (
         <button

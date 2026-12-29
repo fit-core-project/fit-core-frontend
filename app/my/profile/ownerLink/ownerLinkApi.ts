@@ -6,16 +6,23 @@ import { httpStatusOf } from "@/utils/activeWorkout"
 export const OWNER_PROVIDERS = ["kakao", "naver", "google"] as const
 export type OwnerProvider = (typeof OWNER_PROVIDERS)[number]
 
+/**
+ * Every way into an account. The email login is linked and unlinked by its own API (auth.md, section 5), and counts here
+ * only as a login that is there or in use.
+ */
+const LOGIN_METHODS = [...OWNER_PROVIDERS, "email"] as const
+export type LoginMethod = (typeof LOGIN_METHODS)[number]
+
 export const OWNER_LINK_API = "/api/v1/auth/owner-link"
 
 /** What the server says about the signed-in account. No role is involved. */
 export interface LinkStatus {
     /** Not linked yet. */
     providers: OwnerProvider[]
-    linkedProviders: OwnerProvider[]
+    linkedProviders: LoginMethod[]
     /** The provider of this login. Null when it is not known, and then nothing may be unlinked. */
     owner?: boolean
-    currentProvider: OwnerProvider | null
+    currentProvider: LoginMethod | null
 }
 
 /**
@@ -36,15 +43,17 @@ export function isOwnerProvider(value: unknown): value is OwnerProvider {
     return OWNER_PROVIDERS.some((provider) => provider === value)
 }
 
+const isLoginMethod = (value: unknown): value is LoginMethod => LOGIN_METHODS.some((method) => method === value)
 const isProviderList = (value: unknown): value is OwnerProvider[] => Array.isArray(value) && value.every(isOwnerProvider)
+const isMethodList = (value: unknown): value is LoginMethod[] => Array.isArray(value) && value.every(isLoginMethod)
 
 /** Strict: a misread answer must never open a link or an unlink. */
 export function parseStatus(data: unknown): LinkStatus {
     const { providers, linkedProviders, currentProvider, owner } = (data ?? {}) as Record<string, unknown>
     if (
         !isProviderList(providers) ||
-        !isProviderList(linkedProviders) ||
-        !(currentProvider === null || isOwnerProvider(currentProvider)) ||
+        !isMethodList(linkedProviders) ||
+        !(currentProvider === null || isLoginMethod(currentProvider)) ||
         providers.some((provider) => linkedProviders.includes(provider))
     ) {
         throw new Error("[OwnerLink] unexpected status")
@@ -53,7 +62,7 @@ export function parseStatus(data: unknown): LinkStatus {
         owner: owner === true,
         // Filtering our own list also drops duplicates, which would hide that a login is the last one.
         providers: OWNER_PROVIDERS.filter((provider) => providers.includes(provider)),
-        linkedProviders: OWNER_PROVIDERS.filter((provider) => linkedProviders.includes(provider)),
+        linkedProviders: LOGIN_METHODS.filter((method) => linkedProviders.includes(method)),
         // Unlinked from another device meanwhile: this login no longer says which method is in use.
         currentProvider: currentProvider !== null && linkedProviders.includes(currentProvider) ? currentProvider : null,
     }

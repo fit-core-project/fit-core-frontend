@@ -20,6 +20,7 @@ import {
     decisionEffects,
     decisionFailureMessage,
     decisionOutcome,
+    endingLinksText,
     isRoleAction,
     labelOf,
     toOptions,
@@ -42,6 +43,8 @@ export interface Decision {
     currentRole: AccountSummary["role"]
     /** Only for a restore: whether the trainer role comes back, and who decides that. */
     trainerRestore?: TrainerRestore
+    /** Open connections that a suspension or role change ends. Null when they could not be counted. */
+    endingLinks?: number | null
     submit: (input: DecisionInput) => Promise<ActionResult>
 }
 
@@ -54,8 +57,8 @@ type DecisionSheetProps = {
 }
 
 /**
- * One press sends one request, and a role change only after its confirmation is ticked. An unclear answer ends the
- * decision, so it is never sent again from here.
+ * One press sends one request, and a role change or suspension only after its confirmation is ticked. An unclear answer
+ * ends the decision, so it is never sent again from here.
  */
 export function DecisionSheet({ decision, open, onClose, onSettled }: DecisionSheetProps) {
     const { kind } = decision
@@ -75,7 +78,7 @@ export function DecisionSheet({ decision, open, onClose, onSettled }: DecisionSh
             setReasonMissing(true)
             return
         }
-        if (isRoleAction(kind) && !acknowledged) {
+        if (kind !== "restore" && !acknowledged) {
             setAcknowledgementMissing(true)
             return
         }
@@ -136,6 +139,7 @@ export function DecisionSheet({ decision, open, onClose, onSettled }: DecisionSh
                         <li key={effect}>{effect}</li>
                     ))}
                 </ul>
+                {decision.endingLinks !== undefined && <p className="text-body-sm font-bold text-ink">{endingLinksText(decision.endingLinks)}</p>}
                 {needsReason && (
                     <SelectField
                         label="사유"
@@ -151,10 +155,14 @@ export function DecisionSheet({ decision, open, onClose, onSettled }: DecisionSh
                         }}
                     />
                 )}
-                {isRoleAction(kind) && (
+                {kind !== "restore" && (
                     <CheckboxField
                         label={ACKNOWLEDGEMENT[kind]}
-                        error={acknowledgementMissing ? "확인한 뒤 선택해야 역할을 바꿀 수 있어요." : undefined}
+                        error={
+                            acknowledgementMissing
+                                ? `확인한 뒤 선택해야 ${kind === "suspend" ? "계정을 정지할" : "역할을 바꿀"} 수 있어요.`
+                                : undefined
+                        }
                         checked={acknowledged}
                         disabled={pending}
                         onChange={(checked) => {

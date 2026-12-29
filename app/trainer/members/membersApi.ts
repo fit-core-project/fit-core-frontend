@@ -7,7 +7,8 @@ import { ContractError, NEUTRAL_ALIAS, utcInstant } from "../contract"
 import { runForAccount } from "../session"
 
 const BASE = "/api/trainer/members"
-const STATUSES = ["PENDING", "ACTIVE", "REJECTED", "CANCELED", "RELEASED"] as const
+/** PAUSED is out of the capacity and comes without its link: /api/trainer/relationships is what knows a paused link. */
+const STATUSES = ["PENDING", "ACTIVE", "PAUSED", "REJECTED", "CANCELED", "RELEASED"] as const
 
 export type MembershipStatus = (typeof STATUSES)[number]
 

@@ -31,6 +31,12 @@ export function classifyTrainerError(error: unknown): TrainerErrorKind {
     }
 }
 
+/** `code` of the shared error body. It tells apart what the status alone does not. */
+export function errorCodeOf(error: unknown): string | null {
+    const code = (error as { response?: { data?: { code?: unknown } | null } } | null)?.response?.data?.code
+    return typeof code === "string" ? code : null
+}
+
 const COMMON: Record<TrainerErrorKind, string> = {
     session: "로그인한 계정이 바뀌었어요. 화면을 새로고침해 주세요.",
     unauthorized: "로그인이 만료됐어요. 다시 로그인해 주세요.",

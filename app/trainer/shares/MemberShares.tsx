@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { coachingThreadHref } from "@/app/coaching/coachingLogic"
 import { Button, ButtonLink, Notice, Section, Sheet, Skeleton, Surface } from "@/components/ui"
 import ApprovalForm from "./ApprovalForm"
+import BundleShareSheet from "./BundleShareSheet"
 import ConsentForm from "./ConsentForm"
 import { whenNextExpires } from "./ReceivedShares"
 import RecordPicker from "./RecordPicker"
@@ -16,7 +17,8 @@ import {
     type SharePreview,
     type TrainerLink,
 } from "./sharesApi"
-import { instantDayText, ITEM_LABEL, needsConsentReload, shareErrorStatus, shareErrorText } from "./shareText"
+import type { BundleRequest } from "./shareBundle"
+import { dayText, instantDayText, ITEM_LABEL, needsConsentReload, shareErrorStatus, shareErrorText } from "./shareText"
 
 type MemberSharesProps = {
     link: TrainerLink
@@ -25,6 +27,9 @@ type MemberSharesProps = {
     /** Ending this consent or the connection also ends the coach assistant's options, so they have to be read again. */
     onAssistantStale?: () => void
 }
+
+/** A week of meals can be 30 rows, and the picker below them must stay within reach. */
+const SHARES_SHOWN = 10
 
 /** Mount with key={link.linkId}: nothing from one trainer's screen may carry over to another. */
 export default function MemberShares({ link, assistantBusy = false, onAssistantStale }: MemberSharesProps) {
@@ -39,6 +44,8 @@ export default function MemberShares({ link, assistantBusy = false, onAssistantS
     const [preview, setPreview] = useState<SharePreview | null>(null)
     const [previewError, setPreviewError] = useState<string | null>(null)
     const [confirmWithdraw, setConfirmWithdraw] = useState(false)
+    const [bundle, setBundle] = useState<BundleRequest | null>(null)
+    const [showAll, setShowAll] = useState(false)
     const loading = useRef(false)
     /** An approval went unanswered: the item may be shared although the list does not have it. */
     const unanswered = useRef(false)
@@ -92,7 +99,7 @@ export default function MemberShares({ link, assistantBusy = false, onAssistantS
 
     // An expired share is no longer visible to the trainer. Only the server's answer takes it off this list.
     // It waits for an open approval: a load now could miss an unanswered one, or take the sheet away by failing.
-    const approving = preview !== null
+    const approving = preview !== null || bundle !== null
     useEffect(() => {
         if (approving) return
         return whenNextExpires(shares, askedAt.current, () => setAttempt((n) => n + 1))
@@ -140,6 +147,17 @@ export default function MemberShares({ link, assistantBusy = false, onAssistantS
         } finally {
             if (request === previewRequest.current) setPendingId(null)
         }
+    }
+
+    const openBundle = (request: BundleRequest) => {
+        // A single preview still on its way would open on top of it.
+        dropPreview()
+        setMessage(null)
+        setBundle(request)
+    }
+    const closeBundle = (stale: boolean) => {
+        setBundle(null)
+        if (stale) reload()
     }
 
     const approve = async () => {
@@ -241,17 +259,21 @@ export default function MemberShares({ link, assistantBusy = false, onAssistantS
                         {shares.length === 0 ? (
                             <Surface tone="sunken">
                                 <p className="text-body-sm text-ink-2">
-                                    {alias} 트레이너와 공유 중인 루틴, 운동, 식단 기록이 없어요. 아래에서 하나씩 골라 공유할 수 있어요.
+                                    {alias} 트레이너와 공유 중인 루틴, 운동, 식단 기록이 없어요. 아래에서 골라 공유할 수 있어요. 식단은 하루나 일주일 치를 묶어 한
+                                    번에 확인할 수 있어요.
                                 </p>
                             </Surface>
                         ) : (
                             <ul className="flex flex-col gap-3">
-                                {shares.map((share) => (
+                                {(showAll ? shares : shares.slice(0, SHARES_SHOWN)).map((share) => (
                                     <li key={share.shareId}>
                                         <Surface className="flex flex-col gap-3">
                                             <div className="flex items-center justify-between gap-3">
                                                 <div className="min-w-0">
                                                     <p className="text-body font-bold text-ink">{ITEM_LABEL[share.itemType]}</p>
+                                                    <p className="break-words text-body-sm text-ink-2 tabular-nums">
+                                                        {[dayText(share.content.date), share.content.food?.name].filter(Boolean).join(" · ")}
+                                                    </p>
                                                     <p className="text-caption text-ink-2 tabular-nums">
                                                         {instantDayText(share.expiresAt)}까지
                                                     </p>
@@ -272,6 +294,11 @@ export default function MemberShares({ link, assistantBusy = false, onAssistantS
                                 ))}
                             </ul>
                         )}
+                        {!showAll && shares.length > SHARES_SHOWN && (
+                            <Button block onClick={() => setShowAll(true)}>
+                                공유 중인 기록 {shares.length}개 모두 보기
+                            </Button>
+                        )}
                         <p className="text-caption text-ink-2">
                             기록을 고치거나 지우면 그 항목의 공유가 끝나 목록에서 빠져요. 다시 보여주려면 새로 승인하세요.
                         </p>
@@ -281,7 +308,7 @@ export default function MemberShares({ link, assistantBusy = false, onAssistantS
                     </Section>
 
                     <Section title="기록 고르기">
-                        <RecordPicker shared={shared} pendingId={pendingId} onPick={openPreview} />
+                        <RecordPicker shared={shared} pendingId={pendingId} onPick={openPreview} onPickBundle={openBundle} />
                     </Section>
 
                     <div className="flex flex-col gap-1">
@@ -312,6 +339,8 @@ export default function MemberShares({ link, assistantBusy = false, onAssistantS
                     />
                 )}
             </Sheet>
+
+            {bundle && <BundleShareSheet linkId={linkId} alias={alias} request={bundle} shared={shared} onClose={closeBundle} />}
 
             <Sheet
                 open={confirmWithdraw}

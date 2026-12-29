@@ -7,12 +7,22 @@ import { isDemoMode } from "@/utils/demoMode"
 import { EmptyState } from "@/components/ui"
 import { useAuthStore } from "@/store/authStore"
 import { toast } from "sonner"
-import { buildLoginUrl, consumeManualLogout, isProtectedPath, isUnsavedWorkPath, rememberReturnPath } from "@/lib/axios/authRedirect"
+import {
+    buildLoginUrl,
+    consumeManualLogout,
+    isEntryPath,
+    isUnsavedWorkPath,
+    LOGIN_PATH,
+    needsSignIn,
+    rememberReturnPath,
+} from "@/lib/axios/authRedirect"
 import { isPersonaPage } from "@/lib/persona/page"
 import { keepSession } from "@/lib/session/renewal"
 import { isSameLogin, isTokenExpired, readStoredLogin } from "@/lib/session/token"
 
-function currentReturnPath(pathname: string): string {
+/** Null for home: a login leads there anyway, and an administrator starts at /admin instead. */
+function currentReturnPath(pathname: string): string | null {
+    if (pathname === "/") return null
     if (typeof window === "undefined") return pathname
     return `${pathname}${window.location.search}`
 }
@@ -83,18 +93,19 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
         // The workout player is exempt: it keeps its payload and offers re-login when saving fails.
         // A login that can be renewed has not ended with its token, and a callback is about to bring a new one.
         if (token && !renewable && isTokenExpired(token) && !isUnsavedWorkPath(pathname) && !pathname.startsWith("/oauth2/")) {
-            const returnPath = isProtectedPath(pathname) ? currentReturnPath(pathname) : null
+            const returnPath = needsSignIn(pathname) ? currentReturnPath(pathname) : null
             rememberReturnPath(returnPath)
             toast.error("로그인이 만료됐어요", { description: "다시 로그인해 주세요.", id: "session-expired" })
             clearToken()
+            // An invitation or a sign-up goes on without a login, and leaving would lose the code that was opened.
+            if (isEntryPath(pathname) && pathname !== LOGIN_PATH) return
             router.replace(buildLoginUrl(returnPath))
             return
         }
 
-        // 2. 보호된 경로: 인증 확인(AuthInitializer)이 끝난 뒤 토큰이 없으면 로그인으로.
-        // Only known protected sections redirect; unknown paths render the 404 page.
+        // 2. 비로그인 게이트: 인증 확인(AuthInitializer)이 끝난 뒤 토큰이 없으면, 공개 경로를 뺀 모든 화면에서 로그인으로.
         if (isLoading) return
-        if (!token && isProtectedPath(pathname)) {
+        if (!token && needsSignIn(pathname)) {
             if (consumeManualLogout()) {
                 router.replace(buildLoginUrl(null))
                 return
@@ -114,15 +125,15 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
 }
 
 /**
- * Renders route content only when it may be shown: public and unknown (404) routes always, protected routes
- * once auth is resolved and a token exists. While the redirect fires it renders a neutral area.
+ * Renders route content only when it may be shown: public routes always, everything else once auth is resolved and a
+ * token exists. While the redirect fires it renders a neutral area.
  */
 export function ProtectedContent({ children }: { children: React.ReactNode }) {
     const token = useAuthStore((s) => s.token)
     const isLoading = useAuthStore((s) => s.isLoading)
     const pathname = usePathname()
 
-    if (!isProtectedPath(pathname)) return <>{children}</>
+    if (!needsSignIn(pathname)) return <>{children}</>
     if (isLoading || !token) return <div className="flex-1 bg-ground" aria-hidden />
     if (isDemoMode() || decodeSession(token)?.demo) {
         return <EmptyState title="다시 로그인해 주세요" body="이전 로그인은 만료됐어요." />

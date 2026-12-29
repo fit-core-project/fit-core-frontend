@@ -28,7 +28,7 @@ export const TRAINER_STATUS_LABEL: Record<TrainerStatus, string> = {
     SUSPENDED: "일시 정지",
     REVOKED: "취소됨",
 }
-export const LINK_STATUS_LABEL: Record<LinkStatus, string> = { ACTIVE: "연결 중", ENDED: "끝난 연결" }
+export const LINK_STATUS_LABEL: Record<LinkStatus, string> = { ACTIVE: "연결 중", PAUSED: "일시 중지", ENDED: "끝난 연결" }
 export const AUDIT_ACTION_LABEL: Record<AuditAction, string> = {
     APPLICATION_APPROVED: "신청 승인",
     APPLICATION_REJECTED: "신청 거절",
@@ -37,6 +37,8 @@ export const AUDIT_ACTION_LABEL: Record<AuditAction, string> = {
     ACCOUNT_RESTORED: "계정 복구",
     MASTER_BOOTSTRAPPED: "관리자 최초 지정",
     MASTER_REPLACED: "관리자 교체",
+    TRAINER_GRANTED: "트레이너 역할 부여",
+    ADMIN_GRANTED: "관리자 역할 부여",
 }
 export const REASON_LABEL: Record<ReasonCode, string> = {
     INCOMPLETE_APPLICATION: "신청 내용 부족",
@@ -100,12 +102,21 @@ export type DecisionKind = RoleAction | "suspend" | "restore"
 /** The role each decision sends. */
 export const TARGET_ROLE: Record<RoleAction, Role> = { grant: "TRAINER", grantAdmin: "ADMIN", demote: "MEMBER" }
 
-/** What the owner has to tick before a role change can be sent. */
-export const ACKNOWLEDGEMENT: Record<RoleAction, string> = {
+/** What has to be ticked before a role change or a suspension can be sent. Both end the target's connections for good. */
+export const ACKNOWLEDGEMENT: Record<Exclude<DecisionKind, "restore">, string> = {
     grant: "대상 계정과 바뀔 역할을 확인했어요",
     grantAdmin: "대상 계정과 관리자 권한의 범위를 확인했어요",
     demote: "대상 계정과 바뀔 역할을 확인했어요",
+    suspend: "대상 계정과 끝나는 연결을 확인했어요",
 }
+
+/** Said before a decision that ends connections. Null when the current number could not be loaded. */
+export const endingLinksText = (count: number | null): string =>
+    count === null
+        ? "지금 연결된 수를 확인하지 못했어요. 연결이 있으면 모두 끝나요."
+        : count === 0
+          ? "지금 연결된 상대가 없어요."
+          : `지금 연결된 ${count}건이 바로 끝나요.`
 
 export const isRoleAction = (kind: DecisionKind): kind is RoleAction => ROLE_ACTIONS.some((action) => action === kind)
 

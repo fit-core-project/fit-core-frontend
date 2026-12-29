@@ -19,6 +19,7 @@ import {
     readReadiness,
 } from "@/lib/axios/aiReadiness"
 import { AiAccessError, isAiNotReady, readinessFeature, requireAllowance } from "@/lib/axios/paidAccess"
+import { VIEW_MODE_PATH } from "@/lib/axios/viewModePath"
 import { isDemoMode } from "@/utils/demoMode"
 import { isNotEmpty } from "@/lib/utill/DataUtil"
 import { useAuthStore } from "@/store/authStore"
@@ -272,8 +273,8 @@ AxiosController.interceptors.response.use(
         if (error?.response?.status === 401 && typeof window !== "undefined") {
             const config: RepeatableConfig | undefined = error.config
             const sent = sentToken(config)
-            // Readiness: an older server can answer 401 for a route it does not have, which says nothing about the login.
-            if (config && sent && config.url !== AI_READINESS_PATH) {
+            // These two: an older server can answer 401 for a route it does not have, which says nothing about the login.
+            if (config && sent && config.url !== AI_READINESS_PATH && config.url !== VIEW_MODE_PATH) {
                 const outcome = config.fitcoreRepeatOf ? "ended" : await renewAfterRefusal(sent)
                 if (outcome === "renewed" && mayRepeatAfterRenewal(config)) {
                     const again: RepeatableConfig = { ...config, fitcoreRepeatOf: sent }

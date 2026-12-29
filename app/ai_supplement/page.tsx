@@ -18,8 +18,10 @@ import { buildSupplementHistory, WELCOME_MESSAGE_ID } from "@/utils/supplementHi
 import {
     clearSupplementChat,
     loadSupplementChat,
+    loadSupplementInput,
     MEDICAL_DISCLAIMER,
     saveSupplementChat,
+    saveSupplementInput,
 } from "@/utils/supplementChatStorage"
 
 // --- TypeScript 타입 정의 ---
@@ -249,24 +251,23 @@ function CountNote({ outcome }: { outcome: RequestOutcome }) {
     return note && <p className="mt-1 whitespace-normal text-body-sm text-ink-2">{note}</p>
 }
 
+/** A question whose answer is gone. Nothing is sent again without a press. */
+function withOpenQuestion(messages: Message[], reason: string): Message[] {
+    const last = messages[messages.length - 1]
+    if (last.role !== "user") return messages
+    return [
+        ...messages,
+        { id: newId(), role: "ai", content: reason, isError: true, outcome: "unknown", retryText: last.content, retryOfId: last.id },
+    ]
+}
+
 function restoreMessages(): Message[] | null {
     const stored = loadSupplementChat()
     if (!stored) return null
-    const messages: Message[] = stored.map((m) => ({ ...m, sources: normalizeSources(m.sources) }))
-    const last = messages[messages.length - 1]
-    // Left or refreshed while waiting: the answer is gone, and nothing is sent again without a press.
-    if (last.role === "user") {
-        messages.push({
-            id: newId(),
-            role: "ai",
-            content: "답변을 받기 전에 화면을 나갔어요.",
-            isError: true,
-            outcome: "unknown",
-            retryText: last.content,
-            retryOfId: last.id,
-        })
-    }
-    return messages
+    return withOpenQuestion(
+        stored.map((m) => ({ ...m, sources: normalizeSources(m.sources) })),
+        "답변을 받기 전에 화면을 나갔어요.",
+    )
 }
 
 export default function SupplementChatPage() {
@@ -280,6 +281,8 @@ export default function SupplementChatPage() {
     const [voiceError, setVoiceError] = useState<string | null>(null)
     /** The user stopped waiting. Kept out of `messages`, which are stored and sent as history. */
     const [stopped, setStopped] = useState(false)
+    /** What "새 대화" took away. Only in memory, and only until the next question or leaving the page. */
+    const [erased, setErased] = useState<{ messages: Message[]; input: string } | null>(null)
     const chatAbortRef = useRef<AbortController | null>(null)
     const sttAbortRef = useRef<AbortController | null>(null)
     const messagesEndRef = useRef<HTMLDivElement>(null)
@@ -296,14 +299,19 @@ export default function SupplementChatPage() {
     useEffect(() => {
         const restored = restoreMessages()
         if (restored) setMessages(restored)
+        const written = loadSupplementInput()
+        if (written) setInputText((prev) => prev || written)
         setHydrated(true)
     }, [])
 
     useEffect(() => {
         if (!hydrated) return
-        if (messages.length <= 1 && messages[0]?.id === WELCOME_MESSAGE.id) clearSupplementChat()
-        else saveSupplementChat(messages)
+        saveSupplementChat(messages.length <= 1 && messages[0]?.id === WELCOME_MESSAGE.id ? [] : messages)
     }, [messages, hydrated])
+
+    useEffect(() => {
+        if (hydrated) saveSupplementInput(inputText)
+    }, [inputText, hydrated])
 
     // Leaving the page: abort in-flight calls and release the microphone without uploading.
     useEffect(() => {
@@ -424,6 +432,7 @@ export default function SupplementChatPage() {
         if (fromInput) setInputText("")
         setVoiceError(null)
         setStopped(false)
+        setErased(null)
         setIsLoading(true)
         const controller = new AbortController()
         chatAbortRef.current = controller
@@ -497,12 +506,22 @@ export default function SupplementChatPage() {
         mediaRecorderRef.current = null
         setIsRecording(false)
         clearSupplementChat()
+        setErased({ messages, input: inputText })
         setMessages([WELCOME_MESSAGE])
         requestAnimationFrame(() => document.getElementById("supplement-input")?.focus())
         setExpandedSourceMessageIds(new Set())
         setInputText("")
         setVoiceError(null)
         setStopped(pendingChat !== null || pendingStt !== null)
+    }
+
+    const bringBack = () => {
+        if (!erased) return
+        setMessages(withOpenQuestion(erased.messages, "답변을 받기 전에 새 대화를 시작했어요."))
+        setInputText((prev) => prev || erased.input)
+        setErased(null)
+        setStopped(false)
+        requestAnimationFrame(() => document.getElementById("supplement-input")?.focus())
     }
 
     const handleClose = () => {
@@ -637,6 +656,16 @@ export default function SupplementChatPage() {
                         </Notice>
                     )}
                     {stopped && <Notice className="mb-3">{AI_CANCEL_NOTE}</Notice>}
+                    {erased && (
+                        <Notice className="mb-3">
+                            <span className="flex flex-wrap items-center justify-between gap-x-3">
+                                이전 대화를 지웠어요. 다음 질문을 보내면 되돌릴 수 없어요.
+                                <Button variant="ghost" onClick={bringBack}>
+                                    되돌리기
+                                </Button>
+                            </span>
+                        </Notice>
+                    )}
                     <div className="chat-composer">
                         <button
                             type="button"

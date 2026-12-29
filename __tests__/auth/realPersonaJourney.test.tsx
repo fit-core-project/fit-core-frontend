@@ -243,6 +243,7 @@ describe("the owner before any role", () => {
         expectShown("OWNER")
         expect(app.pictures()).toContain(PERSON.OWNER.image)
         expect(app.text()).toContain("카카오 연결 해제")
+        expect(app.text()).toContain(`${PERSON.OWNER.email} 주소와 비밀번호로도 로그인할 수 있어요`)
         expectAskedOnlyAs("OWNER")
         expect(app.has(LEAVE)).toBe(false)
     })
@@ -407,7 +408,7 @@ describe("the owner's own login", () => {
 describe("what a role must not reach", () => {
     it("asks for nothing outside of the contract on its own screens and at the owner's addresses", async () => {
         await app.load("/my")
-        expect(app.api.calls("OWNER")).toContain("GET /api/v1/auth/owner-link/providers")
+        expect(app.api.calls("OWNER")).toEqual(expect.arrayContaining(["GET /api/v1/auth/owner-link/providers", "GET /api/v1/auth/email/link"]))
         await enter("MEMBER_1")
         const from = mark()
         for (const path of ["/", "/my", "/my?tab=settings", "/trainer/members", "/admin/accounts"]) {
@@ -454,6 +455,8 @@ describe("what a role must not reach", () => {
     it.each([
         ["get", "/api/v1/auth/agreements"],
         ["get", "/api/v1/auth/owner-link/providers"],
+        ["get", "/api/v1/auth/email/link"],
+        ["delete", "/api/v1/auth/email/link"],
         ["post", "/api/v1/auth/logout"],
         ["delete", "/api/profile/me"],
         ["post", "/api/admin/accounts/search"],

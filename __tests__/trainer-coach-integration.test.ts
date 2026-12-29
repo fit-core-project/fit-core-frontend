@@ -34,6 +34,9 @@ vi.mock("@/utils/activeWorkout", () => ({
 vi.mock("@/utils/routeLine", () => ({ lineForRoutine: () => "" }))
 vi.mock("@/utils/displayLabels", () => ({ setTypeLabel: (value: string) => value }))
 vi.mock("jwt-decode", () => ({ jwtDecode: (token: string) => JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()) }))
+vi.mock("next/link", () => ({
+    default: ({ href, children }: { href: string; children: ReactNode }) => createElement("a", { href }, children),
+}))
 vi.mock("next/navigation", () => ({ notFound: () => null, useRouter: () => ({ push: () => {} }) }))
 vi.mock("lucide-react", () => {
     const Icon = () => null
@@ -53,6 +56,7 @@ vi.mock("@/components/ui", async () => {
             return h(tag, plain(props))
         }
     return {
+        cx: (...values: unknown[]) => values.filter(Boolean).join(" "),
         Surface: box("div"),
         Skeleton: box("div"),
         Tag: box("span"),

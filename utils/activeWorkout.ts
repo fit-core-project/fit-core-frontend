@@ -23,6 +23,14 @@ export interface ActualSet {
     formIssue?: boolean
     /** Health data: it stays on the device unless the member agreed to use it (app/ai_routine/weights). */
     pain?: boolean
+    /** The weight was copied from an earlier set, not typed here (utils/weightCarry). Never sent to the server. */
+    carried?: boolean
+}
+
+/** The set completed most recently, and when. */
+export interface LastSet {
+    key: string
+    at: number
 }
 
 /** Rest timer persisted as absolute times so a refresh or background tab keeps it. */
@@ -38,6 +46,9 @@ export interface PlayerProgress {
     actuals: Record<string, ActualSet>
     startedAt: number
     rest: RestTimerState | null
+    /** Time away in the middle of the workout, which does not count as training. */
+    awayMs?: number
+    last?: LastSet
     /** Load suggestions and condition answers of this workout; read with parseWeightProgress. */
     weights?: unknown
 }
@@ -84,6 +95,7 @@ function parseActual(value: unknown): ActualSet | null {
         ...(typeof rir === "number" && Number.isInteger(rir) && rir >= 0 && rir <= MAX_RIR ? { rir } : {}),
         ...(value.formIssue === true ? { formIssue: true } : {}),
         ...(value.pain === true ? { pain: true } : {}),
+        ...(value.carried === true ? { carried: true } : {}),
     }
 }
 
@@ -104,7 +116,17 @@ export function parsePlayerProgress(raw: string | null, now: number = Date.now()
     if (isRecord(data.rest) && typeof data.rest.endsAt === "number") {
         rest = { endsAt: data.rest.endsAt, pausedAt: typeof data.rest.pausedAt === "number" ? data.rest.pausedAt : null }
     }
-    return { routineId: data.routineId, checkedSets, actuals, startedAt, rest, ...(isRecord(data.weights) ? { weights: data.weights } : {}) }
+    const { awayMs, last } = data
+    return {
+        routineId: data.routineId,
+        checkedSets,
+        actuals,
+        startedAt,
+        rest,
+        ...(typeof awayMs === "number" && Number.isFinite(awayMs) && awayMs > 0 ? { awayMs } : {}),
+        ...(isRecord(last) && typeof last.key === "string" && typeof last.at === "number" ? { last: { key: last.key, at: last.at } } : {}),
+        ...(isRecord(data.weights) ? { weights: data.weights } : {}),
+    }
 }
 
 export function readPlayerProgress(): PlayerProgress | null {
@@ -141,6 +163,7 @@ export interface UnfinishedWorkout {
     doneSets: number
     totalSets: number
     title: string
+    startedAt: number
 }
 
 /**
@@ -158,7 +181,14 @@ export function evaluateUnfinishedWorkout(
     const totalSets = totalSetCount(routine)
     const doneSets = progress.checkedSets.length
     if (doneSets === 0 || totalSets === 0) return null
-    return { routine, routineId, doneSets: Math.min(doneSets, totalSets), totalSets, title: routine.summaryTitle?.trim() || "오늘의 루틴" }
+    return {
+        routine,
+        routineId,
+        doneSets: Math.min(doneSets, totalSets),
+        totalSets,
+        title: routine.summaryTitle?.trim() || "오늘의 루틴",
+        startedAt: progress.startedAt,
+    }
 }
 
 export function readUnfinishedWorkout(): UnfinishedWorkout | null {
@@ -195,7 +225,7 @@ export function writeActiveRoutine(draft: RoutineDraft, options: { finalId?: str
 
 /**
  * Removes everything that belongs to the finished (or discarded) workout.
- * Keeps a failed save: it may belong to an older workout; callers clear it with clearFailedSave().
+ * Keeps a failed save: it may belong to an older workout; callers end it with settleFailedSave() (accountScopedStorage).
  */
 export function clearWorkoutStorage(): void {
     const s = storage()

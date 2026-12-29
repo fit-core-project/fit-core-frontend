@@ -128,6 +128,7 @@ class FakeElement extends FakeNode {
     namespaceURI = "http://www.w3.org/1999/xhtml"
     type = "text"
     value = ""
+    checked = false
     defaultValue = ""
     options: FakeElement[] = []
     style: Record<string, unknown> & { setProperty: () => void } = { setProperty: () => {} }
@@ -149,6 +150,11 @@ class FakeElement extends FakeNode {
     }
     focus() {
         this.ownerDocument!.focused = this
+    }
+    /** Only `[name="value"]`. */
+    querySelector(selector: string) {
+        const [, name, value] = /^\[([\w-]+)="([^"]*)"\]$/.exec(selector)!
+        return walk(this).find((el) => el.getAttribute(name) === value) ?? null
     }
     scrollIntoView() {}
     scrollTo() {}
@@ -350,6 +356,32 @@ export async function press(name: string, times = 1) {
     await settle()
 }
 
+/** Presses a submit button. A browser tells the form around it, not the button. */
+export async function submit(name?: string, times = 1) {
+    if (name === undefined) return submitSingleForm()
+    const el = button(name)
+    if (el.disabled) throw new Error(`"${name}" is disabled on: ${text()}`)
+    let form: FakeNode | null = el
+    while (form && form.nodeName !== "FORM") form = form.parentNode
+    if (!form) throw new Error(`"${name}" is in no form`)
+    await act(async () => {
+        for (let i = 0; i < times; i++) dispatch(form, "submit")
+    })
+    await settle()
+}
+
+/** Ticks the one box whose label contains `label`, or takes the tick away. */
+export async function tick(label: string, checked = true) {
+    const found = walk(page.body).filter((el) => el.nodeName === "LABEL" && el.textContent.includes(label))
+    const box = found.length === 1 ? walk(found[0]).find((el) => el.type === "checkbox") : undefined
+    if (!box || box.disabled) throw new Error(`no box "${label}" on: ${text()}`)
+    await act(async () => {
+        box.checked = checked
+        dispatch(box, "click")
+    })
+    await settle()
+}
+
 export async function type(id: string, value: string) {
     const el = page.getElementById(id)
     if (!el || el.disabled) throw new Error(`cannot type into ${id} on: ${text()}`)
@@ -365,4 +397,33 @@ export async function typeInto(label: string, value: string) {
     await type(found!.getAttribute("for")!, value)
 }
 
+/** A checkbox inside its label. */
+export async function check(label: string, on = true) {
+    const found = walk(page.body).filter((el) => el.nodeName === "LABEL" && el.textContent.startsWith(label) && !isHidden(el))
+    const box = found.length === 1 ? walk(found[0]).find((el) => el.nodeName === "INPUT") : undefined
+    if (!box) throw new Error(`${found.length} checkboxes "${label}" on: ${text()}`)
+    await act(async () => {
+        Object.assign(box, { checked: on })
+        dispatch(box, "click")
+    })
+    await settle()
+}
+
+/** The one form on the page, as its submit button or Enter would send it. */
+async function submitSingleForm() {
+    const forms = walk(page.body).filter((el) => el.nodeName === "FORM")
+    if (forms.length !== 1) throw new Error(`${forms.length} forms on: ${text()}`)
+    await act(async () => dispatch(forms[0], "submit"))
+    await settle()
+}
+
+const details = (label: string) => walk(page.body).find((el) => el.nodeName === "DETAILS" && el.textContent.startsWith(label))!
+export const isUnfolded = (label: string) => details(label).getAttribute("open") !== null
+export async function fold(label: string, open: boolean) {
+    await act(async () => dispatch(Object.assign(details(label), { open }), "toggle"))
+}
+
+export const focusedField = () => (page.activeElement as unknown as { name?: string }).name
 export const fieldValue = (id: string) => page.getElementById(id)!.value
+export const valueOf = (label: string) =>
+    fieldValue(walk(page.body).find((el) => el.nodeName === "LABEL" && el.textContent.startsWith(label))!.getAttribute("for")!)

@@ -3,6 +3,7 @@
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from "react"
 import type { RoutineBlock } from "@/types/routine"
 import type { ActualSet } from "@/utils/activeWorkout"
+import { withWeight } from "@/utils/weightCarry"
 import { actualFor, setKey } from "@/utils/workoutSets"
 import weightApi from "./weightApi"
 import { type ConditionAnswers, isSameLoad, type RecommendRequest, type WeightHint, type WeightProgress, weightViewFor, withCondition } from "./weightSession"
@@ -63,7 +64,7 @@ export function useWeightRecommendation(input: Input) {
 
     const keepHint = (hint: WeightHint) => setProgress((prev) => ({ ...prev, hints: { ...prev.hints, [key]: hint } }))
     const setLoad = (weightKg: number | null) =>
-        setActuals((prev) => ({ ...prev, [key]: { ...actualFor(prev, blocks[blockIndex], blockIndex, setIndex), weightKg } }))
+        setActuals((prev) => ({ ...prev, [key]: withWeight(actualFor(prev, blocks[blockIndex], blockIndex, setIndex), weightKg) }))
 
     const current = view.kind === "hint" ? view.hint : null
     const currentKg = blocks[blockIndex] ? actualFor(actuals, blocks[blockIndex], blockIndex, setIndex).weightKg : null

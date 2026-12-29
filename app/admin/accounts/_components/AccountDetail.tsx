@@ -6,6 +6,7 @@ import { Button, Notice, Section, Surface } from "@/components/ui"
 import { decodeSession } from "@/app/trainer/session"
 import { useAuthStore } from "@/store/authStore"
 import { shownAccount, useAccess, useFocusTarget, useRemote } from "../_lib/accessSession"
+import { endingLinks } from "../_lib/consoleModel"
 import { changeRoleAs } from "../_lib/roleChange"
 import { TrainerAdminError, toTrainerAdminError, type AccountLink, type AccountSummary, type ActionResult } from "../_lib/trainerAdminApi"
 import trainerAdminApi from "../_lib/trainerAdminClient"
@@ -30,6 +31,7 @@ import {
 } from "../_lib/trainerAdminModel"
 import AuditLogList from "./AuditLogList"
 import CapacitySection from "./CapacitySection"
+import CreditSection from "./CreditSection"
 import { useDecision, type DecisionInput } from "./DecisionSheet"
 import { Facts, OutcomeNotice, RemoteSection, type Outcome } from "./parts"
 
@@ -38,9 +40,11 @@ type AccountDetailProps = {
     summary: AccountSummary
     /** `changed` is true when a decision was sent, so the list behind may be out of date. */
     onBack: (changed: boolean) => void
+    /** The list that the account was opened from. */
+    backLabel?: string
 }
 
-export default function AccountDetail({ summary, onBack }: AccountDetailProps) {
+export default function AccountDetail({ summary, onBack, backLabel = "계정 목록" }: AccountDetailProps) {
     const { accountId } = summary
     /** The login that opened this screen. A role change is sent only while requests still run as it. */
     const token = useAuthStore((state) => state.token)
@@ -81,12 +85,13 @@ export default function AccountDetail({ summary, onBack }: AccountDetailProps) {
             : trainerAdminApi.restoreAccount(accountId, reasonCode, restoreTrainer)
     }
 
-    const decide = (account: AccountSummary, kind: DecisionKind) =>
+    const decide = (account: AccountSummary, links: AccountLink[] | null, kind: DecisionKind) =>
         ask({
             kind,
             targetLabel: `${accountName(account)} (${account.maskedEmail ?? "이메일 비공개"})`,
             currentRole: account.role,
             trainerRestore: kind === "restore" ? trainerRestore(actor, account) : undefined,
+            endingLinks: kind === "restore" ? undefined : endingLinks(links),
             submit: async (input) => {
                 try {
                     const result = await send(account, kind, input)
@@ -110,7 +115,7 @@ export default function AccountDetail({ summary, onBack }: AccountDetailProps) {
                     icon={<ArrowLeft className="size-4" aria-hidden />}
                     onClick={() => onBack(decisions > 0)}
                 >
-                    계정 목록
+                    {backLabel}
                 </Button>
                 <h2 ref={headingRef} tabIndex={-1} className="mt-2 text-title font-bold text-ink">
                     계정 상세
@@ -125,11 +130,14 @@ export default function AccountDetail({ summary, onBack }: AccountDetailProps) {
                 <>
                     <Surface className="flex flex-col gap-5">
                         <AccountFacts account={shown.account} />
-                        <AccountActions actor={actor} account={shown.account} onDecide={(kind) => decide(shown.account, kind)} />
+                        <AccountActions actor={actor} account={shown.account} onDecide={(kind) => decide(shown.account, shown.links, kind)} />
                     </Surface>
 
                     {shown.account.role === "TRAINER" && (
-                        <CapacitySection key={decisions} accountId={accountId} editable={canEditCapacity(shown.account)} />
+                        <div key={decisions} className="grid gap-6 lg:grid-cols-2 lg:items-start">
+                            <CapacitySection accountId={accountId} editable={canEditCapacity(shown.account)} />
+                            <CreditSection actor={actor} trainerId={accountId} trainerName={accountName(shown.account)} />
+                        </div>
                     )}
 
                     <Section title="연결 현황">

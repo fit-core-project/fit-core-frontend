@@ -18,8 +18,10 @@ export default function AdminAccountsLayout({ children }: { children: React.Reac
             <AdminBackLink />
             <h1 className="page-title mb-5 mt-1">회원·계정 관리</h1>
             <AccessGate requireAdmin>
-                <AdminNav />
-                {children}
+                <div className="lg:grid lg:grid-cols-[12rem_minmax(0,1fr)] lg:gap-10">
+                    <AdminNav />
+                    <div className="min-w-0">{children}</div>
+                </div>
             </AccessGate>
         </main>
     )

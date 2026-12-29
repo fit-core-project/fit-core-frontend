@@ -255,10 +255,10 @@ describe("after a 401", () => {
         expect([tab.login().token, toast.error.mock.calls]).toEqual([token, []])
     })
 
-    it("does not renew for a readiness check that an older server answers with 401", async () => {
+    it.each(["/api/v1/ai/readiness", "/api/v1/auth/mode"])("does not renew or sign out for %s, which an older server answers with 401", async (url) => {
         refuseToken()
-        await failure(api.get("/api/v1/ai/readiness"))
-        expect([refreshes(), uidOf(tab.login().token)]).toEqual([0, A])
+        await failure(api.get(url))
+        expect([refreshes(), uidOf(tab.login().token), toast.error.mock.calls]).toEqual([0, A, []])
     })
 
     it("treats a login from before as always: signed out at the first 401", async () => {

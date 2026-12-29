@@ -47,7 +47,7 @@ export const GUIDE_SCREENS: ReadonlyMap<string, string> = new Map([
     ["/ai_quicklog", "AI 빠른 기록"],
     ["/ai_supplement", "AI 영양제"],
     ["/ai_routine", "AI 루틴"],
-    ["/ai-budget", "AI 이용 횟수"],
+    ["/ai-budget", "AI 이용 상태"],
 ])
 
 /** null: this build has no such screen for a trainer, so nothing may link to it. */

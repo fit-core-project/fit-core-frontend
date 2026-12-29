@@ -9,6 +9,7 @@ import { PLAYER_PATH } from "@/utils/routinePlay"
 import { Button, ButtonLink, Notice, Section, Sheet, Surface, TextField } from "@/components/ui"
 import trainerApi from "./api"
 import type { InvitePreview } from "./contract"
+import { RoutineInbox } from "./desk/RoutineInbox"
 import { classifyTrainerError, trainerErrorMessage } from "./errors"
 import { formatKstDateTime, INVITE_CODE_MAX_LENGTH, normalizeInviteCode } from "./format"
 import { INITIAL_MEMBER_FLOW, memberFlowReducer } from "./memberFlow"
@@ -121,6 +122,7 @@ export function MemberPanel({ accountId, onForbidden }: { accountId: string; onF
     return (
         <div className="page-grid">
             <div ref={stepRef} tabIndex={-1} className="page-stack outline-none">
+                <RoutineInbox accountId={accountId} />
                 {approvalNeeded && flow.step === "enter" && <ApprovalNeededNotice />}
 
                 {flow.step === "enter" && (

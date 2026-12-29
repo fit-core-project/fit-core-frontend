@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react"
 import { useFocusTarget, useRemote } from "../_lib/accessSession"
+import { auditActionLabel } from "../_lib/consoleModel"
 import type { AuditFilter } from "../_lib/trainerAdminApi"
 import trainerAdminApi from "../_lib/trainerAdminClient"
 import {
@@ -37,7 +38,9 @@ export default function AuditLogList({ filter }: { filter: AuditFilter }) {
                     >
                         {(log) => (
                             <div className="flex flex-col gap-3">
-                                <h3 className="text-body font-bold text-ink">{labelOf(AUDIT_ACTION_LABEL, log.action)}</h3>
+                                <h3 className="break-words text-body font-bold text-ink">
+                                    {log.unknownAction ? auditActionLabel(log.unknownAction) : labelOf(AUDIT_ACTION_LABEL, log.action)}
+                                </h3>
                                 <Facts
                                     items={[
                                         ["시각", formatDateTime(log.createdAt)],

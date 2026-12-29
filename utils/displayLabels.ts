@@ -243,6 +243,8 @@ const GENERATE_ERROR_COPY: Record<GenerateErrorKind, { title: string; descriptio
     approvalRequired: { title: "회원 승인이 필요해요", description: blockCopy.approvalRequired, retryable: false },
     dailyLimit: { title: "오늘의 AI 한도에 도달했어요", description: "저장한 루틴이나 직접 만든 루틴으로 운동할 수 있어요.", retryable: false },
     paidUnavailable: { title: "AI 이용이 제한됐어요", description: "직접 루틴을 만들거나 저장한 루틴으로 운동할 수 있어요.", retryable: false },
+    trainerRequired: { title: "트레이너 연결이 필요해요", description: `${blockCopy.trainerRequired} 직접 만든 루틴으로는 지금도 운동할 수 있어요.`, retryable: false },
+    creditExhausted: { title: "지금은 AI를 쓸 수 없어요", description: `${blockCopy.creditExhausted} 직접 만든 루틴으로는 지금도 운동할 수 있어요.`, retryable: false },
     network: { title: "서버에 연결하지 못했어요", description: "인터넷 연결을 확인한 뒤 다시 시도하세요.", retryable: true },
     timeout: { title: "응답이 너무 늦어요", description: "서버가 바빠요. 잠시 뒤 다시 시도하세요.", retryable: true },
     rateLimited: { title: "요청이 너무 많아요", description: "잠시 기다린 뒤 다시 시도하세요.", retryable: true },

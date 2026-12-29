@@ -6,14 +6,18 @@ import trainerApi from "../api"
 import { formatKstDate, formatKstDateTime, INVITE_CODE_MAX_LENGTH, normalizeInviteCode } from "../format"
 import { ConfirmSheet, RefreshButton, ResourceView } from "../shared"
 import { useAccountResource } from "../useAccountResource"
+import { LeaveFacts } from "./LeaveFacts"
+import { MemberRelationships } from "./MemberRelationships"
 import membersApi, { type Membership, type MembershipStatus } from "./membersApi"
 import { ManualRecordNotice, MembershipGuide } from "./MembershipGuide"
 import { appliedMessage, endMembership, filterMemberships, STATUS_LABEL, upsertMembership } from "./membersModel"
+import relationshipsApi from "./relationshipsApi"
 import { OutcomeNotice, useMembershipAction } from "./useMembershipAction"
 
 const STATUS_NOTE: Record<MembershipStatus, string> = {
     PENDING: "트레이너가 승인하기 전에는 연결되지 않아요.",
     ACTIVE: "이 트레이너가 보낸 루틴 초대 코드를 쓸 수 있어요. 승인만으로 기록이 공유되지는 않아요. 공유는 내가 따로 골라요.",
+    PAUSED: "지금은 쉬는 중이라 공유, 코칭, PT를 쓸 수 없어요. 위의 내 트레이너에서 다시 활성으로 바꿀 수 있어요.",
     REJECTED: "다시 신청하려면 새 참여 코드가 필요해요.",
     CANCELED: "다시 신청하려면 새 참여 코드가 필요해요.",
     RELEASED: "다시 연결하려면 새 참여 코드로 신청하고 승인받아야 해요.",
@@ -36,7 +40,13 @@ const LEAVE_COPY = {
 
 export function MemberApplications({ accountId, onForbidden }: { accountId: string; onForbidden: () => void }) {
     const applications = useAccountResource(accountId, membersApi.listApplications, onForbidden)
-    const action = useMembershipAction<Leaving>(applications.reload, onForbidden)
+    /** The open connections. Without them, as on an older server, the history below still ends a connection. */
+    const relationships = useAccountResource(accountId, relationshipsApi.list)
+    const refresh = () => {
+        applications.reload()
+        relationships.reload()
+    }
+    const action = useMembershipAction<Leaving>(refresh, onForbidden)
     /** The participation code. Component state only: never storage, URL, toast or log. */
     const [input, setInput] = useState("")
     const code = normalizeInviteCode(input)
@@ -93,11 +103,15 @@ export function MemberApplications({ accountId, onForbidden }: { accountId: stri
                 onConfirm={leave}
                 onClose={action.close}
             >
+                {action.target?.kind === "release" && action.target.application.linkId !== null && (
+                    <LeaveFacts accountId={accountId} linkId={action.target.application.linkId} viewer="MEMBER" />
+                )}
                 <p className="text-body-sm text-ink">{copy.note}</p>
             </ConfirmSheet>
 
             <div className="page-stack">
                 <OutcomeNotice outcome={action.outcome} />
+                <MemberRelationships accountId={accountId} resource={relationships} onChanged={refresh} onForbidden={onForbidden} />
 
                 <Section title="트레이너에게 회원 신청">
                     <Surface>
@@ -138,6 +152,7 @@ export function MemberApplications({ accountId, onForbidden }: { accountId: stri
                                                 key={application.applicationId}
                                                 application={application}
                                                 busy={action.busy}
+                                                managed={relationships.data !== null}
                                                 onLeave={(kind) => action.ask({ kind, application })}
                                             />
                                         ))}
@@ -164,14 +179,17 @@ export function MemberApplications({ accountId, onForbidden }: { accountId: stri
 export function ApplicationRow({
     application,
     busy,
+    managed = false,
     onLeave,
 }: {
     application: Membership
     busy: boolean
+    /** 내 트레이너 above already ends the connection. One button for it is enough. */
+    managed?: boolean
     onLeave: (kind: Leaving["kind"]) => void
 }) {
     const { status, partnerAlias, createdAt } = application
-    const kind = status === "PENDING" ? "cancel" : status === "ACTIVE" ? "release" : null
+    const kind = status === "PENDING" ? "cancel" : status === "ACTIVE" && !managed ? "release" : null
     return (
         <li className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
             <div className="min-w-0 flex-1 basis-48">

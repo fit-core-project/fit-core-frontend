@@ -96,3 +96,35 @@ export function useFocusTarget<T extends HTMLElement>() {
     const focus = useCallback(() => setRequests((n) => n + 1), [])
     return [ref, focus] as const
 }
+
+const LAYER = "fitcoreAdminLayer"
+
+/**
+ * Makes the browser's back button close what is open on this page, instead of leaving the page. The history entry has the
+ * same URL and only a mark, so neither a search text nor an account id gets into the history. Closing it in another way
+ * takes the entry back.
+ */
+export function useBackToClose(open: boolean, onBack: () => void) {
+    const latest = useRef(onBack)
+    useEffect(() => {
+        latest.current = onBack
+    })
+
+    useEffect(() => {
+        const { history } = window
+        if (!open || !history) return
+        // Next.js keeps its own data in the state and reloads the page for an entry without it.
+        history.pushState({ ...history.state, [LAYER]: true }, "")
+        let popped = false
+        const onPop = () => {
+            popped = true
+            latest.current()
+        }
+        window.addEventListener("popstate", onPop)
+        return () => {
+            window.removeEventListener("popstate", onPop)
+            // After following a link the entry on top belongs to the next page.
+            if (!popped && history.state?.[LAYER]) history.back()
+        }
+    }, [open])
+}

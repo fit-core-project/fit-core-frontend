@@ -7,7 +7,7 @@ import { RoutineDraft } from "@/types/routine"
 import workoutApiClient, { WorkoutSaveRequest } from "@/lib/api/workout/workoutApiClient"
 import { redirectToLogin } from "@/lib/axios/AxiosController"
 import { accountStorage } from "@/lib/persona/storage"
-import { getKstToday } from "@/utils/date"
+import { koreanDay } from "@/utils/date"
 import { WorkoutState } from "@/types/state"
 import { toast } from "sonner"
 import type { ProgramPlayerContext } from "@/types/program"
@@ -15,11 +15,18 @@ import { readValidProgramContext } from "@/utils/programContext"
 import { lineForRoutine, ROUTE_LINE_COLOR_VAR } from "@/utils/routeLine"
 import { useSettingsStore } from "@/store/settingsStore"
 import { useAuthStore } from "@/store/authStore"
-import { normalizeAccountId, readAccountOwner, readFailedSaveFor, workoutOwnershipFor, writeOwnedFailedSave } from "@/utils/accountScopedStorage"
+import {
+    makeRoomForFailedSave,
+    normalizeAccountId,
+    readAccountOwner,
+    readFailedSaveFor,
+    settleFailedSave,
+    workoutOwnershipFor,
+    writeOwnedFailedSave,
+} from "@/utils/accountScopedStorage"
 import {
     ACTIVE_ROUTINE_KEY,
     type ActualSet,
-    clearFailedSave,
     clearPlayerProgress,
     clearWorkoutStorage,
     httpStatusOf,
@@ -36,27 +43,31 @@ import {
     actualFor,
     adjustRest,
     buildSetsPayload,
-    computeDurationMin,
+    clampReps,
     effortToRpe,
     formatWeight,
     isBodyweightSet,
+    normalizeWeightKg,
     restRemainingSec,
     setKey,
+    targetActual,
     toDisplayWeight,
     unitLabel,
 } from "@/utils/workoutSets"
+import { recarryWeights, withWeight } from "@/utils/weightCarry"
+import { clockAfterSet, type WorkoutClock, workoutDateFor, workoutDayChoice, workoutDurationMin } from "@/utils/workoutClock"
 import { getCachedRecentRecord } from "@/utils/recentRecordCache"
 import { requestOutcome } from "@/utils/requestOutcome"
 import { playRestCue, primeRestCue } from "@/utils/restCue"
 import type { RecentRecord } from "@/services/mockDataFactory"
-import { Button, EmptyState, LineBadge, Notice, Route, Sheet, Skeleton, type StationData, TextAreaField } from "@/components/ui"
+import { Button, EmptyState, LineBadge, Notice, Route, Sheet, Skeleton, type StationData, TextAreaField, ToggleChip } from "@/components/ui"
 import { decodeSession } from "@/app/trainer/session"
 import { ConditionSheet } from "../weights/ConditionSheet"
 import { useWeightRecommendation } from "../weights/useWeightRecommendation"
 import { reportResults } from "../weights/weightApi"
 import { WeightCard } from "../weights/WeightCard"
 import { buildFeedback, EMPTY_WEIGHT_PROGRESS, parseWeightProgress, type WeightProgress } from "../weights/weightSession"
-import { SetLogger } from "./SetLogger"
+import { SetLogger, type SetPreset } from "./SetLogger"
 import { useWakeLock } from "./useWakeLock"
 import { WorkoutSummaryScreen } from "./WorkoutSummaryScreen"
 import { isWorkoutSaved } from "@/utils/workoutSaveCheck"
@@ -106,6 +117,12 @@ function readJsonArray(key: string): string[] {
     }
 }
 
+/** The member's last time with this exercise, or null when there is no usable record. */
+function lastTimeOf(record: RecentRecord | null | undefined): SetPreset | null {
+    if (!record || !Number.isInteger(record.defaultReps) || record.defaultReps <= 0) return null
+    return { label: "지난번", weightKg: normalizeWeightKg(record.defaultWeight), reps: clampReps(record.defaultReps) }
+}
+
 function readDoms(): Record<string, number> {
     try {
         const value = JSON.parse(accountStorage().getItem("fitcore_doms_data") || "{}")
@@ -126,7 +143,10 @@ export default function WorkoutPlayer() {
     const [programContext, setProgramContext] = useState<ProgramPlayerContext | null>(null)
     const [checkedSets, setCheckedSets] = useState<Set<string>>(new Set())
     const [actuals, setActuals] = useState<Record<string, ActualSet>>({})
-    const [startedAt, setStartedAt] = useState<number>(0)
+    const [clock, setClock] = useState<WorkoutClock>({ startedAt: 0, awayMs: 0, last: null })
+    /** The workout began on an earlier day, and the member wants it under today. */
+    const [saveAsToday, setSaveAsToday] = useState(false)
+    const [correctionOpen, setCorrectionOpen] = useState(false)
     const [splitLabelCode, setSplitLabelCode] = useState<string | null>(null)
 
     const [rest, setRest] = useState<RestTimerState | null>(null)
@@ -198,7 +218,7 @@ export default function WorkoutPlayer() {
         }
         const currentId = routineIdOf(parsedRoutine, savedFinalId)
         const now = Date.now()
-        let restoredStart = now
+        let restoredClock: WorkoutClock = { startedAt: now, awayMs: 0, last: null }
 
         // Restore progress only when it belongs to this routine.
         const saved = parsePlayerProgress(accountStorage().getItem(PLAYER_PROGRESS_KEY), now)
@@ -207,7 +227,7 @@ export default function WorkoutPlayer() {
             setWeightProgress(parseWeightProgress(saved.weights))
             if (saved.checkedSets.length > 0) {
                 setCheckedSets(new Set(saved.checkedSets))
-                restoredStart = saved.startedAt
+                restoredClock = { startedAt: saved.startedAt, awayMs: saved.awayMs ?? 0, last: saved.last ?? null }
             }
             // A rest that ended while the page was closed ends silently.
             if (saved.rest && restRemainingSec(saved.rest, now) > 0) {
@@ -215,7 +235,7 @@ export default function WorkoutPlayer() {
                 setTimeLeft(restRemainingSec(saved.rest, now))
             }
         }
-        setStartedAt(restoredStart)
+        setClock(restoredClock)
         setProfilePain(readJsonArray("fitcore_pain_areas"))
         setRoutine(parsedRoutine)
         if (savedFinalId) setRoutineFinalId(savedFinalId)
@@ -298,11 +318,13 @@ export default function WorkoutPlayer() {
             routineId,
             checkedSets: [...checkedSets],
             actuals,
-            startedAt,
+            startedAt: clock.startedAt,
             rest,
+            ...(clock.awayMs > 0 ? { awayMs: clock.awayMs } : {}),
+            ...(clock.last ? { last: clock.last } : {}),
             ...(weightProgress === EMPTY_WEIGHT_PROGRESS ? {} : { weights: weightProgress }),
         })
-    }, [checkedSets, actuals, startedAt, rest, routine, routineId, workoutStatus, weightProgress])
+    }, [checkedSets, actuals, clock, rest, routine, routineId, workoutStatus, weightProgress])
 
     const line = useMemo(
         () => lineForRoutine(splitLabelCode, routine?.routineBlocks.flatMap((block) => block.primaryMuscles ?? []) ?? []),
@@ -381,27 +403,19 @@ export default function WorkoutPlayer() {
     const toggleSet = (blockIndex: number, setArrayIndex: number, restSec: number) => {
         const key = setKey(blockIndex, setArrayIndex)
         const next = new Set(checkedSets)
+        const block = blocks[blockIndex]
         if (next.has(key)) {
             next.delete(key)
             setCheckedSets(next)
+            // Takes the weights back that this set had passed on.
+            setActuals(recarryWeights(block, blockIndex, next, actuals))
             return
         }
         primeRestCue()
-        const block = blocks[blockIndex]
-        const actual = actualFor(actuals, block, blockIndex, setArrayIndex)
-        const nextActuals = { ...actuals, [key]: actual }
-        // Carry an adjusted weight forward to later untouched sets that had the same target.
-        const target = block.prescription[setArrayIndex]?.targetWeightKg ?? null
-        block.prescription.forEach((set, si) => {
-            const laterKey = setKey(blockIndex, si)
-            if (si <= setArrayIndex || next.has(laterKey) || nextActuals[laterKey]) return
-            if ((set.targetWeightKg ?? null) === target && actual.weightKg !== target) {
-                nextActuals[laterKey] = { weightKg: actual.weightKg, reps: actualFor({}, block, blockIndex, si).reps }
-            }
-        })
         next.add(key)
-        setActuals(nextActuals)
         setCheckedSets(next)
+        setActuals(recarryWeights(block, blockIndex, next, actuals))
+        setClock(clockAfterSet(clock, key, checkedSets.size))
         if (next.size >= totalSets) {
             setRest(null)
             return
@@ -457,14 +471,15 @@ export default function WorkoutPlayer() {
         }
 
         const finalWorkoutData: WorkoutSaveRequest = {
-            workoutDate: getKstToday(),
+            // Fixed here with the length: a retry sends the same record, and the check for it compares both.
+            workoutDate: workoutDateFor(clock.startedAt, saveAsToday),
             splitLabel: routineTitle,
             sourceRoutineFinalId: validProgramContext?.routineFinalId ?? routineFinalId,
             ...(validProgramContext
                 ? { programId: validProgramContext.programId, programItemId: validProgramContext.programItemId }
                 : {}),
             timeAvailableMin: routine.totalEstimatedTime,
-            durationMin: computeDurationMin(startedAt || Date.now()),
+            durationMin: workoutDurationMin(clock),
             readinessLevel: "normal",
             currentPainAreas: readJsonArray("fitcore_pain_areas"),
             currentDoms,
@@ -493,9 +508,8 @@ export default function WorkoutPlayer() {
             programId: contextSnapshot?.programId ?? null,
             failedAt: Date.now(),
         }
-        // Don't clobber an older, unrelated failed save unless this one actually fails.
-        const existing = readFailedSave()
-        const ownsSlot = !existing || existing.routineId === routineId
+        // An older failed save of another workout waits behind this one. It is never overwritten.
+        const ownsSlot = makeRoomForFailedSave(routineId)
         if (ownsSlot) writeOwnedFailedSave({ ...failedEntry, reason: "network" }, ownerSub)
         // Wait briefly for the previous PRs; a slow or failed lookup only hides the PR section.
         const priorPrsPromise = priorPrsRef.current ?? Promise.resolve(null)
@@ -514,7 +528,7 @@ export default function WorkoutPlayer() {
             const redirectToProgram = contextSnapshot?.programId
             stopPersistingRef.current = true
             clearWorkoutStorage()
-            if (ownsSlot) clearFailedSave()
+            if (ownsSlot) settleFailedSave()
             pendingProgramContext.current = null
             setProgramContext(null)
             setDoneHref(redirectToProgram ? `/workout/programs/${redirectToProgram}` : "/workout")
@@ -525,7 +539,7 @@ export default function WorkoutPlayer() {
         } catch (err) {
             console.error("[player] POST /api/workouts failed:", err)
             const isAuth = httpStatusOf(err) === 401
-            writeOwnedFailedSave({ ...failedEntry, reason: isAuth ? "auth" : "network" }, ownerSub)
+            if (ownsSlot) writeOwnedFailedSave({ ...failedEntry, reason: isAuth ? "auth" : "network" }, ownerSub)
             setFailReason(isAuth ? "auth" : !sent ? "unchecked" : requestOutcome(err) === "refused" ? "refused" : "unknown")
             setWorkoutStatus("saveFailed")
         } finally {
@@ -548,7 +562,7 @@ export default function WorkoutPlayer() {
     const handleDiscardWorkout = () => {
         stopPersistingRef.current = true
         clearWorkoutStorage()
-        if (readFailedSave()?.routineId === routineId) clearFailedSave()
+        if (readFailedSave()?.routineId === routineId) settleFailedSave()
         router.push("/workout")
     }
 
@@ -625,7 +639,45 @@ export default function WorkoutPlayer() {
         )
     }
 
+    const lastSet = (() => {
+        if (!clock.last || !checkedSets.has(clock.last.key)) return null
+        const [blockIndex, setIndex] = clock.last.key.split("-").map(Number)
+        const block = blocks[blockIndex]
+        return block?.prescription[setIndex] ? { key: clock.last.key, block, blockIndex, setIndex, actual: actualFor(actuals, block, blockIndex, setIndex) } : null
+    })()
+    const presetsFor = (blockIndex: number, setIndex: number): SetPreset[] => {
+        const target = { label: "목표", ...targetActual(blocks[blockIndex], setIndex) }
+        const lastTime = lastTimeOf(recentRecords[blocks[blockIndex].exerciseId])
+        return lastTime && (lastTime.weightKg !== target.weightKg || lastTime.reps !== target.reps) ? [lastTime, target] : [target]
+    }
+    const correctionSheet = lastSet && correctionOpen && (
+        <Sheet
+            open
+            onClose={() => setCorrectionOpen(false)}
+            title="방금 한 세트 고치기"
+            description={`${lastSet.block.exerciseName} ${lastSet.setIndex + 1}세트`}
+            footer={
+                <Button variant="primary" size="lg" block line={line} onClick={() => setCorrectionOpen(false)}>
+                    확인
+                </Button>
+            }
+        >
+            <SetLogger
+                bodyweight={isBodyweightSet(lastSet.block, lastSet.setIndex)}
+                actual={lastSet.actual}
+                unit={weightUnit}
+                line={line}
+                presets={presetsFor(lastSet.blockIndex, lastSet.setIndex)}
+                onChange={(next) =>
+                    setActuals((prev) => recarryWeights(lastSet.block, lastSet.blockIndex, checkedSets, { ...prev, [lastSet.key]: next }))
+                }
+            />
+            <p className="mt-3 text-center text-body-sm text-ink-2">고치면 바로 반영돼요. 무게를 따로 정하지 않은 다음 세트도 같이 바뀌어요.</p>
+        </Sheet>
+    )
+
     if (allSetsComplete || finishing) {
+        const days = workoutDayChoice(clock.startedAt)
         return (
             <main className="work-area absolute inset-0 flex flex-col bg-ground">
                 <div className="flex flex-1 flex-col justify-safe-center gap-6 overflow-y-auto p-6">
@@ -637,7 +689,26 @@ export default function WorkoutPlayer() {
                                 ? `${blocks.length}개 운동 · ${totalSets}세트를 모두 마쳤어요.`
                                 : `${totalSets}세트 중 ${doneCount}세트를 마쳤어요. 완료한 세트만 기록돼요.`}
                         </p>
+                        {lastSet && (
+                            <Button variant="ghost" className="-ml-3 mt-1 tabular-nums" disabled={isSaving} onClick={() => setCorrectionOpen(true)}>
+                                마지막 세트 {formatWeight(lastSet.actual.weightKg, weightUnit, isBodyweightSet(lastSet.block, lastSet.setIndex))} × {lastSet.actual.reps}회 고치기
+                            </Button>
+                        )}
                     </div>
+                    {days && (
+                        <fieldset className="flex flex-col gap-2" disabled={isSaving}>
+                            <legend className="text-title-sm font-bold text-ink">어느 날 운동으로 저장할까요?</legend>
+                            <p className="text-body-sm text-ink-2">날짜가 바뀌기 전에 시작한 운동이에요. 고르지 않으면 시작한 날로 저장해요.</p>
+                            <div className="grid grid-cols-2 gap-2">
+                                <ToggleChip pressed={!saveAsToday} line={line} className="min-h-14 tabular-nums" onClick={() => setSaveAsToday(false)}>
+                                    시작한 날 {koreanDay(days.startDay)}
+                                </ToggleChip>
+                                <ToggleChip pressed={saveAsToday} line={line} className="min-h-14 tabular-nums" onClick={() => setSaveAsToday(true)}>
+                                    오늘 {koreanDay(days.today)}
+                                </ToggleChip>
+                            </div>
+                        </fieldset>
+                    )}
                     <TextAreaField
                         label="메모"
                         optional
@@ -674,6 +745,7 @@ export default function WorkoutPlayer() {
                         </Button>
                     )}
                 </div>
+                {correctionSheet}
             </main>
         )
     }
@@ -710,7 +782,10 @@ export default function WorkoutPlayer() {
         const set = block.prescription[currentSetIndex]
         const bodyweight = isBodyweightSet(block, currentSetIndex)
         const actual = actualFor(actuals, block, bi, currentSetIndex)
-        const record = recentRecords[block.exerciseId]
+        const lastTime = lastTimeOf(recentRecords[block.exerciseId])
+        const lastTimeText = lastTime && `지난번 ${formatWeight(lastTime.weightKg, weightUnit, block.equipmentType === "BODYWEIGHT")} × ${lastTime.reps}회`
+        // A record without a weight says nothing about the weight, so only its reps are taken.
+        const asLastTime = lastTime && (lastTime.weightKg === null ? { ...actual, reps: lastTime.reps } : withWeight({ ...actual, reps: lastTime.reps }, lastTime.weightKg))
         const setActual = (next: ActualSet) => setActuals((prev) => ({ ...prev, [setKey(bi, currentSetIndex)]: next }))
         // Signed out there is nobody to ask for; a mark for pain still stops the exercise.
         const weightCard = (weightAccountId || suggestion.view.kind === "pain") && (
@@ -735,11 +810,14 @@ export default function WorkoutPlayer() {
                             {restRunning ? "다음 " : ""}세트 {currentSetIndex + 1}
                             <span className="font-normal text-ink-2"> / {block.prescription.length}</span>
                         </p>
-                        {record && Number.isInteger(record.defaultReps) && record.defaultReps > 0 && (
-                            <p className="text-body-sm text-ink-2 tabular-nums">
-                                지난번 {formatWeight(record.defaultWeight > 0 ? record.defaultWeight : null, weightUnit, block.equipmentType === "BODYWEIGHT")} × {record.defaultReps}회
-                            </p>
-                        )}
+                        {asLastTime &&
+                            (asLastTime.weightKg === actual.weightKg && asLastTime.reps === actual.reps ? (
+                                <p className="text-body-sm text-ink-2 tabular-nums">{lastTimeText}</p>
+                            ) : (
+                                <Button className="tabular-nums" onClick={() => setActual(asLastTime)}>
+                                    {lastTimeText} 적용
+                                </Button>
+                            ))}
                     </div>
                     {restRunning ? (
                         <div className="rounded-panel bg-tint px-4 py-3 sm:px-6 sm:py-5">
@@ -776,11 +854,26 @@ export default function WorkoutPlayer() {
                                     {formatWeight(actual.weightKg, weightUnit, bodyweight)} × {actual.reps}회
                                 </span>
                             </p>
+                            {lastSet && (
+                                <Button variant="ghost" block className="mt-2 tabular-nums" onClick={() => setCorrectionOpen(true)}>
+                                    방금 {lastSet.blockIndex === bi ? "" : `${lastSet.block.exerciseName} `}
+                                    {lastSet.setIndex + 1}세트 {formatWeight(lastSet.actual.weightKg, weightUnit, isBodyweightSet(lastSet.block, lastSet.setIndex))} × {lastSet.actual.reps}회 고치기
+                                </Button>
+                            )}
                         </div>
                     ) : (
                         <div className="flex flex-col gap-3">
                             {weightCard}
-                            <SetLogger bodyweight={bodyweight} actual={actual} unit={weightUnit} line={line} onChange={setActual} />
+                            <SetLogger
+                                // Not the bare set key: the weight card next to it already has that one.
+                                key={`log-${setKey(bi, currentSetIndex)}`}
+                                bodyweight={bodyweight}
+                                actual={actual}
+                                unit={weightUnit}
+                                line={line}
+                                presets={presetsFor(bi, currentSetIndex)}
+                                onChange={setActual}
+                            />
                             <p className="text-center text-body-sm text-ink-2 tabular-nums">
                                 목표 {formatWeight(set.targetWeightKg, weightUnit, bodyweight)} × {set.targetReps}회
                                 {Number.isFinite(set.targetRir) && ` · 여유 ${set.targetRir}회`}
@@ -924,6 +1017,8 @@ export default function WorkoutPlayer() {
                     </Button>
                 </div>
             </footer>
+
+            {correctionSheet}
 
             {conditionOpen && (
                 <ConditionSheet

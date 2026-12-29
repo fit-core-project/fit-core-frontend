@@ -2,7 +2,7 @@
 
 import { useCallback, useState, type FormEvent } from "react"
 import { Button, Surface, Tag, TextField, ToggleChip } from "@/components/ui"
-import { useAccess, useFocusTarget, useRemote } from "../_lib/accessSession"
+import { useAccess, useBackToClose, useFocusTarget, useRemote } from "../_lib/accessSession"
 import { ROLES, type AccountSearch, type AccountSummary } from "../_lib/trainerAdminApi"
 import trainerAdminApi from "../_lib/trainerAdminClient"
 import {
@@ -43,18 +43,15 @@ export default function AccountsPanel() {
     const { remote, reload } = useRemote(load)
     const [resultsRef, focusResults] = useFocusTarget<HTMLHeadingElement>()
 
-    if (opened) {
-        return (
-            <AccountDetail
-                summary={opened}
-                onBack={(changed) => {
-                    setOpened(null)
-                    if (changed) reload()
-                    focusResults()
-                }}
-            />
-        )
+    const close = (changed: boolean) => {
+        setOpened(null)
+        if (changed) reload()
+        focusResults()
     }
+    // The browser does not say what was changed in the detail, so the list is loaded again.
+    useBackToClose(opened !== null, () => close(true))
+
+    if (opened) return <AccountDetail summary={opened} onBack={close} />
 
     const edit = (patch: Partial<QueryDraft>) => {
         setDraft((previous) => ({ ...previous, ...patch }))

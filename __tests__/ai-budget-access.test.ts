@@ -27,10 +27,10 @@ describe("budget requests", () => {
     const login = (sub: string) => {
         stored = JSON.stringify({ state: { token: `${encode({ alg: "none" })}.${encode({ sub, auth: "ROLE_ADMIN" })}.sig` } })
     }
-    const answer = (role: string, onRequest: (url: string) => void = () => {}) =>
+    const answer = (role: string, onRequest: (url: string) => void = () => {}, owner: unknown = undefined) =>
         get.mockImplementation(async (url: string) => {
             onRequest(url)
-            if (url === ME) return { role, applicationStatus: "NONE" }
+            if (url === ME) return { role, applicationStatus: "NONE", owner }
             return url === ADMIN_URL ? adminAnswer() : memberAnswer()
         })
     const signal = () => new AbortController().signal
@@ -42,18 +42,31 @@ describe("budget requests", () => {
     })
     afterEach(() => vi.unstubAllGlobals())
 
-    it.each(["MEMBER", "TRAINER", "ADMIN"])("asks for the role, then for a %s's own allowance, and stores nothing", async (role) => {
+    it.each([
+        // A server from before the shared credit still sends a member all five.
+        ["MEMBER", 0],
+        ["TRAINER", 5],
+        ["ADMIN", 5],
+    ])("asks for the role, then for a %s's own allowance, keeps %i counts of it and stores nothing", async (role, counts) => {
         answer(role)
-        expect((await loadMemberBudget(ACCOUNT_A, signal()))?.limits).toHaveLength(5)
+        const budget = await loadMemberBudget(ACCOUNT_A, signal())
+        expect([budget?.limits.length, budget?.showsCounts ?? false]).toEqual([counts, counts > 0])
+        expect(budget?.availability).toMatchObject({ DIET: "available", WORKOUT: "closed" })
         expect(requested()).toEqual([ME, MEMBER_URL])
         expect(setItem).not.toHaveBeenCalled()
     })
 
     it("gives the whole budget to the owner", async () => {
-        answer("ADMIN")
+        answer("ADMIN", undefined, true)
         expect((await loadAdminBudget(ACCOUNT_A, signal()))?.state).toBe("OK")
         expect(requested()).toEqual([ME, ADMIN_URL])
         expect(setItem).not.toHaveBeenCalled()
+    })
+
+    it.each([false, undefined, null, "true", 1])("asks for no amount for an admin with owner %j", async (owner) => {
+        answer("ADMIN", undefined, owner)
+        expect(await loadAdminBudget(ACCOUNT_A, signal())).toBeNull()
+        expect(requested()).toEqual([ME])
     })
 
     it.each(["MEMBER", "TRAINER"])("does not request the whole budget for a %s, whatever the token claims", async (role) => {

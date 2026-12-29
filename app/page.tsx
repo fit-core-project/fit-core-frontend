@@ -1,12 +1,12 @@
 "use client"
 
 import { useState } from "react"
-import Link from "next/link"
-import Image from "next/image"
 import { useRouter } from "next/navigation"
-import { CalendarDays, ChevronRight } from "lucide-react"
+import { CalendarDays } from "lucide-react"
+import ActiveSharesNote from "@/app/components/ActiveSharesNote"
 import TodayWorkoutCard from "@/app/components/TodayWorkoutCard"
 import CoachInsightCard from "@/app/components/CoachInsightCard"
+import DietDraftNotice from "@/app/components/DietDraftNotice"
 import DietSummaryCard from "@/app/components/DietSummaryCard"
 import ManualEntryModal from "@/app/my/nutrition/ManualEntryModal"
 import { getKstToday } from "@/utils/date"
@@ -44,6 +44,7 @@ export default function HomePage() {
                     {token && <CoachInsightCard />}
                 </div>
                 <div className="page-stack">
+                    {token && <DietDraftNotice />}
                     {token && (
                         <DietSummaryCard
                             showDetails={false}
@@ -52,22 +53,7 @@ export default function HomePage() {
                             refreshKey={dietRefreshKey}
                         />
                     )}
-
-                    <Link href="/ai_supplement" className="flex min-h-20 items-center gap-4 rounded-panel bg-tint p-5 hover:bg-[#dfe8ff]">
-                        <Image
-                            src="/images/supplements.webp"
-                            unoptimized
-                            alt=""
-                            width={64}
-                            height={64}
-                            className="size-16 shrink-0 mix-blend-multiply"
-                        />
-                        <span className="min-w-0 flex-1">
-                            <span className="block text-body font-bold text-ink">영양제 코치</span>
-                            <span className="block text-body-sm text-ink-2">복용 전 주의사항과 조합을 확인해요.</span>
-                        </span>
-                        <ChevronRight className="size-5 shrink-0 text-ink-3" aria-hidden />
-                    </Link>
+                    {token && <ActiveSharesNote />}
                     {!token && (
                         <section className="page-stack">
                             <h2 className="text-title font-bold">운동부터 식단까지 한곳에서</h2>

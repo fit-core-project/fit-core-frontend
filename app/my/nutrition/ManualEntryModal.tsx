@@ -8,9 +8,10 @@ import { DietSaveCheck, useDietSave, type DietSaveResult } from "@/app/component
 import dietApiClient from "@/lib/api/diet/dietApiClient"
 import type { DietLogRequest, DietLogResponse } from "@/types/project"
 import { mealLabel } from "@/utils/displayLabels"
-import { getKstToday } from "@/utils/date"
+import { getKstToday, koreanDay } from "@/utils/date"
+import { clearDietDraft, isFormTyped, readFormDraft, writeFormDraft } from "@/utils/dietDraftStorage"
 import { dailyTotalsLabel } from "@/utils/nutritionGoal"
-import { Button, Sheet, TextField, ToggleChip } from "@/components/ui"
+import { Button, Notice, Sheet, TextField, ToggleChip } from "@/components/ui"
 
 interface Props {
     onClose: () => void
@@ -35,21 +36,29 @@ function computePreviewKcal(protein: string, carbs: string, fat: string): number
 
 export default function ManualEntryModal({ onClose, onSaved, editItem, defaultDate }: Props) {
     const isEdit = !!editItem
-    const [foodName, setFoodName] = useState(editItem?.foodName ?? "")
-    const [mealType, setMealType] = useState(editItem?.mealType ?? "")
+    // Opens only after a tap, so the device may be read on the first render.
+    const [kept] = useState(() => (editItem ? null : readFormDraft()))
+    const openedFor = defaultDate ?? getKstToday()
+    // "오늘" takes up what was typed before midnight, with its own day. A past day the user chose takes only its own.
+    const typedBefore = kept && isFormTyped(kept.fields) && (kept.logDate === openedFor || openedFor === getKstToday()) ? kept : null
+    const [resumed, setResumed] = useState(typedBefore !== null)
+    const [logDate, setLogDate] = useState(editItem?.logDate ?? typedBefore?.logDate ?? openedFor)
+    const start = typedBefore?.fields
+    const [foodName, setFoodName] = useState(editItem?.foodName ?? start?.foodName ?? "")
+    const [mealType, setMealType] = useState(editItem?.mealType ?? start?.mealType ?? "")
     const [loggedAt, setLoggedAt] = useState(() =>
-        editItem?.loggedAt ? editItem.loggedAt.slice(11, 16) : getKstTime()
+        editItem?.loggedAt ? editItem.loggedAt.slice(11, 16) : (start?.loggedAt ?? getKstTime())
     )
-    const [amountRaw, setAmountRaw] = useState(editItem?.amountRaw ?? "")
-    const [amountG, setAmountG] = useState(editItem?.amountG != null ? String(editItem.amountG) : "")
-    const [protein, setProtein] = useState(editItem?.proteinG != null ? String(editItem.proteinG) : "")
-    const [carbs, setCarbs] = useState(editItem?.carbsG != null ? String(editItem.carbsG) : "")
-    const [fat, setFat] = useState(editItem?.fatG != null ? String(editItem.fatG) : "")
-    const [kcal, setKcal] = useState(editItem?.kcal != null ? String(editItem.kcal) : "")
+    const [amountRaw, setAmountRaw] = useState(editItem?.amountRaw ?? start?.amountRaw ?? "")
+    const [amountG, setAmountG] = useState(editItem?.amountG != null ? String(editItem.amountG) : (start?.amountG ?? ""))
+    const [protein, setProtein] = useState(editItem?.proteinG != null ? String(editItem.proteinG) : (start?.protein ?? ""))
+    const [carbs, setCarbs] = useState(editItem?.carbsG != null ? String(editItem.carbsG) : (start?.carbs ?? ""))
+    const [fat, setFat] = useState(editItem?.fatG != null ? String(editItem.fatG) : (start?.fat ?? ""))
+    const [kcal, setKcal] = useState(editItem?.kcal != null ? String(editItem.kcal) : (start?.kcal ?? ""))
     // Edit: macro changes recompute kcal unless the user typed kcal in this edit.
     const [kcalTouched, setKcalTouched] = useState(false)
     const [isEditSaving, setIsSaving] = useState(false)
-    const dietSave = useDietSave()
+    const dietSave = useDietSave("form", kept?.unanswered)
     const { unconfirmed } = dietSave
     const isSaving = isEditSaving || dietSave.isSaving
     const [validationMsg, setValidationMsg] = useState("")
@@ -59,6 +68,28 @@ export default function ManualEntryModal({ onClose, onSaved, editItem, defaultDa
     useEffect(() => {
         foodNameRef.current?.focus()
     }, [])
+
+    // A tap beside the sheet closes it, so what was typed stays on the device until it is saved or cleared.
+    const wasTyped = useRef(resumed)
+    useEffect(() => {
+        if (isEdit) return
+        const fields = { foodName, mealType, loggedAt, amountRaw, amountG, protein, carbs, fat, kcal }
+        if (isFormTyped(fields)) {
+            wasTyped.current = true
+            writeFormDraft({ fields, logDate })
+        } else if (wasTyped.current) {
+            wasTyped.current = false
+            clearDietDraft("form")
+        }
+    }, [isEdit, foodName, mealType, loggedAt, amountRaw, amountG, protein, carbs, fat, kcal, logDate])
+
+    const startOver = () => {
+        for (const reset of [setFoodName, setMealType, setAmountRaw, setAmountG, setProtein, setCarbs, setFat, setKcal]) reset("")
+        setLoggedAt(getKstTime())
+        setLogDate(openedFor)
+        setResumed(false)
+        foodNameRef.current?.focus()
+    }
 
     const previewKcal = computePreviewKcal(protein, carbs, fat)
 
@@ -77,7 +108,7 @@ export default function ManualEntryModal({ onClose, onSaved, editItem, defaultDa
     const canSave = foodName.trim() !== "" && (hasMacro || hasKcal)
 
     const buildReq = (): DietLogRequest => ({
-        logDate: editItem?.logDate ?? defaultDate ?? getKstToday(),
+        logDate,
         mealType: mealType || null,
         loggedAt: loggedAt || null,
         foodName: foodName.trim(),
@@ -129,9 +160,8 @@ export default function ManualEntryModal({ onClose, onSaved, editItem, defaultDa
         onClose()
     }
 
-    /** The unanswered row may be in the list by now, so the list behind is read again. */
+    /** The unanswered row may be in the list by now, so the list behind is read again. The question itself stays open. */
     const closeUnconfirmed = () => {
-        dietSave.settle()
         onSaved()
         onClose()
     }
@@ -178,7 +208,10 @@ export default function ManualEntryModal({ onClose, onSaved, editItem, defaultDa
                     unconfirmed={unconfirmed}
                     isSaving={isSaving}
                     onCheck={dietSave.check}
-                    onAlreadySaved={closeUnconfirmed}
+                    onAlreadySaved={() => {
+                        dietSave.settle()
+                        closeUnconfirmed()
+                    }}
                     onSaveAgain={async () => finishCreate(await dietSave.saveAgain())}
                 />
             </Sheet>
@@ -195,6 +228,14 @@ export default function ManualEntryModal({ onClose, onSaved, editItem, defaultDa
                 footer={footer}
             >
                 <div className="flex flex-col gap-5">
+                    {resumed && (
+                        <Notice title="적던 내용을 불러왔어요">
+                            {logDate !== openedFor && <p>저장하면 {koreanDay(logDate)} 식단에 남아요.</p>}
+                            <Button className="mt-3" onClick={startOver}>
+                                지우고 새로 적기
+                            </Button>
+                        </Notice>
+                    )}
                     {!isEdit && (
                         <Link
                             href="/ai_quicklog"

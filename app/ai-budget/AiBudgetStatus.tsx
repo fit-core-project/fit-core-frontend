@@ -1,11 +1,11 @@
 "use client"
 
 import { Button, Notice } from "@/components/ui"
-import { ManualRecording } from "./AiBudgetCard"
+import { LockNotice, ManualRecording } from "./AiBudgetCard"
 import { closedCopy } from "./BudgetClosed"
 import { loadMemberBudget } from "./budgetApi"
-import type { BudgetFeature, MemberBudget } from "./contract"
-import { canUse, exhausted, FEATURE_LABEL, featureNames, LOCK_COPY, memberLock } from "./memberBudget"
+import { FEATURES, type BudgetFeature, type MemberBudget } from "./contract"
+import { canUse, countsOf, exhausted, FEATURE_LABEL, featureNames, memberLock, STATUS_LABEL } from "./memberBudget"
 import { useBudget, type BudgetView } from "./useBudget"
 
 export interface AiBudget {
@@ -25,7 +25,10 @@ export function useAiBudget(): AiBudget {
     return { view, reload, canUse: (...features) => view.status === "ready" && canUse(view.budget, features) }
 }
 
-/** One line of remaining counts, or that there is no limit, or why AI is locked and how to record by hand. */
+/**
+ * One line on what can be used, or why AI is locked and how to record by hand. A member reads a state; an account that may
+ * see its own counts reads them here too.
+ */
 export function AiBudgetStatus({ budget, features }: { budget: Pick<AiBudget, "view" | "reload">; features: readonly BudgetFeature[] }) {
     const { view, reload } = budget
 
@@ -52,32 +55,29 @@ export function AiBudgetStatus({ budget, features }: { budget: Pick<AiBudget, "v
     }
 
     const lock = memberLock(view.budget)
-    if (lock) {
-        return (
-            <Notice title={LOCK_COPY[lock].title}>
-                <p>{LOCK_COPY[lock].body}</p>
-                <ManualRecording features={features} />
-            </Notice>
-        )
-    }
+    if (lock) return <LockNotice budget={view.budget} lock={lock} features={features} />
 
-    const { unlimited } = view.budget
+    const { unlimited, showsCounts } = view.budget
     const used = exhausted(view.budget, features)
+    // A feature the server did not name is closed as well, but not for today only.
+    const today = !unlimited && used.every((feature) => view.budget.availability[feature] === "closed")
     // Voice needs both the primary feature and the speech allowance.
-    const left = used.includes(features[0]) ? [] : view.budget.limits.filter((item) => features.includes(item.feature) && !used.includes(item.feature))
+    const left = used.includes(features[0]) ? [] : FEATURES.filter((feature) => features.includes(feature) && !used.includes(feature))
     return (
         <>
             {used.length > 0 && (
-                <Notice title={`${unlimited ? "지금은" : "오늘은 더"} 쓸 수 없어요: ${featureNames(used)}`}>
-                    {!unlimited && <p>한국 시간 자정이 지나면 횟수가 새로 시작돼요.</p>}
+                <Notice title={`${today ? "오늘은 더" : "지금은"} 쓸 수 없어요: ${featureNames(used)}`}>
+                    {today && <p>한국 시간 자정이 지나면 {showsCounts ? "횟수가 새로 시작돼요" : "다시 쓸 수 있어요"}.</p>}
                     <ManualRecording features={used.includes(features[0]) ? [features[0]] : used} />
                 </Notice>
             )}
             {left.length > 0 && (
                 <p role="status" className="text-caption tabular-nums text-ink-2">
-                    {unlimited
-                        ? `하루 횟수 무제한: ${featureNames(left.map((item) => item.feature))}. 서비스 전체 한도와 예산은 적용돼요.`
-                        : `오늘 남은 횟수: ${left.map((item) => `${FEATURE_LABEL[item.feature]} ${item.remaining}회`).join(" · ")}`}
+                    {!showsCounts
+                        ? `${STATUS_LABEL.available}: ${featureNames(left)}`
+                        : unlimited
+                          ? `하루 횟수 무제한: ${featureNames(left)}. 서비스 전체 한도와 예산은 적용돼요.`
+                          : `오늘 남은 횟수: ${left.map((feature) => `${FEATURE_LABEL[feature]} ${countsOf(view.budget, feature)?.remaining ?? 0}회`).join(" · ")}`}
                 </p>
             )}
         </>

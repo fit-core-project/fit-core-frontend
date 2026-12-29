@@ -10,10 +10,14 @@ import type { OwnerLinkOptions } from "@/app/my/profile/ownerLink/OwnerLinkBound
  */
 const nav = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn(), pathname: "/my" }))
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
+vi.mock("next/link", () => ({
+    default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a>,
+}))
 vi.mock("next/navigation", () => ({ useRouter: () => nav, usePathname: () => nav.pathname }))
 vi.mock("sonner", () => ({ toast }))
 vi.mock("next/image", () => ({ default: () => null }))
 vi.mock("@/app/components/RoleMenu", () => ({ default: () => null }))
+vi.mock("@/app/my/profile/AnalysisConsentLink", () => ({ default: () => null }))
 
 const ME = "owner@example.invalid"
 const OTHER = "other@example.invalid"

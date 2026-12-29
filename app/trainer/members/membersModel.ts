@@ -1,5 +1,5 @@
 import { httpStatusOf } from "@/utils/activeWorkout"
-import { classifyTrainerError, INVALID_CODE_MESSAGE, type TrainerErrorKind, trainerErrorMessage } from "../errors"
+import { classifyTrainerError, errorCodeOf, INVALID_CODE_MESSAGE, type TrainerErrorKind, trainerErrorMessage } from "../errors"
 import type { Capacity, Membership, MembershipStatus } from "./membersApi"
 
 export const MEMBERS_PATH = "/trainer/members"
@@ -7,6 +7,7 @@ export const MEMBERS_PATH = "/trainer/members"
 export const STATUS_LABEL: Record<MembershipStatus, string> = {
     PENDING: "승인 대기",
     ACTIVE: "활성",
+    PAUSED: "비활성",
     REJECTED: "거절됨",
     CANCELED: "신청 취소됨",
     RELEASED: "연결 해제됨",
@@ -15,8 +16,9 @@ export const STATUS_LABEL: Record<MembershipStatus, string> = {
 const FILTERS = {
     ACTIVE: { label: "활성", statuses: ["ACTIVE"] },
     PENDING: { label: "승인 대기", statuses: ["PENDING"] },
+    PAUSED: { label: "비활성", statuses: ["PAUSED"] },
     ENDED: { label: "종료", statuses: ["REJECTED", "RELEASED", "CANCELED"] },
-    ALL: { label: "전체", statuses: ["PENDING", "ACTIVE", "REJECTED", "RELEASED", "CANCELED"] },
+    ALL: { label: "전체", statuses: ["PENDING", "ACTIVE", "PAUSED", "REJECTED", "RELEASED", "CANCELED"] },
 } satisfies Record<string, { label: string; statuses: MembershipStatus[] }>
 
 export type MemberFilter = keyof typeof FILTERS
@@ -43,7 +45,8 @@ export function upsertMembership(rows: readonly Membership[], next: Membership):
     return [next, ...rows.filter((row) => row.applicationId !== next.applicationId)]
 }
 
-export function endMembership(rows: readonly Membership[], applicationId: string, status: "CANCELED" | "RELEASED"): Membership[] {
+/** A row without its link: ended, or paused, whose link only the relationship list still names. */
+export function endMembership(rows: readonly Membership[], applicationId: string, status: "CANCELED" | "RELEASED" | "PAUSED"): Membership[] {
     return rows.map((row) => (row.applicationId === applicationId ? { ...row, status, linkId: null } : row))
 }
 
@@ -54,7 +57,18 @@ export function approvalBlock(capacity: Capacity | null): "unset" | "full" | nul
     return capacity.remaining === 0 ? "full" : null
 }
 
-export type MembershipAction = "apply" | "cancel" | "release" | "approve" | "reject" | "issueCode" | "revokeCode"
+export type MembershipAction =
+    | "apply"
+    | "cancel"
+    | "release"
+    | "approve"
+    | "reject"
+    | "issueCode"
+    | "revokeCode"
+    | "pause"
+    | "resume"
+    | "transfer"
+    | "cancelTransfer"
 
 /** The shared classifier has no 409 and would report it as a connection failure. */
 export type MembershipErrorKind = TrainerErrorKind | "conflict"
@@ -65,6 +79,7 @@ export function classifyMembershipError(error: unknown): MembershipErrorKind {
 
 const LOST_ANSWER = "응답을 확인하지 못했어요. 이미 처리됐을 수 있으니 아래 상태를 먼저 확인해 주세요."
 const ALREADY_HANDLED = "이미 처리됐거나 취소된 신청이에요. 아래 상태를 확인해 주세요."
+const NOT_CONNECTED = "연결을 찾을 수 없어요. 그 사이 끊겼을 수 있으니 아래 상태를 확인해 주세요."
 const LOST_CODE = "코드를 받지 못했어요. 이전 코드는 이미 바뀌었을 수 있으니 새 코드를 만들어 주세요."
 
 const MESSAGES: Record<MembershipAction, Partial<Record<MembershipErrorKind, string>>> = {
@@ -87,6 +102,28 @@ const MESSAGES: Record<MembershipAction, Partial<Record<MembershipErrorKind, str
     reject: { notFound: ALREADY_HANDLED, conflict: ALREADY_HANDLED, malformed: LOST_ANSWER, unavailable: LOST_ANSWER },
     issueCode: { malformed: LOST_CODE, unavailable: LOST_CODE },
     revokeCode: { unavailable: "철회됐는지 확인하지 못했어요. 다시 철회해 주세요." },
+    pause: { notFound: NOT_CONNECTED, malformed: LOST_ANSWER, unavailable: LOST_ANSWER },
+    resume: { notFound: NOT_CONNECTED, malformed: LOST_ANSWER, unavailable: LOST_ANSWER },
+    transfer: { notFound: ALREADY_HANDLED, malformed: LOST_ANSWER, unavailable: LOST_ANSWER },
+    cancelTransfer: { notFound: ALREADY_HANDLED, malformed: LOST_ANSWER, unavailable: LOST_ANSWER },
+}
+
+/** A 409 that says what is in the way (active.md section 3). The trainer is not told who the other trainer is. */
+const CONFLICTS: Partial<Record<string, Partial<Record<MembershipAction, string>> & { any: string }>> = {
+    TRAINER_MEMBER_HAS_TRAINER: {
+        any: "지금 연결된 다른 트레이너가 있어요. 먼저 그 연결을 끝내야 해요.",
+        approve:
+            "이 회원은 지금 다른 트레이너와 연결돼 있어 승인하지 못했어요. 회원이 앱의 회원 신청 화면에서 트레이너 변경에 동의하면, 그 뒤에 다시 승인해 주세요.",
+    },
+    TRAINER_CAPACITY_FULL: {
+        any: "트레이너에게 남은 자리가 없어요. 자리가 생기면 다시 시도해 주세요.",
+        approve: "남은 자리가 없어 승인하지 못했어요. 쉬는 회원을 비활성으로 바꾸거나 연결을 끊으면 자리가 생겨요.",
+    },
+    TRAINER_CAPACITY_NOT_SET: { any: "트레이너의 정원이 아직 정해지지 않아 처리하지 못했어요." },
+    TRAINER_RELATIONSHIP_ENDED: { any: "이미 끊긴 연결이에요." },
+    TRAINER_RELATIONSHIP_PAUSED: { any: "비활성 회원이에요. 회원이 직접 다시 활성으로 바꿔야 해요." },
+    TRAINER_NOTICE_CHANGED: { any: "안내 내용이 바뀌었어요. 새 안내를 읽고 다시 진행해 주세요." },
+    TRAINER_TRANSFER_CHANGED: { any: "그 사이 연결된 트레이너가 바뀌었어요. 아래 내용을 다시 확인해 주세요." },
 }
 
 export function membershipErrorMessage(action: MembershipAction, kind: MembershipErrorKind): string {
@@ -120,7 +157,8 @@ export async function settle<T>(action: MembershipAction, request: () => Promise
         if (kind === "forbidden") return { type: "forbidden" }
         const gone = GONE[action]
         if (kind === "notFound" && gone) return { type: "gone", message: gone }
-        return { type: "failed", message: membershipErrorMessage(action, kind), refresh: !NO_REFRESH.has(kind) }
+        const conflict = kind === "conflict" ? CONFLICTS[errorCodeOf(cause) ?? ""] : undefined
+        return { type: "failed", message: conflict?.[action] ?? conflict?.any ?? membershipErrorMessage(action, kind), refresh: !NO_REFRESH.has(kind) }
     }
 }
 

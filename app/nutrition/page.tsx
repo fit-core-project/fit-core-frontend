@@ -1,9 +1,11 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
+import Image from "next/image"
 import Link from "next/link"
 import NutritionOverview from "@/app/components/NutritionOverview"
-import { Plus, Sparkles } from "lucide-react"
+import DietDraftNotice from "@/app/components/DietDraftNotice"
+import { ChevronRight, History, Plus, Sparkles } from "lucide-react"
 import dietApiClient from "@/lib/api/diet/dietApiClient"
 import nutritionTargetApiClient from "@/lib/api/nutrition/nutritionTargetApiClient"
 import NutritionCalendarSection from "@/app/my/stats/NutritionCalendarSection"
@@ -134,6 +136,9 @@ export default function NutritionPage() {
             <ButtonLink href="/ai_quicklog" variant="primary" icon={<Sparkles className="size-4" aria-hidden />}>
                 말로 기록
             </ButtonLink>
+            <ButtonLink href="/ai_quicklog#repeat" variant="ghost" className="col-span-2" icon={<History className="size-4" aria-hidden />}>
+                지난 식단에서 고르기
+            </ButtonLink>
         </div>
     )
 
@@ -152,6 +157,8 @@ export default function NutritionPage() {
                     목표 수정
                 </Link>
             </div>
+
+            <DietDraftNotice className="mb-5" />
 
             <div className="page-grid">
                 <div className="page-stack">
@@ -231,6 +238,22 @@ export default function NutritionPage() {
                             </Surface>
                         )}
                     </Section>
+
+                    <Link href="/ai_supplement" className="flex min-h-20 items-center gap-4 rounded-panel bg-tint p-5 hover:bg-[#dfe8ff]">
+                        <Image
+                            src="/images/supplements.webp"
+                            unoptimized
+                            alt=""
+                            width={64}
+                            height={64}
+                            className="size-16 shrink-0 mix-blend-multiply"
+                        />
+                        <span className="min-w-0 flex-1">
+                            <span className="block text-body font-bold text-ink">영양제 코치</span>
+                            <span className="block text-body-sm text-ink-2">복용 전 주의사항과 조합을 확인해요.</span>
+                        </span>
+                        <ChevronRight className="size-5 shrink-0 text-ink-3" aria-hidden />
+                    </Link>
                 </div>
                 <div className="page-stack">
                     <section>

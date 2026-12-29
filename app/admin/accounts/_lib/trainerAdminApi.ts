@@ -39,8 +39,12 @@ export const AUDIT_ACTIONS = [
     "ACCOUNT_RESTORED",
     "MASTER_BOOTSTRAPPED",
     "MASTER_REPLACED",
+    // Named by the operations contract (09, O2), which counts every account audit action.
+    "TRAINER_GRANTED",
+    "ADMIN_GRANTED",
 ] as const
-const LINK_STATUSES = ["ACTIVE", "ENDED"] as const
+/** PAUSED is open but takes no seat (active.md). */
+const LINK_STATUSES = ["ACTIVE", "PAUSED", "ENDED"] as const
 
 /** The range the server accepts for a trainer's maximum number of active members. */
 export const CAPACITY_MIN = 1
@@ -97,6 +101,8 @@ export interface AccountDetail extends AccountSummary {
 export interface AuditLog {
     auditId: string
     action: AuditAction | Unknown
+    /** The server's own name of an action this build does not know, so no entry hides what was done. */
+    unknownAction: string | null
     /** The admin's account id. Null when the server configuration made the change or the account was deleted. */
     actorId: string | null
     /** Always an account id, also for decisions on applications. */
@@ -180,27 +186,29 @@ export function isOutcomeUnknown(error: TrainerAdminError): boolean {
     return ["unreachable", "server", "malformed", "canceled"].includes(error.kind)
 }
 
-type Raw = Record<string, unknown>
+export type Raw = Record<string, unknown>
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
 const CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/
 /** Fixed tokens such as "TRAINER/ACTIVE", or a bare number up to 5 digits for a capacity. */
 const STATE_PATTERN = /^(?:[A-Z_]{1,32}(?:[/,:|][A-Z_]{1,32}){0,3}|\d{1,5})$/
 
-const isRecord = (value: unknown): value is Raw => typeof value === "object" && value !== null && !Array.isArray(value)
+export const isRecord = (value: unknown): value is Raw => typeof value === "object" && value !== null && !Array.isArray(value)
 
 /** Ids go into URL paths, so "..", "/" and "?" must never pass. */
 export const isIdentifier = (value: unknown): value is string => typeof value === "string" && ID_PATTERN.test(value)
 
-function malformed(): never {
+export function malformed(): never {
     throw new TrainerAdminError("malformed")
 }
 
-const readRecord = (value: unknown): Raw => (isRecord(value) ? value : malformed())
+export const readRecord = (value: unknown): Raw => (isRecord(value) ? value : malformed())
 const readId = (value: unknown): string => (isIdentifier(value) ? value : malformed())
 const readOptionalId = (value: unknown): string | null => (isIdentifier(value) ? value : null)
-const readCount = (value: unknown): number | null =>
+export const readCount = (value: unknown): number | null =>
     typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null
+/** An upper-case server name such as "CAPACITY_CHANGED". Free text never passes. */
+export const readCode = (value: unknown): string | null => (typeof value === "string" && CODE_PATTERN.test(value) ? value : null)
 
 function readEnum<T extends string>(value: unknown, allowed: readonly T[]): T | Unknown {
     return allowed.find((item) => item === value) ?? "UNKNOWN"
@@ -211,7 +219,7 @@ function readOptionalEnum<T extends string>(value: unknown, allowed: readonly T[
 }
 
 /** User-written text. Control and bidi-override characters are removed because they can disguise a name. */
-function readText(value: unknown): string | null {
+export function readText(value: unknown): string | null {
     if (typeof value !== "string") return null
     return value.replace(/[\u0000-\u0009\u000B-\u001F\u007F\u200B\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "").trim() || null
 }
@@ -223,7 +231,7 @@ function readMaskedEmail(value: unknown): string | null {
 }
 
 /** UTC per core.md. A timestamp without an offset is read as UTC, not as the browser's local time. */
-function readInstant(value: unknown): string | null {
+export function readInstant(value: unknown): string | null {
     if (typeof value !== "string") return null
     const date = new Date(/(?:Z|[+-]\d{2}:?\d{2})$/.test(value) ? value : `${value}Z`)
     return Number.isNaN(date.getTime()) ? null : date.toISOString()
@@ -284,9 +292,11 @@ const parseDetail =
 
 function parseAudit(value: unknown): AuditLog {
     const raw = readRecord(value)
+    const action = readEnum(raw.action, AUDIT_ACTIONS)
     return {
         auditId: readId(raw.auditId),
-        action: readEnum(raw.action, AUDIT_ACTIONS),
+        action,
+        unknownAction: action === "UNKNOWN" ? readCode(raw.action) : null,
         actorId: readOptionalId(raw.actorId),
         targetId: readOptionalId(raw.targetId),
         reasonCode: readOptionalEnum(raw.reasonCode, REASON_CODES),
@@ -297,7 +307,7 @@ function parseAudit(value: unknown): AuditLog {
 }
 
 /** Spring `Page`, or the newer `PagedModel` shape that nests the numbers under `page`. */
-const parsePage =
+export const parsePage =
     <T>(parseItem: (value: unknown) => T) =>
     (value: unknown): PageResult<T> => {
         const raw = readRecord(value)
@@ -390,14 +400,14 @@ export type CapacityAdminHttp = Pick<TrainerAdminHttp, "get"> & {
     put(url: string, data?: unknown, config?: RequestConfig): Promise<unknown>
 }
 
-interface ApiOptions<Http> {
+export interface ApiOptions<Http> {
     http: Http
     enabled: boolean
     isDemo: () => boolean
 }
 
 /** Sends nothing while the flag is off or in demo mode, and turns every failure into a TrainerAdminError. */
-const createCall =
+export const createCall =
     ({ enabled, isDemo }: Pick<ApiOptions<unknown>, "enabled" | "isDemo">) =>
     async <T>(request: () => Promise<unknown>, parse: (value: unknown) => T): Promise<T> => {
         if (!enabled) throw new TrainerAdminError("disabled")

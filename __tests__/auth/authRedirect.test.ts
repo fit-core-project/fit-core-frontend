@@ -3,24 +3,37 @@ import {
     buildLoginUrl,
     buildRoleCookie,
     cookieMaxAgeFromExp,
+    isEntryPath,
     isOnboardingGuardedPath,
     isProtectedPath,
     isPublicPath,
     isUnsavedWorkPath,
+    needsSignIn,
     readReturnPathFromSearch,
     sanitizeReturnPath,
 } from "@/lib/axios/authRedirect"
 
 describe("isPublicPath", () => {
-    it.each(["/", "/login", "/oauth2/redirect", "/terms", "/privacy", "/terms/v2"])("%s is public", (p) => {
-        expect(isPublicPath(p)).toBe(true)
-    })
-    it.each(["/my", "/workout", "/ai_routine/player", "/admin", "/nutrition", "/loginx", "/termsheet"])(
-        "%s is protected",
+    it.each(["/login", "/signup", "/password-reset", "/invite", "/delegation/accept", "/oauth2/redirect", "/terms", "/privacy", "/terms/v2"])(
+        "%s is public",
         (p) => {
-            expect(isPublicPath(p)).toBe(false)
+            expect([isPublicPath(p), needsSignIn(p)]).toEqual([true, false])
         },
     )
+    // Closed by default, so a new page or a wrong address never opens without a login.
+    it.each(["/", "/my", "/workout", "/ai_routine/player", "/admin", "/nutrition", "/loginx", "/invite/x", "/delegation", "/termsheet", "/new-page"])(
+        "%s needs a login",
+        (p) => {
+            expect([isPublicPath(p), needsSignIn(p)]).toEqual([false, true])
+        },
+    )
+})
+
+describe("isEntryPath", () => {
+    it("covers the screens before a login, which have no app navigation", () => {
+        expect(["/login", "/signup", "/password-reset", "/invite"].every(isEntryPath)).toBe(true)
+        expect(["/", "/terms", "/oauth2/redirect", "/my", null].some(isEntryPath)).toBe(false)
+    })
 })
 
 describe("sanitizeReturnPath", () => {
@@ -34,6 +47,15 @@ describe("sanitizeReturnPath", () => {
             expect(sanitizeReturnPath(v)).toBeNull()
         },
     )
+    it.each(["/signup", "/signup?x=1", "/password-reset", "/signup/x"])("does not return to %s after a login", (v) => {
+        expect(sanitizeReturnPath(v)).toBeNull()
+    })
+    it("remembers the invitation page and never what an invitation link carries", () => {
+        const secret = "s".repeat(43)
+        for (const link of [`/invite#code=${secret}`, `/invite?code=${secret}`, `/invite?x=1#code=${secret}`]) {
+            expect([sanitizeReturnPath(link), buildLoginUrl(link)]).toEqual(["/invite", "/login?next=%2Finvite"])
+        }
+    })
 })
 
 describe("buildLoginUrl / readReturnPathFromSearch", () => {
@@ -95,14 +117,14 @@ describe("isProtectedPath", () => {
             vi.unstubAllEnvs()
         }
     })
-    it.each(["/my", "/my/settings", "/workout", "/workout/programs/1", "/ai_routine/player", "/nutrition", "/routine/draft", "/onboarding", "/admin"])(
+    it.each(["/", "/my", "/my/settings", "/workout", "/workout/programs/1", "/ai_routine/player", "/nutrition", "/routine/draft", "/onboarding", "/admin"])(
         "%s requires login",
         (p) => {
             expect(isProtectedPath(p)).toBe(true)
         },
     )
-    it.each(["/", "/login", "/terms", "/privacy", "/oauth2/redirect", "/does-not-exist", "/myx", "/workouts", null])(
-        "%s does not redirect to login",
+    it.each(["/login", "/signup", "/invite", "/terms", "/privacy", "/oauth2/redirect", "/does-not-exist", "/myx", "/workouts", null])(
+        "%s is no known private screen",
         (p) => {
             expect(isProtectedPath(p)).toBe(false)
         },

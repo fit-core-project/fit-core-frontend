@@ -99,6 +99,41 @@ describe("AI access before a payload leaves the device", () => {
         expect(aiErrorMessage(error, "chat")).not.toContain("PRIVATE")
     })
 
+    describe("for a member, whose counts the server keeps to itself", () => {
+        const withheld = { limits: [], unlimited: false, quotaScope: "ACCOUNT" }
+
+        it.each([routine, "/api/ai/generate-routine", "/api/ai/parse-diet", "/api/ai/parse-log", "/api/ai/stt", "/api/ai/supplement-chat"])("opens %s", (url) => {
+            expect(() => requireAllowance(url, { ...allowance(), ...withheld })).not.toThrow()
+        })
+
+        it.each([
+            [{ blockReason: "AI_TRAINER_REQUIRED" }, "trainerRequired"],
+            [{ blockReason: "AI_CREDIT_EXHAUSTED" }, "creditExhausted"],
+            [{ blockReason: "AI_RATE_LIMIT" }, "dailyLimit"],
+            [{ blockReason: "SOMETHING_NEW" }, "paidUnavailable"],
+            [{ enabled: false }, "paidUnavailable"],
+            [{ dayKst: "2000-01-01" }, "paidUnavailable"],
+            // An empty list means "withheld" only where the contract says so.
+            [{ quotaScope: undefined, unlimited: undefined }, "paidUnavailable"],
+            [{ quotaScope: "SANDBOX" }, "paidUnavailable"],
+        ])("stays closed for %j", (patch, reason) => {
+            expect(refusal({ ...withheld, ...patch })).toBe(reason)
+        })
+
+        it.each([
+            ["AI_TRAINER_REQUIRED", 403, "트레이너와 연결"],
+            ["AI_CREDIT_EXHAUSTED", 429, "공동 AI 이용량이 부족"],
+        ])("explains a late %s without a number and offers no retry", (code, status, words) => {
+            const error = { response: { status, data: { code, message: "PRIVATE 1234" } } }
+            const { title, description, retryable } = generateErrorCopy(classifyGenerateError(error))
+            expect(retryable).toBe(false)
+            for (const text of [description, aiErrorMessage(error, "parse"), aiErrorMessage(error, "chat"), aiErrorMessage(error, "stt")]) {
+                expect(text).toContain(words)
+                expect(`${title} ${text}`).not.toMatch(/\d|PRIVATE/)
+            }
+        })
+    })
+
     it("sends nobody to a trainer when an older server still answers AI_APPROVAL_REQUIRED", () => {
         const error = { response: { status: 403, data: { code: "AI_APPROVAL_REQUIRED" } } }
         const { title, description } = generateErrorCopy(classifyGenerateError(error))
