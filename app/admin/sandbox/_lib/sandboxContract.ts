@@ -205,7 +205,7 @@ function parseMeal(item: Record<string, unknown>, name: string): ParseDietItem |
         fat_g: amount(item.fat_g),
         meal_type: words(item.meal_type),
         time_of_day: words(item.time_of_day),
-        source: (["db", "ai", "manual"] as const).find((source) => source === item.source) ?? null,
+        source: (["db", "db_estimate", "ai", "manual"] as const).find((source) => source === item.source) ?? null,
     }
 }
 

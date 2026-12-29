@@ -12,6 +12,7 @@ export interface ParseDietItem {
     meal_type?: string | null
     time_of_day?: string | null
     source?: DietSource | null
+    reference?: unknown
     kcal?: number | null
 }
 
@@ -29,6 +30,7 @@ export interface QuicklogDraftItem {
     fatG: number | null
     kcal: number | null
     source: DietSource
+    estimateNote?: string
     mealType: string | null
     loggedAt: string | null
 }
@@ -97,10 +99,22 @@ export function defaultMealTypeByKstHour(now: Date = new Date()): MealType {
     return "snack"
 }
 
+/** Only the published fields used for review. Raw reference data never enters the save request. */
+function estimateNote(reference: unknown): string {
+    const fallback = "표준 조리법과 실제 재료나 양이 다르면 영양값이 달라질 수 있어요."
+    if (!reference || typeof reference !== "object") return fallback
+    const { publisher, published, basis_unit: basis, other_basis_differs: differs } = reference as Record<string, unknown>
+    if (publisher !== "식품의약품안전처" && publisher !== "농촌진흥청(국가표준식품성분표)") return fallback
+    if (typeof published !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(published) || (basis !== "g" && basis !== "ml")) return fallback
+    const caution = differs === true ? " g과 ml 기준값이 달라요. 입력 단위를 확인해 주세요." : ""
+    return `${publisher} · ${published} · 100${basis} 기준. ${fallback}${caution}`
+}
+
 export function toDraftItems(items: ParseDietItem[], fallbackMeal: MealType): QuicklogDraftItem[] {
     return items.map((item, idx) => {
-        const source: DietSource = item.source === "db" || item.source === "manual" ? item.source : "ai"
+        const source: DietSource = item.source === "db" || item.source === "db_estimate" || item.source === "manual" ? item.source : "ai"
         return {
+            ...(source === "db_estimate" ? { estimateNote: estimateNote(item.reference) } : {}),
             key: `item-${idx}-${item.food_name}`,
             foodName: item.food_name,
             amount: item.amount ?? null,
@@ -144,6 +158,7 @@ export function draftTotals(items: QuicklogDraftItem[]): { kcal: number; protein
  */
 export function applyDraftEdit(item: QuicklogDraftItem, patch: QuicklogDraftPatch, typedKcal?: number | null): QuicklogDraftItem {
     const next: QuicklogDraftItem = { ...item, ...patch, source: "manual" }
+    delete next.estimateNote
     if (typedKcal !== undefined) {
         next.kcal = typedKcal
         return next
@@ -154,7 +169,7 @@ export function applyDraftEdit(item: QuicklogDraftItem, patch: QuicklogDraftPatc
         (patch.fatG !== undefined && patch.fatG !== item.fatG)
     // A db row with kcal 0 used macros; as "manual" that 0 would win, so drop it too.
     // Same rule as kcalToSend (rounded first) so the edited row keeps the kcal the preview showed.
-    const staleDbZero = item.source === "db" && item.kcal != null && kcalToSend("db", item.kcal) == null
+    const staleDbZero = (item.source === "db" || item.source === "db_estimate") && item.kcal != null && kcalToSend("db", item.kcal) == null
     // An ai row's kcal was never used (BE ignores it); as "manual" it would win, so drop it.
     const ignoredAiKcal = item.source === "ai"
     if (macrosChanged || staleDbZero || ignoredAiKcal) next.kcal = null

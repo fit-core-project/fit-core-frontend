@@ -2,7 +2,7 @@ export const PROTEIN_KCAL_PER_G = 4
 export const CARBS_KCAL_PER_G = 4
 export const FAT_KCAL_PER_G = 9
 
-export type DietSource = "db" | "ai" | "manual"
+export type DietSource = "db" | "db_estimate" | "ai" | "manual"
 
 export function hasAnyMacro(proteinG?: number | null, carbsG?: number | null, fatG?: number | null): boolean {
     return proteinG != null || carbsG != null || fatG != null
@@ -31,14 +31,14 @@ interface KcalInput {
 export function kcalToSend(source: DietSource | string, kcal?: number | null): number | null {
     if (source === "ai" || kcal == null || !Number.isFinite(kcal)) return null
     const rounded = Math.round(kcal)
-    if (source === "db" && rounded <= 0) return null
+    if ((source === "db" || source === "db_estimate") && rounded <= 0) return null
     return rounded
 }
 
 /**
  * Mirrors BE DietLogService.resolveKcal so previews match what gets saved.
  * - ai: always macros (a sent kcal is ignored)
- * - db: kcal when > 0, else macros
+ * - db and db_estimate: kcal when > 0, else macros
  * - manual: kcal when given, else macros
  * kcal is normalised with `kcalToSend` first, the same value the request carries.
  * Returns null when the backend would reject the item (nothing to compute kcal from).

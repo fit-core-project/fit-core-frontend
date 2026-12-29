@@ -146,6 +146,7 @@ export function AiSection({ session, visit }: { session: PersonaSession; visit: 
                                 {answer.items.map((item, index) => (
                                     <li key={index} className="px-4 py-3">
                                         <p className="text-body font-bold break-words text-ink">{item.name}</p>
+                                        {item.meal?.source === "db_estimate" && <span className="text-caption text-ink-2">식품 표준치 추정</span>}
                                         <p className="text-body-sm text-ink-2 tabular-nums">{describe(item)}</p>
                                     </li>
                                 ))}

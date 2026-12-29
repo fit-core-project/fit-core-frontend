@@ -59,7 +59,8 @@ const QUICK_LOG_MESSAGES = [
 
 const EXAMPLE_INPUTS = ["점심에 제육볶음 한 그릇", "아침 계란 두 개랑 바나나", "저녁 닭가슴살 샐러드"]
 
-function SourceTag({ source }: { source?: "db" | "ai" | "manual" | null }) {
+function SourceTag({ source }: { source?: "db" | "db_estimate" | "ai" | "manual" | null }) {
+    if (source === "db_estimate") return <Tag>식품 표준치 추정</Tag>
     if (source === "db") return <Tag>식품 DB</Tag>
     if (source === "manual") return <Tag>직접 입력</Tag>
     return <Tag>AI 추정</Tag>
@@ -507,6 +508,7 @@ export default function QuickLogPage() {
                                                                 <SourceTag source={item.source} />
                                                                 <Pencil className="size-3.5 text-ink-2" aria-hidden />
                                                             </span>
+                                                            {item.estimateNote && <span className="text-caption text-ink-2">{item.estimateNote}</span>}
                                                             {meta.length > 0 && <span className="text-caption tabular-nums text-ink-2">{meta.join(" · ")}</span>}
                                                             {saveable && (
                                                                 <span className="text-caption tabular-nums text-ink-2">

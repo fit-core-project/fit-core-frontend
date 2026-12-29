@@ -21,6 +21,7 @@ const MEAL_ORDER: Record<string, number> = {
 }
 
 function SourceTag({ source }: { source?: string | null }) {
+    if (source === "db_estimate") return <Tag>식품 표준치 추정</Tag>
     if (source === "db") return <Tag>식품 DB</Tag>
     if (source === "manual") return <Tag>직접 입력</Tag>
     return <Tag>AI 추정</Tag>

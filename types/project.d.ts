@@ -178,7 +178,7 @@ export interface DietLogRequest {
     proteinG?: number | null
     carbsG?: number | null
     fatG?: number | null
-    source: "db" | "ai" | "manual"
+    source: "db" | "db_estimate" | "ai" | "manual"
 }
 
 export interface DietLogResponse {

@@ -222,3 +222,36 @@ describe("quicklogSaveLabel (P2-5)", () => {
         expect(quicklogSaveLabel("2026-11-05", today)).toEqual({ label: "11월 5일 식단으로 저장", disabled: false })
     })
 })
+
+describe("estimated recipe nutrition", () => {
+    const input = {
+        source: "db_estimate" as const,
+        food_name: "보리밥",
+        amount: 100,
+        unit: "g",
+        protein_g: 2.9,
+        carbs_g: 36.8,
+        fat_g: 0.2,
+        kcal: 161.0,
+        reference: { publisher: "식품의약품안전처", published: "2026-04-29", basis_unit: "g", other_basis_differs: true, recipe_known: false },
+    }
+    it("distinguishes reference nutrition from macros and does not persist the reference", () => {
+        const [draft] = toDraftItems([{ ...input, protein_g: 1 }], "lunch")
+        expect(draftItemKcal(draft)).toBe(161)
+        expect(draft.estimateNote).toContain("식품의약품안전처")
+        expect(draft.estimateNote).toContain("입력 단위")
+        const payload = draftItemToRequest(draft, "2026-12-29")
+        expect(payload).toMatchObject({ source: "db_estimate", kcal: 161 })
+        expect(payload).not.toHaveProperty("reference")
+        expect(payload).not.toHaveProperty("estimateNote")
+        const edited = applyDraftEdit(draft, { proteinG: 5 })
+        expect(edited).toMatchObject({ source: "manual", kcal: null })
+        expect(edited).not.toHaveProperty("estimateNote")
+    })
+    it("handles malformed metadata without displaying it or accepting nonpositive energy", () => {
+        const [draft] = toDraftItems([{ ...input, reference: { publisher: "untrusted" }, kcal: 0 }], "lunch")
+        expect(draft.estimateNote).not.toContain("untrusted")
+        expect(draftItemKcal(draft)).toBe(161)
+        expect(draftItemToRequest(draft, "2026-12-29").kcal).toBeNull()
+    })
+})
