@@ -6,9 +6,10 @@
  *
  * A name that belongs to no linked member is recognized by its shape (a family name and usual given-name syllables, or a
  * title behind it). That is a guess, so it can miss a name, and it can take a word for one. The words it would take most
- * often are in helpWords.ts.
+ * often are in helpWords.ts, and what only the words around it can tell from a name is in helpPhrases.ts.
  */
 import { NEUTRAL_ALIAS, type TrainerLink } from "../contract"
+import { isPhrase } from "./helpPhrases"
 import { ALONE, NOUNS, ROLES, TOPICS, WORDS } from "./helpWords"
 
 /** What stands in for a name. The server gets the member as a link id, not as a word. */
@@ -64,6 +65,7 @@ const AFTER_LETTER = `(?=${TITLE}|(?:은|는|이|가|을|를|의|도|와|과)?${
 
 /** A given name that is also a word: "유지 PT" can be about 김유지, "유지 중이야?" is not. */
 const AFTER_WORD = `(?=${TITLE}|\\s*${TOPIC})`
+const NAMED = new RegExp(`^${AFTER_WORD}`, "iu")
 
 const search = (before: string, name: string, after: string) => new RegExp(`${before}(?:${name})${after}`, "giu")
 const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
@@ -135,10 +137,12 @@ function strangersIn(text: string): Span[] {
         ({ word }) => USUAL_NAME.test(word) || /^[a-z]/i.test(word) || (word.length > 2 && !describes(word) && !WORD_END.test(word)),
     )
     const beforePolite = spansOf(text, search(BEFORE, "[가-힣]{2,4}|[a-z]{2,20}", `(?=${POLITE_TITLE})`)).filter(({ word }) => !ROLES.has(word))
-    const bare = spansOf(text, search(BEFORE, `${FAMILY}${GIVEN}{2}`, AFTER)).filter(
+    const bare = spansOf(text, search(BEFORE, `${FAMILY}${GIVEN}{2}`, AFTER)).filter(({ start, end, word }) => {
+        const after = text.slice(end)
         // "공유하는" is a verb, and 이동하 with a particle only by chance.
-        ({ end, word }) => !TRAIT.test(text.slice(end)) && !(/하$/.test(word) && text[end] === "는" && WORDS.has(word.slice(0, -1))),
-    )
+        if (/하$/.test(word) && after.startsWith("는") && WORDS.has(word.slice(0, -1))) return false
+        return !TRAIT.test(after) && !isPhrase(text.slice(0, start), word, after, NAMED.test(after))
+    })
     return [...[...beforeMember, ...beforePolite].filter(({ word }) => !isWord(word, true)), ...bare.filter(({ word }) => !isWord(word, false))]
 }
 

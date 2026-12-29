@@ -99,6 +99,21 @@ function words(text: string): string[] {
     return [...new Set(found)]
 }
 
+/** These fit any question, so two that share only them have nothing in common: "그럼 이번 달은 어때?". */
+const GENERAL = /^(?:회원|그럼|그러면|그리고|그래서|그런데|근데|그거|그건|그게|혹시|이번|다음|아직|다시|어때|어떤|얼마|정도|있어|있나|있는|없어|없나|맞아|부탁|궁금)/
+
+/** What a question is about, without the time: another month is another question. */
+const subjectsOf = (text: string): string[] =>
+    words(text).filter((word) => !GENERAL.test(word) && !OTHER_PERIOD.test(word) && !Object.values(PERIODS).some((pattern) => pattern.test(word)))
+
+/** The same question in other words, and not the next one: at least half of what the first is about is still in it. */
+export function isRewrite(first: string, second: string): boolean {
+    const before = subjectsOf(first)
+    const after = new Set(subjectsOf(second))
+    const shared = before.filter((word) => after.has(word)).length
+    return shared > 0 && shared * 2 >= before.length
+}
+
 /** `complete`: every word of the question occurs in the guides returned. Otherwise they are only suggestions. */
 function findGuides(text: string, guides: readonly Guide[]): { guides: Guide[]; complete: boolean; inTitle: boolean } {
     const wanted = words(text)

@@ -29,7 +29,7 @@ import {
     sameGuide,
 } from "./helpContract"
 import { readNames } from "./helpNames"
-import { type OfferReason, readQuestion } from "./helpQuestion"
+import { isRewrite, type OfferReason, readQuestion } from "./helpQuestion"
 import { availableTopics } from "./helpRoutes"
 
 export const POLL_MS = 30_000
@@ -41,12 +41,20 @@ const MAX_TURNS = 30
 /** A link that ended and started again is another link, also if the server reused its id. */
 type LinkKey = Pick<TrainerLink, "linkId" | "createdAt">
 
+/** An answer that the next question can go on with: only its topic and period, and only while it is on the screen. */
+interface FollowUp {
+    history?: CoachContext[]
+    turnId: number
+    context: CoachContext
+}
+
 export type Reply =
     /**
      * The typed question has a name in it that is not certainly the selected member's. It is not sent until the trainer
      * says who is meant. Who may be meant is read from the words and the current list each time it is shown.
+     * `held`: what it would have followed up on. It counts again only once it is clear that the member is still the same.
      */
-    | { kind: "who" }
+    | { kind: "who"; held?: FollowUp }
     | { kind: "private" }
     | { kind: "asking"; scoped: boolean }
     /** Given up while the link was being confirmed again, or by the trainer. */
@@ -88,7 +96,7 @@ export interface HelpState {
     /** The page was opened for a member who is not in the confirmed list, so nobody was selected. */
     unlisted: boolean
     /** What the next question follows up on. It leaves with its answer, and with the member it was about. */
-    followUp: { turnId: number; context: CoachContext; history?: CoachContext[] } | null
+    followUp: FollowUp | null
     /** Goes up whenever typed words had to go. The words in the input box have to go with them. */
     wordsEpoch: number
 }
@@ -163,6 +171,8 @@ const withoutAnswers = (turns: Turn[]): Turn[] => turns.filter((turn) => turn.re
 const withoutInsights = (turns: Turn[]): Turn[] =>
     turns.map((turn) => (turn.reply.kind === "insight" && turn.reply.insight ? { ...turn, reply: { ...turn.reply, insight: null } } : turn))
 
+const withoutHeld = (turns: Turn[]): Turn[] => turns.map((turn) => (turn.reply.kind === "who" && turn.reply.held ? { ...turn, reply: { kind: "who" } } : turn))
+
 /** `opened`: the link the page was opened for. It comes from the address, so it is only ever compared with the confirmed list. */
 export function createHelpSession(accountId: string, opened: string | null = null): HelpSession {
     let state = EMPTY
@@ -178,8 +188,9 @@ export function createHelpSession(accountId: string, opened: string | null = nul
 
     const set = (patch: Partial<HelpState>) => {
         const next = { ...state, ...patch }
-        const follows = next.member === state.member && next.turns.some(({ id }) => id === next.followUp?.turnId)
-        state = follows ? next : { ...next, followUp: null }
+        const sameMember = next.member === state.member
+        const follows = sameMember && next.turns.some(({ id }) => id === next.followUp?.turnId)
+        state = { ...next, followUp: follows ? next.followUp : null, turns: sameMember ? next.turns : withoutHeld(next.turns) }
         // A question that left the screen is not waited for, so its answer cannot arrive either.
         if (!isAsking(state)) cut("ask")
         listeners.forEach((listener) => listener())
@@ -420,16 +431,40 @@ export function createHelpSession(accountId: string, opened: string | null = nul
         return { kind: "offer", error, reason: reading.reason, topics: reading.topics, guideIds: reading.guides.map((guide) => guide.id) }
     }
 
-    /** Sends `text`, the question without names, about whoever is selected. `replaces`: the turn it was asked in before. */
-    const send = (question: string, text: string, replaces?: number) => {
+    /**
+     * What a question that waits for its member would have followed up on. Only right after it was asked, while the list is
+     * confirmed, and while that answer is still there: a refusal takes the answer away but leaves the question.
+     */
+    const heldBy = (turn: Turn): FollowUp | null => {
+        const held = turn.reply.kind === "who" && turn.id === state.turns.at(-1)?.id ? turn.reply.held : undefined
+        return held && state.links && Date.now() < validUntil && state.turns.some(({ id }) => id === held.turnId) ? held : null
+    }
+
+    /**
+     * The trainer typed the question before once more without what looked like a name, so it goes on where that one was
+     * stopped. A linked member, a title or several names in it may have meant somebody else, and so may a new question.
+     */
+    const heldFor = (text: string, links: readonly TrainerLink[]): FollowUp | null => {
+        const last = state.turns.at(-1)
+        const held = last ? heldBy(last) : null
+        if (!held || !last?.question) return null
+        const before = readNames(last.question, links)
+        return before.guesses.length > 0 && !before.several && isRewrite(before.text, text) ? held : null
+    }
+
+    /**
+     * Sends `text`, the question without names, about whoever is selected. `replaces`: the turn it was asked in before.
+     * `followUp`: must be about the selected member too.
+     */
+    const send = (question: string, text: string, replaces?: number, followUp = state.followUp) => {
         const { member } = state
         const scoped = member !== null
         const sent = { text: text.slice(0, MAX_QUESTION_LENGTH), linkId: member?.linkId ?? null }
-        const prior = state.followUp
+        const prior = followUp
         const context = prior?.context ?? null
         const history = member ? prior?.history : undefined
         const others = state.turns.filter((turn) => turn.id !== replaces)
-        set({ turns: addTurn(others, question, { kind: "asking", scoped }, sent), cleared: false, unlisted: false })
+        set({ turns: addTurn(others, question, { kind: "asking", scoped }, sent), followUp, cleared: false, unlisted: false })
         const id = lastTurn
         const settle = (reply: Reply, patch: Partial<HelpState> = {}) =>
             set({ turns: state.turns.map((turn) => (turn.id === id ? { ...turn, reply } : turn)), ...patch })
@@ -458,16 +493,17 @@ export function createHelpSession(accountId: string, opened: string | null = nul
         const others = state.turns.filter((turn) => turn.id !== replaces)
         if (!links) return set({ turns: addTurn(others, question, offer(question, "unsent")) })
         const names = readNames(question, links)
-        if (!names.named || names.isOnly(links.find((link) => isSameLink(link, member)))) return send(question, names.text, replaces)
+        const followUp = state.followUp ?? heldFor(names.text, links)
+        if (!names.named || names.isOnly(links.find((link) => isSameLink(link, member)))) return send(question, names.text, replaces, followUp)
         // This may be about somebody else, so what is asked next is no follow-up on the answer before it.
-        set({ turns: addTurn(others, question, { kind: "who" }), cleared: false, unlisted: false, followUp: null })
+        set({ turns: addTurn(others, question, { kind: "who", ...(followUp && { held: followUp }) }), cleared: false, unlisted: false, followUp: null })
     }
 
     /** A question that can go out now: its words, and the names in them. */
     const askable = (turnId: number) => {
         const turn = state.turns.find((item) => item.id === turnId)
         if (!turn || turn.question === null || !state.links || isAsking(state)) return null
-        return { question: turn.question, sent: turn.sent, names: readNames(turn.question, state.links) }
+        return { question: turn.question, sent: turn.sent, names: readNames(turn.question, state.links), held: heldBy(turn) }
     }
 
     const leaveMember = () => {
@@ -509,7 +545,13 @@ export function createHelpSession(accountId: string, opened: string | null = nul
         },
         askAbout: (linkId, turnId) => {
             const turn = askable(turnId)
-            if (turn && select(linkId)) send(turn.question, turn.names.text, turnId)
+            const { member } = state
+            if (!turn || !select(linkId)) return
+            // Still the same member, and the name in it is not that of another one: the question goes on where it was stopped.
+            const { same, similar, several } = turn.names
+            const meant = [...same, ...similar]
+            const goesOn = state.member === member && !several && (meant.length === 0 || meant.some((link) => link.linkId === linkId))
+            send(turn.question, turn.names.text, turnId, (goesOn ? turn.held : null) ?? state.followUp)
         },
         askAboutNobody: (turnId) => {
             const turn = askable(turnId)
@@ -525,7 +567,7 @@ export function createHelpSession(accountId: string, opened: string | null = nul
             if (!isAsking(state)) return
             set({ turns: state.turns.map((turn) => (turn.reply.kind === "asking" ? { ...turn, reply: { kind: "stopped", byTrainer: true } } : turn)) })
         },
-        dropFollowUp: () => set({ followUp: null }),
+        dropFollowUp: () => set({ followUp: null, turns: withoutHeld(state.turns) }),
         askGuide: (guideId) => showGuide(guideId),
         reloadGuides: () => {
             if (state.access === "ready") loadGuides()
