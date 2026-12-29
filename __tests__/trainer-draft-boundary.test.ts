@@ -32,7 +32,7 @@ vi.mock("jwt-decode", () => ({ jwtDecode: (token: string) => JSON.parse(Buffer.f
 vi.mock("next/navigation", () => ({ notFound: () => null, useRouter: () => ({ push: () => {} }) }))
 vi.mock("lucide-react", () => {
     const Icon = () => null
-    return { BookOpen: Icon, CalendarDays: Icon, ChevronDown: Icon, ChevronLeft: Icon, ChevronRight: Icon, Copy: Icon, Send: Icon }
+    return { BookOpen: Icon, CalendarDays: Icon, Check: Icon, ChevronDown: Icon, ChevronLeft: Icon, ChevronRight: Icon, Copy: Icon, Send: Icon, X: Icon }
 })
 vi.mock("@/app/admin/ai-budget/AiBudgetAdminEntry", () => ({ AiBudgetAdminEntry: () => null }))
 vi.mock("@/app/trainer/MemberPanel", () => ({ MemberPanel: () => null }))
@@ -329,6 +329,8 @@ const READY: HelpState = {
     turns: [],
     ended: false,
     cleared: false,
+    unlisted: false,
+    followUp: null,
     wordsEpoch: 0,
 }
 const sessionOf = (accountId: string): HelpSession => ({
@@ -341,6 +343,9 @@ const sessionOf = (accountId: string): HelpSession => ({
     retry: () => {},
     askAbout: () => {},
     askAboutNobody: () => {},
+    askAsTyped: () => {},
+    stopAsking: () => {},
+    dropFollowUp: () => {},
     askGuide: () => {},
     reloadGuides: () => {},
     pickMember: () => {},
@@ -557,7 +562,7 @@ function only(found: FakeElement[], what: string): FakeElement {
     return found[0]
 }
 const button = (name: string) => only(buttons().filter((el) => el.textContent === name), name)
-const box = () => only(walk(page.body).filter((el) => el.tagName === "INPUT"), "input")
+const box = () => only(walk(page.body).filter((el) => el.tagName === "TEXTAREA"), "question box")
 
 function dispatch(target: FakeNode, type: string) {
     const path: FakeNode[] = []

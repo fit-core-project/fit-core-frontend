@@ -37,7 +37,7 @@ vi.mock("jwt-decode", () => ({ jwtDecode: (token: string) => JSON.parse(Buffer.f
 vi.mock("next/navigation", () => ({ notFound: () => null, useRouter: () => ({ push: () => {} }) }))
 vi.mock("lucide-react", () => {
     const Icon = () => null
-    return { BookOpen: Icon, CalendarDays: Icon, ChevronLeft: Icon, ChevronRight: Icon, Copy: Icon, Send: Icon }
+    return { BookOpen: Icon, CalendarDays: Icon, Check: Icon, ChevronDown: Icon, ChevronLeft: Icon, ChevronRight: Icon, Copy: Icon, Send: Icon, X: Icon }
 })
 vi.mock("@/app/admin/ai-budget/AiBudgetAdminEntry", () => ({ AiBudgetAdminEntry: () => null }))
 vi.mock("@/app/trainer/MemberPanel", () => ({ MemberPanel: () => null }))

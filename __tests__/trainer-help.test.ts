@@ -37,7 +37,7 @@ vi.mock(
     "jwt-decode",
     orElse(() => ({ jwtDecode: (token: string) => JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()) })),
 )
-vi.mock("lucide-react", orElse(() => ({ BookOpen: () => null, ChevronDown: () => null, Send: () => null, Copy: () => null, PenLine: () => null, Play: () => null })))
+vi.mock("lucide-react", orElse(() => ({ BookOpen: () => null, Check: () => null, ChevronDown: () => null, ChevronLeft: () => null, Send: () => null, X: () => null, Copy: () => null, PenLine: () => null, Play: () => null })))
 vi.mock(
     "@/utils/date",
     orElse(() => ({ getKstToday: () => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10) })),

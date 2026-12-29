@@ -3,7 +3,7 @@ import { dateLabel } from "@/app/coaching/coachingLogic"
 import type { TrainerLink } from "../contract"
 import { type TrainerErrorKind, trainerErrorMessage } from "../errors"
 import { formatKstDateTime } from "../format"
-import { type CoachAnswer, type CoachMode, type CoachPeriod, type CoachTopic, type Guide, type Insight, type InsightTopic, rangeDays } from "./helpContract"
+import { type CoachAnswer, type CoachContext, type CoachMode, type CoachPeriod, type CoachTopic, type Guide, guideAnchor, type Insight, type InsightTopic, rangeDays } from "./helpContract"
 import type { NamedQuestion } from "./helpNames"
 import type { OfferReason } from "./helpQuestion"
 import { HELP_PATH, isPtEnabled, screenName } from "./helpRoutes"
@@ -23,20 +23,23 @@ export const MISSING_GUIDE_TEXT = `이 안내의 근거를 지금 확인하지 �
 export const COACH_NAME = "코치 AI 비서"
 
 /** Why a question with a name in it waits. It says only what the list shows: not whether that person exists elsewhere. */
-export function whoText({ same, similar, several }: Pick<NamedQuestion, "same" | "similar" | "several">, hasMember: boolean): string[] {
+export function whoText({ same, similar, several, guesses }: Pick<NamedQuestion, "same" | "similar" | "several" | "guesses">, hasMember: boolean): string[] {
     const found =
         same.length > 0
             ? "질문에 적은 이름과 맞는 회원이에요. 별명은 겹칠 수 있어서 이름만으로 정하지 않아요."
             : similar.length > 0
               ? "똑같은 이름으로 연결된 회원은 없어요. 비슷한 이름은 다른 사람일 수 있어요."
-              : "질문에 적은 이름과 맞는 회원을 연결된 회원 중에서 찾지 못했어요. 다른 별명으로 연결된 회원일 수 있어요."
+              : guesses.length > 0
+                ? `이름처럼 보이는 말이 있어요: ${guesses.map((word) => `‘${word}’`).join(", ")}. 연결된 회원 중에서 찾지 못했어요.`
+                : "질문에 적은 이름과 맞는 회원을 연결된 회원 중에서 찾지 못했어요. 다른 별명으로 연결된 회원일 수 있어요."
     return [
         `${found} 누구에 대한 질문인지 골라 주세요.`,
         ...(several ? ["이름이 여럿이에요. 한 번에 한 회원만 물어볼 수 있어요."] : []),
-        `아직 보내지 않았어요. 고르면 이름을 빼고 물어봐요.${hasMember ? " 다른 회원을 고르면 질문 대상이 바뀌고 앞 회원의 답변은 지워져요." : ""}`,
+        `아직 보내지 않았어요. 고르면 이름을 빼고 물어봐요.${hasMember ? " 다른 회원을 고르면 질문 대상이 바뀌고 지금까지의 대화는 지워져요." : ""}`,
     ]
 }
 export const STOPPED_TEXT = "연결을 다시 확인하느라 답변을 멈췄어요."
+export const STOPPED_BY_TRAINER_TEXT = "답변을 그만 받았어요. 필요하면 다시 물어봐 주세요."
 export const CLEARED_TEXT = "연결을 다시 확인하는 동안 회원 기록이 있을 수 있는 대화를 지웠어요. 필요한 내용은 다시 물어봐 주세요."
 export const NO_SOURCE_TEXT = "이 답변에는 근거가 함께 오지 않았어요. 해당 화면에서 직접 확인해 주세요."
 
@@ -112,6 +115,9 @@ export function coachBasis({ topic, period }: Pick<CoachAnswer, "topic" | "perio
     return period === null || topic === "PT_BALANCE" ? label : `${label} · ${PERIOD_LABEL[period]}`
 }
 
+/** What a question like "그럼 지난달은?" goes on with. */
+export const followUpText = (context: CoachContext): string | null => (context.topic === "UNKNOWN" ? null : (coachBasis(context) ?? MODE_LABEL.GUIDE))
+
 /** Lists of all members, also when one is selected. Under that one's name it would look like a list about them. */
 export const isRoster = (topic: CoachTopic): boolean =>
     topic === "PT_UNSCHEDULED" || topic === "INACTIVE" || topic === "LOW_ATTENDANCE" || topic === "ROSTER_PLATEAU"
@@ -120,12 +126,21 @@ export const isRoster = (topic: CoachTopic): boolean =>
 export const mayNeedMember = ({ mode, topic }: Pick<CoachAnswer, "mode" | "topic">): boolean =>
     !isRoster(topic) && topic !== "GUIDE" && topic !== "AGENDA" && (mode === "CLARIFY" || topic !== "UNKNOWN")
 
-/** Where an answer comes from. A guide or a screen of this app becomes a link. Any other address stays plain text. */
-export function coachSources(sources: CoachAnswer["sources"], guides: readonly Guide[]): { cited: { title: string; guide: Guide | null }[]; screens: string[] } {
+/** No address at all, a screen of this app, or this page and its guides, also while those are not loaded. */
+const isTrusted = (path: string): boolean =>
+    path === "" || path === HELP_PATH || path.startsWith(`${HELP_PATH}#${guideAnchor("")}`) || screenName(path) !== null
+
+/** Where an answer comes from. A guide or a screen of this app becomes a link. What names any other address is only counted. */
+export function coachSources(
+    sources: CoachAnswer["sources"],
+    guides: readonly Guide[],
+): { cited: { title: string; guide: Guide | null }[]; screens: string[]; withheld: number } {
     const guideAt = (path: string) => guides.find((guide) => guide.source === path) ?? null
-    const cited = sources.map(({ title, path }) => ({ title, guide: guideAt(path) }))
-    const paths = sources.map(({ path }) => guideAt(path)?.path ?? path)
+    const trusted = sources.filter(({ path }) => isTrusted(path))
+    const cited = trusted.map(({ title, path }) => ({ title, guide: guideAt(path) }))
+    const paths = trusted.map(({ path }) => guideAt(path)?.path ?? path)
     return {
+        withheld: sources.length - trusted.length,
         cited: cited.filter((item, index) => cited.findIndex((other) => other.title === item.title && other.guide === item.guide) === index),
         // This very screen is no place to go to.
         screens: [...new Set(paths)].filter((path) => path !== HELP_PATH && screenName(path) !== null),

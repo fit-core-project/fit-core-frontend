@@ -30,7 +30,7 @@ vi.mock("jwt-decode", () => ({ jwtDecode: (token: string) => JSON.parse(Buffer.f
 vi.mock("next/navigation", () => ({ notFound: () => null, useRouter: () => ({ push: () => {} }) }))
 vi.mock("lucide-react", () => {
     const Icon = () => null
-    return { BookOpen: Icon, CalendarDays: Icon, ChevronDown: Icon, ChevronLeft: Icon, ChevronRight: Icon, Copy: Icon, Send: Icon }
+    return { BookOpen: Icon, CalendarDays: Icon, Check: Icon, ChevronDown: Icon, ChevronLeft: Icon, ChevronRight: Icon, Copy: Icon, Send: Icon, X: Icon }
 })
 vi.mock("@/app/admin/ai-budget/AiBudgetAdminEntry", () => ({ AiBudgetAdminEntry: () => null }))
 vi.mock("@/app/trainer/MemberPanel", () => ({ MemberPanel: () => null }))
@@ -814,7 +814,7 @@ async function click(el: FakeElement) {
 const press = (name: string) => click(button(name))
 
 async function type(label: string, value: string) {
-    const el = named("INPUT", label)
+    const el = named("TEXTAREA", label)
     await act(async () => {
         el.value = value
         dispatch(el, "input")

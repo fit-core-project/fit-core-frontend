@@ -32,7 +32,7 @@ vi.mock("jwt-decode", () => ({ jwtDecode: (token: string) => JSON.parse(Buffer.f
 vi.mock("next/navigation", () => ({ notFound: () => null, useRouter: () => ({ push: () => {} }) }))
 vi.mock("lucide-react", () => {
     const Icon = () => null
-    return { BookOpen: Icon, CalendarDays: Icon, ChevronDown: Icon, ChevronLeft: Icon, ChevronRight: Icon, Copy: Icon, Send: Icon }
+    return { BookOpen: Icon, CalendarDays: Icon, Check: Icon, ChevronDown: Icon, ChevronLeft: Icon, ChevronRight: Icon, Copy: Icon, Send: Icon, X: Icon }
 })
 vi.mock("@/app/admin/ai-budget/AiBudgetAdminEntry", () => ({ AiBudgetAdminEntry: () => null }))
 vi.mock("@/app/trainer/MemberPanel", () => ({ MemberPanel: () => null }))
@@ -465,7 +465,7 @@ function only(found: FakeElement[], what: string): FakeElement {
     return found[0]
 }
 const button = (name: string) => only(buttons().filter((el) => el.textContent === name), name)
-const box = () => only(walk(page.body).filter((el) => el.tagName === "INPUT"), "input")
+const box = () => only(walk(page.body).filter((el) => el.tagName === "TEXTAREA"), "question box")
 
 /** From the target up, as the DOM does: an element that left the page no longer reaches React's root. */
 function dispatch(target: FakeNode, type: string, init: Record<string, unknown> = {}) {
@@ -515,7 +515,7 @@ async function type(value: string) {
 /** Ctrl+Z in the focused input: back to the last text the user entered that is not the one shown. */
 async function undo() {
     const el = page.activeElement
-    if (el.tagName !== "INPUT") throw new Error("no input has the focus")
+    if (el.tagName !== "TEXTAREA") throw new Error("the question box has not the focus")
     while (el.entered.at(-1) === el.value) el.entered.pop()
     const back = el.entered.at(-1)
     if (back === undefined) return

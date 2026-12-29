@@ -1,85 +1,180 @@
 "use client"
 
-import { useEffect, useRef, useState, type ReactNode } from "react"
-import { BookOpen, Send } from "lucide-react"
-import { HelpSessions } from "@/app/pt-calendar/PtSessionBridge"
-import { Button, Notice, Section, Skeleton, Surface, TextField } from "@/components/ui"
+import { useEffect, useId, useRef, useState, type ReactNode } from "react"
+import { BookOpen, ChevronLeft, Send, X } from "lucide-react"
+import { Button, ButtonLink, Notice, Skeleton } from "@/components/ui"
+import { cx } from "@/components/ui/cx"
 import { trainerErrorMessage } from "../errors"
-import { Answer, MemberChoices } from "./HelpAnswer"
+import { TRAINER_PATH } from "../flag"
+import { isGuideLink, subscribeHash } from "./GuideLibrary"
+import { Answer } from "./HelpAnswer"
 import { MAX_QUESTION_LENGTH } from "./helpContract"
-import { availableTopics } from "./helpRoutes"
 import { type HelpSession, type HelpState, isAsking, type Turn } from "./helpSession"
-import { CLEARED_TEXT, COACH_NAME, memberLabels, starters, TOPIC_LABEL } from "./helpText"
+import { CLEARED_TEXT, COACH_NAME, followUpText, memberLabels, starters, TOPIC_LABEL } from "./helpText"
+import { type HelpView, ShowView } from "./helpView"
+import { MemberPanel } from "./MemberPanel"
 
 type Props = { state: HelpState; session: HelpSession }
 
-export function HelpChat({ state, session }: Props) {
-    const newest = useRef<HTMLLIElement>(null)
-    const seenId = useRef(0)
-    const newestId = state.turns.at(-1)?.id ?? 0
-    const asking = isAsking(state)
+/** `library`: the guide documents. They stay mounted in every view, because answers link into them. */
+export function HelpChat({ state, session, library }: Props & { library?: ReactNode }) {
+    const [view, setView] = useState<HelpView>(() => (isGuideLink() ? "guides" : "chat"))
+    const chat = useRef<HTMLElement>(null)
+    const side = useRef<HTMLElement>(null)
+    const shown = useRef(view)
 
-    // Only a new turn moves the page. When turns are removed, an older one becomes the last and must not.
+    // What had the focus is hidden in the other view.
     useEffect(() => {
-        if (newestId <= seenId.current) return
-        seenId.current = newestId
-        // An answer that is still to come grows downwards, so its question goes to the top. The page does not move again.
-        newest.current?.scrollIntoView({ block: asking ? "start" : "nearest" })
-        // Choosing a member replaces the turn that held the button, and the focus would be lost with it.
-        if (document.activeElement === document.body) newest.current?.focus({ preventScroll: true })
-    }, [newestId, asking])
+        if (shown.current === view) return
+        shown.current = view
+        const now = view === "chat" ? chat.current : side.current
+        now?.focus({ preventScroll: true })
+    }, [view])
 
+    // The back button of the phone leaves a guide the way it was opened.
+    useEffect(() => subscribeHash(() => setView(isGuideLink() ? "guides" : "chat")), [])
+
+    const toChat = () => setView("chat")
     return (
-        <Section
-            title="물어보기"
-            action={
-                state.turns.length > 0 && (
-                    <Button variant="ghost" className="-mr-2" onClick={session.clear}>
+        <ShowView value={setView}>
+            <HelpHeader>
+                {state.turns.length > 0 && (
+                    <Button variant="ghost" onClick={session.clear}>
                         대화 지우기
                     </Button>
-                )
-            }
-        >
-            <Surface className="flex flex-col gap-5">
-                <div role="log" aria-label="대화">
-                    <ol className="flex min-w-0 flex-col gap-4">
-                        <li>
-                            <Bubble>
-                                <p>
-                                    기능 사용법, 담당 회원이 공유한 기록과 PT 일정을 찾아 드려요. 근거가 없으면 추측하지 않고, 승인이나 예약, 변경은 대신
-                                    하지 않아요.
-                                </p>
-                            </Bubble>
+                )}
+                <Button variant="ghost" className="-mr-3 lg:hidden" icon={<BookOpen className="size-4" aria-hidden />} onClick={() => setView("guides")}>
+                    안내
+                </Button>
+            </HelpHeader>
+            {/* Above both columns, so that it is there in every view. */}
+            {state.accessError && (
+                <Notice tone="danger" title="연결된 회원을 확인하지 못했어요" className="shrink-0">
+                    <p>{trainerErrorMessage("load", state.accessError)}</p>
+                    <Button variant="secondary" className="mt-2" onClick={session.recheck}>
+                        다시 확인
+                    </Button>
+                </Notice>
+            )}
+            <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-6">
+                <section
+                    ref={chat}
+                    tabIndex={-1}
+                    aria-label="비서와 대화"
+                    className={cx(
+                        "flex min-h-0 min-w-0 flex-col outline-none lg:overflow-hidden lg:rounded-panel lg:border lg:border-hairline",
+                        view !== "chat" && "max-lg:hidden",
+                    )}
+                >
+                    <Conversation state={state} session={session} />
+                    <div className="flex shrink-0 flex-col gap-2 border-t border-hairline bg-ground pt-2 pb-2 max-lg:-mx-4 max-lg:px-4 lg:p-4">
+                        <Target state={state} session={session} onChange={() => setView("members")} />
+                        <Composer key={session.accountId} state={state} session={session} />
+                    </div>
+                </section>
+                <aside
+                    ref={side}
+                    tabIndex={-1}
+                    aria-label="회원과 안내"
+                    className={cx("-mx-1 flex min-h-0 min-w-0 flex-col gap-7 overflow-y-auto overscroll-contain px-1 pb-4 outline-none", view === "chat" && "max-lg:hidden")}
+                >
+                    <div className="sticky top-0 z-10 -mx-1 -mb-4 border-b border-hairline bg-ground lg:hidden">
+                        <Button variant="ghost" icon={<ChevronLeft className="size-4" aria-hidden />} onClick={toChat}>
+                            대화로 돌아가기
+                        </Button>
+                    </div>
+                    <MemberPanel state={state} session={session} onDone={toChat} className={view === "guides" ? "max-lg:hidden" : undefined} />
+                    <div className={cx("flex min-w-0 flex-col gap-7", view === "members" && "max-lg:hidden")}>
+                        <GuideTopics state={state} session={session} onDone={toChat} />
+                        {library}
+                    </div>
+                </aside>
+            </div>
+        </ShowView>
+    )
+}
+
+export function HelpHeader({ children }: { children?: ReactNode }) {
+    return (
+        <header className="flex shrink-0 items-center gap-1">
+            <ButtonLink
+                href={TRAINER_PATH}
+                variant="ghost"
+                aria-label="트레이너 홈"
+                className="-ml-3 max-lg:min-w-11"
+                icon={<ChevronLeft className="size-5" aria-hidden />}
+            >
+                <span className="max-lg:hidden">트레이너 홈</span>
+            </ButtonLink>
+            <div className="min-w-0 flex-1">
+                <h1 className="text-title-sm font-extrabold text-ink lg:text-title">{COACH_NAME}</h1>
+                <p className="text-body-sm text-ink-2 max-lg:hidden">등록된 안내와 볼 수 있도록 허용된 회원 기록에서만 답을 찾아요.</p>
+            </div>
+            {children}
+        </header>
+    )
+}
+
+/** Still growing: the answer is not there yet. */
+const isOpen = ({ reply }: Turn): boolean =>
+    reply.kind === "asking" ||
+    (reply.kind === "guide" && reply.status === "loading" && reply.error === null) ||
+    (reply.kind === "insight" && reply.insight === null && reply.error === null)
+
+function Conversation({ state, session }: Props) {
+    const scroller = useRef<HTMLDivElement>(null)
+    const newest = useRef<HTMLLIElement>(null)
+    const seenId = useRef(0)
+    /** Where the conversation stood when the newest question went out, until its answer is there. */
+    const waitingAt = useRef<number | null>(null)
+    const last = state.turns.at(-1)
+    const newestId = last?.id ?? 0
+    const open = last !== undefined && isOpen(last)
+
+    // Only a new turn moves the conversation. When turns are removed, an older one becomes the last and must not.
+    useEffect(() => {
+        if (newestId > seenId.current) {
+            seenId.current = newestId
+            newest.current?.scrollIntoView({ block: "start" })
+            waitingAt.current = open ? (scroller.current?.scrollTop ?? null) : null
+            // Choosing a member replaces the turn that held the button, and the focus would be lost with it.
+            if (document.activeElement === document.body) newest.current?.focus({ preventScroll: true })
+        } else if (newestId === seenId.current && !open && waitingAt.current !== null) {
+            // The answer grew below the edge. Whoever scrolled meanwhile is reading something else.
+            if (scroller.current?.scrollTop === waitingAt.current) newest.current?.scrollIntoView({ block: "start" })
+            waitingAt.current = null
+        }
+    }, [newestId, open])
+
+    return (
+        <div ref={scroller} className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain py-4 lg:px-6 lg:py-6">
+            {state.turns.length === 0 && <Intro scoped={state.member !== null} />}
+            <div role="log" aria-label="대화" className={state.turns.length === 0 ? "sr-only" : undefined}>
+                <ol className="flex min-w-0 flex-col gap-8">
+                    {state.turns.map((turn) => (
+                        <li
+                            key={turn.id}
+                            ref={turn.id === newestId ? newest : undefined}
+                            tabIndex={-1}
+                            className="flex min-w-0 scroll-mt-4 flex-col gap-4 outline-none"
+                        >
+                            <p className="max-w-[85%] self-end rounded-panel rounded-br-md bg-brand px-4 py-2.5 text-body break-words text-white">
+                                <span className="sr-only">내 질문: </span>
+                                {askedText(turn, state)}
+                            </p>
+                            <div className="flex min-w-0 flex-col gap-3 text-body text-ink">
+                                <span className="sr-only">{COACH_NAME}: </span>
+                                <Answer turnId={turn.id} reply={turn.reply} state={state} session={session} />
+                            </div>
                         </li>
-                        {state.turns.map((turn) => (
-                            <li
-                                key={turn.id}
-                                ref={turn.id === newestId ? newest : undefined}
-                                tabIndex={-1}
-                                className="flex min-w-0 scroll-mt-20 flex-col gap-3 outline-none"
-                            >
-                                <p className="ml-8 max-w-full self-end rounded-panel bg-tint px-4 py-3 text-body break-words text-ink">
-                                    <span className="sr-only">내 질문: </span>
-                                    {askedText(turn, state)}
-                                </p>
-                                <Bubble>
-                                    <Answer turnId={turn.id} reply={turn.reply} state={state} session={session} />
-                                </Bubble>
-                            </li>
-                        ))}
-                    </ol>
-                </div>
-
-                {state.ended && <Notice title="연결이 끝났어요">고른 회원과의 연결이 끝났거나 바뀌어서 그 회원의 답변을 지웠어요.</Notice>}
-                {state.cleared && !state.ended && <Notice title="대화 일부를 지웠어요">{CLEARED_TEXT}</Notice>}
-
-                <Target state={state} session={session} />
-                <Composer key={session.accountId} state={state} session={session} />
-                <Starters state={state} session={session} />
-                <GuideTopics state={state} session={session} />
-                <MemberTopics state={state} session={session} />
-            </Surface>
-        </Section>
+                    ))}
+                </ol>
+            </div>
+            {state.ended && <Notice title="연결이 끝났어요">고른 회원과의 연결이 끝났거나 바뀌어서 그 회원의 답변을 지웠어요.</Notice>}
+            {state.cleared && !state.ended && <Notice title="대화 일부를 지웠어요">{CLEARED_TEXT}</Notice>}
+            {state.unlisted && <Notice title="열려던 회원을 목록에서 찾지 못했어요">지금 연결된 회원 가운데 없어서 아무도 고르지 않았어요. 회원을 직접 골라 주세요.</Notice>}
+            <Starters state={state} session={session} />
+        </div>
     )
 }
 
@@ -92,34 +187,13 @@ function askedText({ question, reply }: Turn, { guides, links, member }: HelpSta
     return name ? `${name} · ${TOPIC_LABEL[reply.topic]}` : TOPIC_LABEL[reply.topic]
 }
 
-const MEMBER_LIST_ID = "help-members"
-
-/** Who the next question is about, right above the box: the answer depends on it, and the list is further down. */
-function Target({ state: { links, member }, session }: Props) {
-    const name = links && member ? memberLabels(links).get(member.linkId) : undefined
-    const showList = () => {
-        const list = document.getElementById(MEMBER_LIST_ID)
-        list?.scrollIntoView({ block: "start" })
-        list?.focus({ preventScroll: true })
-    }
+function Intro({ scoped }: { scoped: boolean }) {
     return (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-surface px-3 py-2">
-            <p role="status" className="min-w-0 flex-1 basis-40 text-body-sm break-words text-ink">
-                <span className="text-ink-2">질문 대상 </span>
-                <strong>{name ?? "고른 회원 없음"}</strong>
+        <div className="mt-auto">
+            <h2 className="text-title font-extrabold text-ink">{scoped ? "이 회원의 무엇이 궁금한가요?" : "무엇을 확인할까요?"}</h2>
+            <p className="mt-2 max-w-[52ch] text-body-sm text-ink-2">
+                회원이 공유한 기록과 PT 일정, 기능 안내에서 찾아 드려요. 근거가 없으면 추측하지 않고, 승인이나 예약, 변경은 대신 하지 않아요.
             </p>
-            {name ? (
-                <Button variant="ghost" onClick={session.leaveMember}>
-                    선택 해제
-                </Button>
-            ) : (
-                links !== null &&
-                links.length > 0 && (
-                    <Button variant="ghost" onClick={showList}>
-                        회원 고르러 가기
-                    </Button>
-                )
-            )}
         </div>
     )
 }
@@ -129,12 +203,19 @@ function Starters({ state, session }: Props) {
     const scoped = state.member !== null
     const started = scoped ? state.turns.some(({ reply }) => (reply.kind === "coach" || reply.kind === "asking") && reply.scoped) : state.turns.length > 0
     if (started) return null
+    const first = state.turns.length === 0
     return (
-        <div role="group" aria-label="질문 예시" className="flex flex-col gap-2">
-            <h3 className="text-body-sm font-bold text-ink">{scoped ? "이 회원에 대해 물어보기" : "이렇게 물어보세요"}</h3>
-            <div className="flex flex-wrap gap-2">
+        <div role="group" aria-label="질문 예시" className={cx("flex flex-col gap-2", first && "mb-auto")}>
+            {!first && <h3 className="text-body-sm font-bold text-ink">이 회원에 대해 물어보기</h3>}
+            <div className={first ? "grid gap-2 sm:grid-cols-2" : "flex flex-wrap gap-2"}>
                 {starters(scoped).map((text) => (
-                    <Button key={text} variant="secondary" disabled={isAsking(state) || !state.links} onClick={() => session.ask(text)}>
+                    <Button
+                        key={text}
+                        variant="secondary"
+                        className={first ? "min-h-13 justify-start px-4 text-left" : undefined}
+                        disabled={isAsking(state) || !state.links}
+                        onClick={() => session.ask(text)}
+                    >
                         {text}
                     </Button>
                 ))}
@@ -143,19 +224,46 @@ function Starters({ state, session }: Props) {
     )
 }
 
-function Bubble({ children }: { children: ReactNode }) {
+/** What the next question is about, right above the box: the answer depends on it. */
+function Target({ state: { links, member, followUp }, session, onChange }: Props & { onChange: () => void }) {
+    const name = links && member ? memberLabels(links).get(member.linkId) : undefined
+    const topic = followUp && followUpText(followUp.context)
     return (
-        <div className="flex min-w-0 items-start gap-2">
-            <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-full bg-tint text-ink">
-                <BookOpen className="size-4" />
-            </span>
-            <div className="flex min-w-0 flex-1 flex-col gap-3 rounded-panel border border-hairline bg-ground p-4 text-body text-ink">
-                <span className="sr-only">{COACH_NAME}: </span>
-                {children}
+        <div className={cx("flex items-center gap-1 rounded-control py-0.5 pl-3", name ? "bg-tint" : "bg-surface")}>
+            <div className="min-w-0 flex-1 py-1.5">
+                <p role="status" className="text-body-sm break-words text-ink">
+                    <span className="text-ink-2">질문 대상 </span>
+                    <strong>{name ?? "고른 회원 없음"}</strong>
+                </p>
+                {topic && (
+                    <button
+                        type="button"
+                        aria-label={`이어서 묻는 주제 ${topic}, 새 주제로 묻기`}
+                        onClick={session.dropFollowUp}
+                        className="inline-flex min-h-8 max-w-full items-center gap-1 rounded-lg text-left text-caption text-ink-2 hover:text-ink"
+                    >
+                        이어서 묻는 주제 <b className="font-semibold text-ink">{topic}</b>
+                        <X className="size-3.5" aria-hidden />
+                    </button>
+                )}
             </div>
+            {links !== null && links.length > 0 && (
+                <Button variant="ghost" className="shrink-0 text-brand lg:hidden" onClick={onChange}>
+                    {name ? "회원 변경" : "회원 고르기"}
+                </Button>
+            )}
+            {name && (
+                <Button variant="ghost" className="shrink-0 max-lg:min-w-11" aria-label="선택 해제" onClick={session.leaveMember}>
+                    <X className="size-4 lg:hidden" aria-hidden />
+                    <span className="max-lg:hidden">선택 해제</span>
+                </Button>
+            )}
         </div>
     )
 }
+
+/** From here on the trainer should see how much is left. */
+const NEARLY_FULL = MAX_QUESTION_LENGTH - 60
 
 /**
  * The browser may keep form history or send text to a spelling service, so both are switched off here. Its undo history
@@ -169,6 +277,7 @@ function Composer({ state, session }: Props) {
     const [draft, setDraft] = useState({ box: 0, words: "", focused: false })
     const [seenEpoch, setSeenEpoch] = useState(state.wordsEpoch)
     const [form, setForm] = useState<HTMLFormElement | null>(null)
+    const hintId = useId()
     // While rendering, not in an effect: the old words never reach the screen next to the new names.
     if (seenEpoch !== state.wordsEpoch) {
         setSeenEpoch(state.wordsEpoch)
@@ -179,48 +288,79 @@ function Composer({ state, session }: Props) {
     /** A late event of a box that is gone changes nothing. */
     const write = (words: string) => setDraft((now) => (now.box === draft.box ? { ...now, words } : now))
     const disabled = isAsking(state)
+    const submit = () => {
+        // The box shows several lines, but a question is one: names are read, and the server is asked, without breaks.
+        const words = draft.words.replace(/\s*\n\s*/g, " ")
+        if (disabled || !words.trim()) return
+        session.ask(words)
+        write("")
+    }
     return (
         <form
             ref={setForm}
-            className="flex flex-col gap-3"
             autoComplete="off"
             onSubmit={(event) => {
                 event.preventDefault()
-                if (disabled || !draft.words.trim()) return
-                session.ask(draft.words)
-                write("")
+                submit()
             }}
         >
-            <TextField
-                key={draft.box}
-                // Only for a box that replaces the one being typed in. React reads it once, when the element is made.
-                autoFocus={draft.focused}
-                label="질문"
-                hint="질문하기를 누를 때만 보내고, 이 기기에 저장하지 않아요. 회원 별명을 적으면 누구인지 먼저 확인하고, 별명은 빼고 물어봐요. 연결된 별명이 아닌 실명이나 연락처는 적지 마세요."
-                value={draft.words}
-                onChange={(event) => write(event.target.value)}
-                maxLength={MAX_QUESTION_LENGTH}
-                autoComplete="off"
-                autoCorrect="off"
-                spellCheck={false}
-                enterKeyHint="send"
-            />
-            <Button type="submit" variant="primary" size="lg" block disabled={disabled || !draft.words.trim()} icon={<Send className="size-4" aria-hidden />}>
-                질문하기
-            </Button>
+            <div className="chat-composer">
+                <textarea
+                    key={draft.box}
+                    // Only for a box that replaces the one being typed in. React reads it once, when the element is made.
+                    autoFocus={draft.focused}
+                    aria-label="질문"
+                    aria-describedby={hintId}
+                    rows={1}
+                    placeholder={state.member ? "이 회원에 대해 물어보세요" : "전체 회원이나 내 일정을 물어보세요"}
+                    value={draft.words}
+                    onChange={(event) => write(event.target.value)}
+                    onKeyDown={(event) => {
+                        // Enter also ends a Korean syllable. Safari reports that one only as key 229.
+                        if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
+                        event.preventDefault()
+                        submit()
+                    }}
+                    maxLength={MAX_QUESTION_LENGTH}
+                    autoComplete="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    enterKeyHint="send"
+                    className="field-sizing-content max-h-32 min-h-11 min-w-0 flex-1 resize-none overflow-y-auto py-2.5 text-body leading-6 text-ink focus-visible:shadow-none focus-visible:outline-none"
+                />
+                <Button
+                    type="submit"
+                    variant="primary"
+                    className="size-11 shrink-0"
+                    disabled={disabled || !draft.words.trim()}
+                    icon={<Send className="size-4" aria-hidden />}
+                >
+                    <span className="sr-only">질문하기</span>
+                </Button>
+            </div>
+            <p id={hintId} className="mt-1.5 flex justify-between gap-3 px-1 text-caption text-ink-2">
+                <span>보낼 때만 전송해요. 실명이나 연락처는 적지 마세요.</span>
+                {draft.words.length > NEARLY_FULL && (
+                    <span className="shrink-0 tabular-nums">
+                        {draft.words.length}/{MAX_QUESTION_LENGTH}
+                    </span>
+                )}
+            </p>
         </form>
     )
 }
 
 const FIRST_TOPICS = 5
 
-function GuideTopics({ state, session }: Props) {
+function GuideTopics({ state, session, onDone }: Props & { onDone: () => void }) {
     const [all, setAll] = useState(false)
     const guides = state.guides ?? []
     const more = all ? 0 : guides.length - FIRST_TOPICS
     return (
-        <div className="flex flex-col gap-2">
-            <h3 className="text-body-sm font-bold text-ink">기능 사용법</h3>
+        <section aria-labelledby="help-topics" className="flex min-w-0 flex-col gap-3">
+            <h2 id="help-topics" className="text-title-sm font-bold text-ink">
+                기능 사용법
+            </h2>
             {state.guidesError && (
                 <Notice tone="danger" title={state.guides ? "최신 안내인지 확인하지 못했어요" : "안내를 불러오지 못했어요"}>
                     <p>{trainerErrorMessage("load", state.guidesError)}</p>
@@ -232,7 +372,15 @@ function GuideTopics({ state, session }: Props) {
             {state.guides ? (
                 <div className="flex flex-wrap gap-2">
                     {(more > 0 ? guides.slice(0, FIRST_TOPICS) : guides).map((guide) => (
-                        <Button key={guide.id} variant="secondary" onClick={() => session.askGuide(guide.id)}>
+                        <Button
+                            key={guide.id}
+                            variant="secondary"
+                            className="text-left"
+                            onClick={() => {
+                                session.askGuide(guide.id)
+                                onDone()
+                            }}
+                        >
                             {guide.title}
                         </Button>
                     ))}
@@ -245,41 +393,6 @@ function GuideTopics({ state, session }: Props) {
             ) : (
                 !state.guidesError && <Skeleton className="h-11 w-full" />
             )}
-        </div>
-    )
-}
-
-function MemberTopics({ state, session }: Props) {
-    const { links, member } = state
-    return (
-        <div className="flex flex-col gap-3">
-            <div id={MEMBER_LIST_ID} tabIndex={-1} className="scroll-mt-20 outline-none">
-                <h3 className="text-body-sm font-bold text-ink">담당 회원의 공유 기록</h3>
-                <p className="mt-0.5 text-caption text-ink-2">
-                    회원을 먼저 고르세요. 아래 버튼으로 연 기록은 화면을 보는 동안 연결과 공유 상태를 계속 다시 확인해요. 비서의 답변은 물어본 때의
-                    기록이에요.
-                </p>
-            </div>
-            {state.accessError ? (
-                <Notice tone="danger" title="연결된 회원을 확인하지 못했어요">
-                    <p>{trainerErrorMessage("load", state.accessError)}</p>
-                    <Button variant="secondary" className="mt-2" onClick={session.recheck}>
-                        다시 확인
-                    </Button>
-                </Notice>
-            ) : (
-                <MemberChoices links={links} selected={member?.linkId ?? null} onPick={session.pickMember} />
-            )}
-            {links && links.length > 0 && (
-                <div role="group" aria-label="확인할 기록" className="grid gap-2 sm:grid-cols-3">
-                    {availableTopics().map((topic) => (
-                        <Button key={topic} variant="secondary" disabled={!member} onClick={() => member && session.askMember(topic, member.linkId)}>
-                            {TOPIC_LABEL[topic]}
-                        </Button>
-                    ))}
-                </div>
-            )}
-            <HelpSessions state={state} session={session} />
-        </div>
+        </section>
     )
 }

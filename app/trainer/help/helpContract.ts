@@ -151,7 +151,7 @@ export function parseInsight(data: unknown, topic: InsightTopic, today: string, 
     }
 }
 
-/* ---------- POST /api/trainer/help/ask, coach assistant contract v1 ---------- */
+/* ---------- POST /api/trainer/help/ask, coach assistant contract v2 ---------- */
 
 export const COACH_TOPICS = [
     "GUIDE",
@@ -250,6 +250,12 @@ export function parseCoachAnswer(data: unknown): CoachAnswer {
         suggestions: [...new Set(suggestions)].filter((text) => text.length <= MAX_QUESTION_LENGTH).slice(0, MAX_SUGGESTIONS),
     }
 }
+
+/**
+ * One paragraph for each thing that was asked, up to three, with an empty line between them. Sources and rows are those of
+ * all of them, but topic and period only of the last: what they say about this answer is not true for the rest of it.
+ */
+export const isCompound = ({ text }: Pick<CoachAnswer, "text">): boolean => /\n\s*\n/.test(text)
 
 /** A question that has to be asked more clearly leaves nothing to follow up on. */
 export const contextOf = ({ mode, topic, period }: CoachAnswer): CoachContext | null => (mode === "CLARIFY" || period === null ? null : { topic, period })

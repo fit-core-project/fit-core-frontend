@@ -4,45 +4,36 @@
  * is taken out of the question before it is sent, whichever button sends it.
  *
  * A name that belongs to no linked member is recognized by its shape (a family name and usual given-name syllables, or a
- * title behind it). That is a guess, so it can miss a name, and it can take a word for one. Then the screen asks once more
- * than needed.
+ * title behind it). That is a guess, so it can miss a name, and it can take a word for one. The words it would take most
+ * often are in helpWords.ts. For the rest, `guesses` lets the trainer say that it is no name.
  */
 import { NEUTRAL_ALIAS, type TrainerLink } from "../contract"
+import { ALONE, NOUNS, ROLES, TOPICS, WORDS } from "./helpWords"
 
 /** What stands in for a name. The server gets the member as a link id, not as a word. */
 const SOMEONE = "회원"
 
-/**
- * What questions to the assistant are about. As a nickname, one of these only counts with a title behind it: "운동 기록" is
- * not about the member called 운동.
- */
-const TOPICS = new Set(
-    `회원 트레이너 코치 선생 강사 관장 고객 대표 담당 사람 누구 누가 여러분 전체 전부 모두 모든 우리 신규 기존 유료 무료 휴면 정지 탈퇴
-    이름 오늘 내일 어제 모레 이번 지난 다음 최근 현재 지금 오전 오후 주말 주간 월간 하루
-    운동 기록 일정 출석 결석 지각 수업 횟수 잔여 예약 취소 변경 확정 대기 캘린더 벤치 벤치프레스 중량 볼륨 추이 변화 비교 정체 유산소 근육 체중
-    체성분 체지방 인바디 지방 칼로리 적자 단백질 목표 식단 섭취 소모 기능 안내 방법 화면 메뉴 설정 사용 이용 신청 승인 거절 초대 코드 연결 해제 공유
-    동의 권한 조회 확인 선택 등록 pt ai vip app`.split(/\s+/),
-)
-/** Also starts like a family name, so it would look like the name of somebody unknown. A linked member can still be called 하나. */
-const WORDS = new Set([
-    ...TOPICS,
-    ...`우수 이달 한달 한주 이전 이후 이하 이상 이정도 정도 한동안 신기록 고강도 강도 유연성 유연 전완근 이두근 오운완 심박수 안정 안정기 안정화 이용자
-    전송 방문 상담 문의 문제 문자 전화 전환 전문가 주문 주의 조정 조건 고정 고민 유지 유효 진행 성공 허용 배정 구성 성인 성장 성별 성수기 남자 남성
-    나이 장소 정보 정리 정산 정상 원인 차이 이유 이동 이해 이미지 이자리 안전 양호 최대 최소 최초 우선 노하우 한의원
-    남은 남은지 안한 안한지 안하신 안온 안온지 안나온 나온 나온지 오신 하신 주신 심한 강한 원한 정한 구한 전한 나은 하나 하지만 하지마 하다가 하기전
-    오기전 한가지`.split(/\s+/),
-])
 const isTopic = (text: string): boolean => TOPICS.has(text.toLowerCase())
 
 const VERB_END = /(?:하는|되는|한|된|할|될|해)$/
 const hasFinal = (word: string): boolean => (word.charCodeAt(word.length - 1) - 0xac00) % 28 > 0
 
+/** "남기기", "정하지", "전달해도": what a verb ends like, and no given name does. */
+const VERB_FORM = /[하가오우기리보나대][지기]$|하[고자게면세]$|해[도요서야라]$|[한온간난]다$|보다$|마다$/
+/** What a noun can take: "성장세", "전담제", "주제별". */
+const SUFFIX = /[세제별]$/
+/** These end no name. */
+const PLAIN_PARTICLE = /[가를을는와과의에로]$/
+
 /** One of the words, also with an ending. A title follows a word like "신청한", but after "조정은" it makes that a name. */
 function isWord(text: string, titled: boolean): boolean {
-    const stem = text.slice(0, -1)
+    const word = text.toLowerCase()
+    const stem = word.slice(0, -1)
+    if (ALONE.has(word) || [word, word.replace(VERB_END, "")].some((form) => WORDS.has(form))) return true
+    if (SUFFIX.test(word) && NOUNS.has(stem)) return true
+    if (PLAIN_PARTICLE.test(word) && (WORDS.has(stem) || ALONE.has(stem))) return true
     // Which particle follows depends on the last sound: "유지는", so "유지은" is a name.
-    const particle = hasFinal(stem) ? /[은이을과의도만에]$/ : /[는가를와의도만에로]$/
-    return [text, text.replace(VERB_END, ""), ...(!titled && particle.test(text) ? [stem] : [])].some((word) => WORDS.has(word.toLowerCase()))
+    return !titled && ((hasFinal(stem) ? /[은이도만]$/ : /[도만]$/).test(word) && WORDS.has(stem) || VERB_FORM.test(word))
 }
 
 const FAMILY = "(?:남궁|황보|제갈|선우|독고|사공|서문|[김이박최정강조윤장임한오서신권황안송류유홍전고문손양배백허남심노하곽성차주우구민진나엄채원천방공현])"
@@ -69,6 +60,9 @@ const TOPIC = "(?:pt|피티|출석|운동|벤치|단백질|칼로리|체성분|�
 const AFTER = `(?=${TITLE}|${TOPIC}|${PARTICLE}${EDGE})`
 /** One letter is also the start of ordinary words, so it stands alone or has a title or a plain particle behind it. */
 const AFTER_LETTER = `(?=${TITLE}|(?:은|는|이|가|을|를|의|도|와|과)?${EDGE})`
+
+/** A given name that is also a word: "유지 PT" can be about 김유지, "유지 중이야?" is not. */
+const AFTER_WORD = `(?=${TITLE}|\\s*${TOPIC})`
 
 const search = (before: string, name: string, after: string) => new RegExp(`${before}(?:${name})${after}`, "giu")
 const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
@@ -108,7 +102,7 @@ function patternsOf(link: TrainerLink): { pattern: RegExp; rank: number }[] {
     return [
         { pattern: search(BEFORE, exact, AFTER), rank: EXACT },
         ...parts.filter((part) => part !== alias).map((part) => ({ pattern: search(BEFORE, part, AFTER), rank: PART })),
-        ...givenOf(parts).map((name) => ({ pattern: search(BEFORE, name, AFTER), rank: SHORT })),
+        ...givenOf(parts).map((name) => ({ pattern: search(BEFORE, name, WORDS.has(name) ? AFTER_WORD : AFTER), rank: SHORT })),
         ...(/^[가-힣]{2,3}$/.test(alias) ? [{ pattern: search(BEFORE, `${FAMILY}${exact}`, AFTER), rank: WITH_FAMILY }] : []),
     ]
 }
@@ -129,13 +123,21 @@ function spansOf(text: string, pattern: RegExp): (Span & { word: string })[] {
 /** "쉬는 회원", "안 나온 회원", "이렇게 회원을": what ends like this describes a member or a verb and is no name. */
 const describes = (word: string): boolean => [4, 8].includes((word.charCodeAt(word.length - 1) - 0xac00) % 28) || /[에게서로고면히씩이가도만지]$/.test(word)
 
+/** "성인병 있는 회원", "고혈압 많은 연령": what a member has, not who it is. */
+const TRAIT = /^(?:이|가|은|는|도)?\s*(?:있|없|많|적|높|낮)은?는?\s/
+/** "정기적", "허용량", "문제점": a longer word that has a syllable no usual name has. */
+const WORD_END = /[적권률율량치점표력감급비료증통책값류형상쪽큼안]$/
+
 /** Names that are no linked member's nickname. */
 function strangersIn(text: string): Span[] {
     const beforeMember = spansOf(text, search(BEFORE, `${FAMILY}[가-힣]{1,2}|[a-z]{2,20}`, `(?=${MEMBER_TITLE})`)).filter(
-        ({ word }) => USUAL_NAME.test(word) || /^[a-z]/i.test(word) || (word.length > 2 && !describes(word)),
+        ({ word }) => USUAL_NAME.test(word) || /^[a-z]/i.test(word) || (word.length > 2 && !describes(word) && !WORD_END.test(word)),
     )
-    const beforePolite = spansOf(text, search(BEFORE, "[가-힣]{2,4}|[a-z]{2,20}", `(?=${POLITE_TITLE})`))
-    const bare = spansOf(text, search(BEFORE, `${FAMILY}${GIVEN}{2}`, AFTER))
+    const beforePolite = spansOf(text, search(BEFORE, "[가-힣]{2,4}|[a-z]{2,20}", `(?=${POLITE_TITLE})`)).filter(({ word }) => !ROLES.has(word))
+    const bare = spansOf(text, search(BEFORE, `${FAMILY}${GIVEN}{2}`, AFTER)).filter(
+        // "공유하는" is a verb, and 이동하 with a particle only by chance.
+        ({ end, word }) => !TRAIT.test(text.slice(end)) && !(/하$/.test(word) && text[end] === "는" && WORDS.has(word.slice(0, -1))),
+    )
     return [...[...beforeMember, ...beforePolite].filter(({ word }) => !isWord(word, true)), ...bare.filter(({ word }) => !isWord(word, false))]
 }
 
@@ -147,6 +149,8 @@ function longerIn(text: string, links: readonly TrainerLink[]): Span[] {
     return [...parts].flatMap((part) => spansOf(text, search(BEFORE, `${part}[가-힣]`, AFTER))).filter(({ word }) => !isWord(word, false))
 }
 
+const WORD_PATTERNS = [...WORDS].map((word) => search("()", word, ""))
+
 /**
  * A nickname on text that no pattern knows: "김철수상태는", "요새김철수". Three syllables are a name wherever they stand. Two
  * are also a part of many words, so they only count at the start of one: 지수 is not in "체질량지수".
@@ -156,12 +160,14 @@ function attachedIn(text: string, links: readonly TrainerLink[]): (Span & { link
         const parts = hangulPartsOf(link)
         return [
             ...parts.flatMap((part) => spansOf(text, search(part.length > 2 ? "()" : BEFORE, part, "")).map((span) => ({ ...span, link, rank: PART }))),
-            ...givenOf(parts).flatMap((name) => spansOf(text, search(BEFORE, name, "")).map((span) => ({ ...span, link, rank: SHORT }))),
+            ...givenOf(parts)
+                .filter((name) => !WORDS.has(name))
+                .flatMap((name) => spansOf(text, search(BEFORE, name, "")).map((span) => ({ ...span, link, rank: SHORT }))),
         ]
     })
     if (found.length === 0) return []
     // 유산 is not in "유산소" either.
-    const words = [...WORDS].flatMap((word) => spansOf(text, search("()", word, "")))
+    const words = WORD_PATTERNS.flatMap((pattern) => spansOf(text, pattern))
     return found.filter(({ start, end }) => !words.some((word) => word.start <= start && end <= word.end && word.end - word.start > end - start))
 }
 
@@ -237,6 +243,11 @@ export interface NamedQuestion {
     several: boolean
     /** Certainly about a linked member, so it cannot be asked about nobody. */
     certain: boolean
+    /**
+     * The words, if they only look like names: no title behind them and no linked member anywhere near. Empty as soon as
+     * one of them is more than that. Only then may the trainer say that the question names nobody.
+     */
+    guesses: string[]
     /** Members with that name, the best fit first. The order of the list decides between equals. */
     same: TrainerLink[]
     /** Members whose name is only close to it. */
@@ -265,6 +276,7 @@ export function readNames(question: string, links: readonly TrainerLink[]): Name
         named: names.length > 0,
         several: new Set(names.map(({ word }) => word)).size > 1 && !links.some((link) => names.every(({ ranks }) => (ranks.get(link) ?? SIMILAR) <= SHORT)),
         certain: names.some((name) => isMember(name) && (hasTitle(name) || FULL_NAME.test(name.word))),
+        guesses: names.every((name) => name.ranks.size === 0 && !hasTitle(name)) ? [...new Set(names.map(({ word }) => word))] : [],
         same: ranked.filter(({ rank }) => rank <= SHORT).map(({ link }) => link),
         similar: ranked.filter(({ rank }) => rank === WITH_FAMILY || rank === SIMILAR).map(({ link }) => link),
         isOnly: (member) =>

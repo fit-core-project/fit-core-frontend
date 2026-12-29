@@ -29,7 +29,7 @@ vi.mock("@/utils/displayLabels", () => ({ setTypeLabel: (value: string) => value
 vi.mock("jwt-decode", () => ({ jwtDecode: (token: string) => JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()) }))
 vi.mock("lucide-react", () => {
     const Icon = () => null
-    return { BookOpen: Icon, CalendarDays: Icon, ChevronDown: Icon, ChevronLeft: Icon, ChevronRight: Icon, Copy: Icon, Send: Icon }
+    return { BookOpen: Icon, CalendarDays: Icon, Check: Icon, ChevronDown: Icon, ChevronLeft: Icon, ChevronRight: Icon, Copy: Icon, Send: Icon, X: Icon }
 })
 vi.mock("@/components/ui", async () => {
     const react = await import("react")
@@ -142,7 +142,7 @@ const typed = (session: HelpSession) => session.getState().turns.flatMap(({ ques
 /** What the trainer can see and press. */
 function screen(session: HelpSession) {
     const html = renderToStaticMarkup(createElement(HelpChat, { state: session.getState(), session }))
-    const buttons = [...html.matchAll(/<button([^>]*)>([^<]*)<\/button>/g)].map(([, attributes, text]) => ({ attributes, text }))
+    const buttons = [...html.matchAll(/<button([^>]*)>(.*?)<\/button>/gs)].map(([, attributes, inside]) => ({ attributes, text: inside.replace(/<[^>]*>/g, "") }))
     const topics = availableTopics().map((topic) => TOPIC_LABEL[topic])
     return {
         html,

@@ -180,7 +180,7 @@ describe("what a question sends", () => {
         ["another member was picked", answer(), (session) => session.pickMember(SEA.linkId)],
         ["the member was let go", answer(), (session) => session.leaveMember()],
         ["the conversation was cleared", answer(), (session) => session.clear()],
-        ["the guide answer stayed but the member changed", GUIDE_ANSWER, (session) => session.pickMember(SEA.linkId)],
+        ["a guide answer, and then another member was picked", GUIDE_ANSWER, (session) => session.pickMember(SEA.linkId)],
         ["the member changed and changed back", GUIDE_ANSWER, (session) => [SEA, SKY].forEach(({ linkId }) => session.pickMember(linkId))],
         [
             "the tab was hidden in between",
@@ -244,7 +244,7 @@ describe("what a question sends", () => {
         await flush()
         expect(sent()).toHaveLength(1)
         expect(chat(session)).toContain("답을 찾고 있어요")
-        expect(html(session)).toMatch(/<button[^>]*disabled=""[^>]*>(<svg.*?<\/svg>)?질문하기/)
+        expect(html(session)).toMatch(/<button[^>]*disabled=""[^>]*>(<svg.*?<\/svg>)?<span class="sr-only">질문하기/)
         late.resolve(answer())
         await flush()
         session.ask("하나 더")
@@ -456,7 +456,7 @@ describe("names in a question", () => {
         await flush()
         expect(sent()).toHaveLength(1)
         expect(session.getState().member).toMatchObject({ linkId: SEA.linkId })
-        expect(chat(session)).toContain("질문 대상이 바뀌고 앞 회원의 답변은 지워져요")
+        expect(chat(session)).toContain("질문 대상이 바뀌고 지금까지의 대화는 지워져요")
 
         server.ask = answer({ answer: "4번 왔어요.", topic: "ATTENDANCE", rows: [] })
         session.askAbout(CHEOLSU.linkId, lastId(session))
@@ -689,7 +689,9 @@ describe("what an answer shows", () => {
         expect(hrefs(text)).toEqual(["/trainer/shares"])
         expect(text).not.toMatch(/<img|<b>|<script/)
         expect(text).toContain("&lt;img")
-        expect(text).toContain("출처: 밖")
+        // Only this page and the screens of this app count as evidence. The others are counted, not named.
+        expect(text.match(/출처: [^<]*/g)).toEqual(["출처: 없는 안내", "출처: 여기", "출처: 기록 공유"])
+        expect(text).toContain("확인할 수 없는 출처 5개")
     })
 
     it("shows an empty value as missing and a source without an address as text, instead of refusing the answer", async () => {
@@ -861,10 +863,19 @@ describe("an answer about a member leaves the screen", () => {
         expect(sent()).toHaveLength(1)
     })
 
-    it("but a guide answer stays, without the words of the question and without a member's name on it", async () => {
+    it("and with another member the whole conversation starts over, also its guide answers", async () => {
+        server.ask = GUIDE_ANSWER
+        const session = await askedAbout(SKY.linkId, "승인은 어디서 해?")
+        session.pickMember(SEA.linkId)
+        expect(session.getState()).toMatchObject({ turns: [], followUp: null, cleared: false })
+    })
+
+    it("but a guide answer stays through a hidden tab, without the words of the question and without a member's name on it", async () => {
         server.ask = GUIDE_ANSWER
         const session = await askedAbout(SKY.linkId, "하늘 승인은 어디서 해?")
-        session.pickMember(SEA.linkId)
+        turnTab("hidden")
+        turnTab("visible")
+        await flush()
         expect(session.getState().turns).toMatchObject([{ question: null, reply: { kind: "coach" } }])
         expect(chat(session)).toContain("회원 관리에서 승인해요.")
         expect(chat(session)).not.toMatch(/하늘|바다/)

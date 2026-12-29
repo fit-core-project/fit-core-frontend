@@ -8,10 +8,13 @@ import { screenName } from "./helpRoutes"
 
 const ANCHOR_PREFIX = `#${guideAnchor("")}`
 
-function subscribeHash(onChange: () => void): () => void {
+export function subscribeHash(onChange: () => void): () => void {
     window.addEventListener("hashchange", onChange)
     return () => window.removeEventListener("hashchange", onChange)
 }
+
+/** The address points at a guide on this page, whether or not it is there. */
+export const isGuideLink = (): boolean => window.location?.hash.startsWith(ANCHOR_PREFIX) ?? false
 
 /** The link names a guide, but it is not one of these: removed, renamed or never allowed for this trainer. */
 export function missingGuideAnchor(hash: string, guides: readonly Guide[]): boolean {

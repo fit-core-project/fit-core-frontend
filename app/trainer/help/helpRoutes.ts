@@ -1,10 +1,29 @@
 import { isTrainerEnabled } from "../flag"
 
 export const HELP_PATH = "/trainer/help"
+/** `/trainer/help?linkId=…` opens the assistant for one member, once the confirmed list has that link. */
+export const LINK_PARAM = "linkId"
 const PT_PATH = "/pt-calendar"
 
 export const INSIGHT_TOPICS = ["WORKOUT_DATES", "PT_NEXT_WEEK", "ENERGY_DEFICIT"] as const
 export type InsightTopic = (typeof INSIGHT_TOPICS)[number]
+
+/** Who the page was opened for. Only a request: the session selects them once the confirmed list has that link. */
+export const readLinkParam = (): string | null => new URLSearchParams(window.location.search).get(LINK_PARAM) || null
+
+/**
+ * It counts once, so it leaves the address. Left there, a reload would select them again after the trainer moved on, and a
+ * link to a guide on this page would load the page anew and take the conversation with it.
+ */
+export function dropLinkParam(): void {
+    const { pathname, search, hash } = window.location
+    const params = new URLSearchParams(search)
+    if (!params.has(LINK_PARAM)) return
+    params.delete(LINK_PARAM)
+    const rest = params.toString()
+    // A null state lets Next update what it knows about the address as well.
+    window.history.replaceState(null, "", `${pathname}${rest && `?${rest}`}${hash}`)
+}
 
 /** Both flags must be exactly "true". Next.js inlines the literals, so they must stay spelled out. */
 export function isHelpEnabled(): boolean {

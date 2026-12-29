@@ -1,11 +1,11 @@
 "use client"
 
-import { useState } from "react"
+import { useContext, useState } from "react"
 import { dateLabel } from "@/app/coaching/coachingLogic"
 import { Button, Notice, Skeleton, Tag, ToggleChip } from "@/components/ui"
 import type { TrainerLink } from "../contract"
 import { trainerErrorMessage } from "../errors"
-import type { Guide, Insight, InsightTopic } from "./helpContract"
+import { type Guide, type Insight, type InsightTopic, isCompound } from "./helpContract"
 import { readNames } from "./helpNames"
 import { type HelpSession, type HelpState, isAsking, type Reply } from "./helpSession"
 import {
@@ -24,14 +24,16 @@ import {
     OFFER_TEXT,
     rangeLabel,
     sourceView,
+    STOPPED_BY_TRAINER_TEXT,
     STOPPED_TEXT,
     TOPIC_LABEL,
     whoText,
 } from "./helpText"
 import { GuideText, openGuide, ScreenLink } from "./GuideLibrary"
+import { ShowView } from "./helpView"
 
-/** The member list has its own notice with the retry button. */
-const RECHECK_TEXT = "연결을 다시 확인해야 볼 수 있어요. 아래에서 다시 확인해 주세요."
+/** The notice with the retry button is above the conversation. */
+const RECHECK_TEXT = "연결을 다시 확인해야 볼 수 있어요. 위에서 다시 확인해 주세요."
 
 type ReplyOf<K extends Reply["kind"]> = Extract<Reply, { kind: K }>
 type AnswerProps<K extends Reply["kind"]> = { turnId: number; reply: ReplyOf<K>; state: HelpState; session: HelpSession }
@@ -47,11 +49,11 @@ export function Answer({ turnId, reply, state, session }: { turnId: number; repl
         case "coach":
             return <CoachReply turnId={turnId} reply={reply} state={state} session={session} />
         case "asking":
-            return <Waiting label="답을 찾고 있어요…" shown />
+            return <Asking session={session} />
         case "stopped":
             return (
                 <>
-                    <p>{STOPPED_TEXT}</p>
+                    <p>{reply.byTrainer ? STOPPED_BY_TRAINER_TEXT : STOPPED_TEXT}</p>
                     <AskAgain turnId={turnId} state={state} session={session} />
                 </>
             )
@@ -71,6 +73,11 @@ function Who({ turnId, state, session }: Omit<AnswerProps<"who">, "reply">) {
                 <p key={text}>{text}</p>
             ))}
             <MemberPicker turnId={turnId} state={state} disabled={asking} onPick={(linkId) => session.askAbout(linkId, turnId)} />
+            {names.guesses.length > 0 && (
+                <Button variant="secondary" className="self-start" disabled={asking} onClick={() => session.askAsTyped(turnId)}>
+                    이름이 아니에요. 적은 그대로 물어보기
+                </Button>
+            )}
             {!names.certain && (
                 <Button variant="ghost" className="self-start" disabled={asking} onClick={() => session.askAboutNobody(turnId)}>
                     회원을 고르지 않고 물어보기
@@ -111,11 +118,27 @@ function MemberPicker({ turnId, state, disabled, onPick }: { turnId: number; sta
     )
 }
 
-function Waiting({ label, shown = false }: { label: string; shown?: boolean }) {
+function Waiting({ label }: { label: string }) {
     return (
         <div aria-busy="true" className="flex flex-col gap-2">
-            <span className={shown ? "text-body-sm text-ink-2" : "sr-only"}>{label}</span>
+            <span className="sr-only">{label}</span>
             <Skeleton className="h-16 w-full" />
+        </div>
+    )
+}
+
+/** The way to give up is here and not in place of the send button, where the second tap of a double tap would press it. */
+function Asking({ session }: { session: HelpSession }) {
+    return (
+        <div aria-busy="true" className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-3">
+                <span className="text-body-sm text-ink-2">답을 찾고 있어요…</span>
+                <Button variant="ghost" onClick={session.stopAsking}>
+                    그만 받기
+                </Button>
+            </div>
+            <Skeleton className="h-4 w-11/12" />
+            <Skeleton className="h-4 w-2/3" />
         </div>
     )
 }
@@ -136,9 +159,11 @@ const FIRST_ROWS = 8
 function CoachReply({ turnId, reply: { answer, scoped, at }, state, session }: AnswerProps<"coach">) {
     const [all, setAll] = useState(false)
     const guides = state.guides ?? []
-    const { cited, screens } = coachSources(answer.sources, guides)
-    const basis = coachBasis(answer)
-    const aboutMember = scoped && basis !== null && !isRoster(answer.topic)
+    const { cited, screens, withheld } = coachSources(answer.sources, guides)
+    const compound = isCompound(answer)
+    // Nothing was looked up for a question that has to be asked more clearly. The topic of several answers is only that of the last.
+    const basis = answer.mode === "CLARIFY" ? null : compound ? "여러 항목" : coachBasis(answer)
+    const aboutMember = scoped && basis !== null && (compound || !isRoster(answer.topic))
     const about = aboutMember && state.links && state.member ? memberLabels(state.links).get(state.member.linkId) : undefined
     const rows = all ? answer.rows : answer.rows.slice(0, FIRST_ROWS)
     const hidden = answer.rows.length - rows.length
@@ -146,18 +171,16 @@ function CoachReply({ turnId, reply: { answer, scoped, at }, state, session }: A
     const newest = state.turns.at(-1)?.id === turnId
     return (
         <>
-            <p className="flex flex-wrap items-center gap-2 text-body-sm text-ink-2 tabular-nums">
-                <Tag>{MODE_LABEL[answer.mode]}</Tag>
-                {basis && (
-                    <span>
-                        {basis} · {at} 조회
-                    </span>
-                )}
-            </p>
-            {about && <p className="text-body-sm font-bold break-words text-ink">{about}</p>}
-            <p className="break-words whitespace-pre-line">{answer.text}</p>
+            {about && (
+                <p className="text-body-sm font-bold break-words text-brand">
+                    {/* One part may be about all members, so this names who was selected and not whom the text is about. */}
+                    {compound && <span className="font-medium text-ink-2">고른 회원 </span>}
+                    {about}
+                </p>
+            )}
+            <p className="max-w-[60ch] break-words whitespace-pre-line">{answer.text}</p>
             {rows.length > 0 && (
-                <dl className="flex flex-col divide-y divide-hairline rounded-control bg-surface px-3">
+                <dl className="flex flex-col divide-y divide-hairline rounded-control bg-surface px-4">
                     {rows.map(({ label, value }, index) => (
                         <div key={index} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2.5">
                             <dt className="min-w-0 text-body-sm break-words text-ink-2">{label}</dt>
@@ -171,26 +194,37 @@ function CoachReply({ turnId, reply: { answer, scoped, at }, state, session }: A
                     나머지 {hidden}개 보기
                 </Button>
             )}
-            {cited.length > 0 ? (
-                <ul aria-label="근거" className="flex flex-col gap-1 text-body-sm text-ink-2">
-                    {cited.map(({ title, guide }, index) => (
-                        <li key={index} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                            <span className="min-w-0 break-words">출처: {title}</span>
-                            {guide && <Tag>버전 {guide.version}</Tag>}
-                            {guide && <GuideSourceLink guide={guide} />}
-                        </li>
-                    ))}
-                </ul>
-            ) : (
-                (basis || answer.topic === "GUIDE") && answer.mode !== "CLARIFY" && <p className="text-body-sm text-ink-2">{NO_SOURCE_TEXT}</p>
-            )}
-            {screens.length > 0 && (
-                <div className="flex flex-wrap gap-2">
-                    {screens.map((path) => (
-                        <ScreenLink key={path} path={path} />
-                    ))}
-                </div>
-            )}
+            {/* How it was found, when, and where to check it: one block, the same under every answer. */}
+            <div className="flex flex-col gap-2 rounded-control border border-hairline px-4 py-3 text-body-sm text-ink-2">
+                <p className="flex flex-wrap items-center gap-2 tabular-nums">
+                    <Tag>{MODE_LABEL[answer.mode]}</Tag>
+                    {basis && (
+                        <span>
+                            {basis} · {at} 조회
+                        </span>
+                    )}
+                </p>
+                {cited.length > 0 && (
+                    <ul aria-label="근거" className="flex flex-col gap-1">
+                        {cited.map(({ title, guide }, index) => (
+                            <li key={index} className="flex flex-wrap items-center gap-x-3">
+                                <span className="min-w-0 break-words text-ink">출처: {title}</span>
+                                {guide && <Tag>버전 {guide.version}</Tag>}
+                                {guide && <GuideSourceLink guide={guide} />}
+                            </li>
+                        ))}
+                    </ul>
+                )}
+                {withheld > 0 && <p>이 앱에서 확인할 수 없는 출처 {withheld}개는 보여 드리지 않아요.</p>}
+                {answer.sources.length === 0 && answer.mode !== "CLARIFY" && (basis || answer.topic === "GUIDE") && <p>{NO_SOURCE_TEXT}</p>}
+                {screens.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                        {screens.map((path) => (
+                            <ScreenLink key={path} path={path} />
+                        ))}
+                    </div>
+                )}
+            </div>
             {!scoped && !state.member && mayNeedMember(answer) && (
                 <div className="flex flex-col gap-2 border-t border-hairline pt-3">
                     <p className="text-body-sm text-ink-2">한 회원의 기록을 묻는 질문이면 회원을 골라 주세요. 같은 질문을 그 회원으로 다시 물어봐요.</p>
@@ -199,7 +233,7 @@ function CoachReply({ turnId, reply: { answer, scoped, at }, state, session }: A
             )}
             {/* Under an older answer they would follow up on the newest one instead. */}
             {newest && answer.suggestions.length > 0 && (
-                <div role="group" aria-label="이어서 물어보기" className="flex flex-wrap gap-2 border-t border-hairline pt-3">
+                <div role="group" aria-label="이어서 물어보기" className="flex flex-wrap gap-2">
                     {answer.suggestions.map((text) => (
                         <Button key={text} variant="secondary" disabled={asking} onClick={() => session.ask(text)}>
                             {text}
@@ -225,10 +259,15 @@ function GuideButtons({ guides, session }: { guides: Guide[]; session: HelpSessi
 
 /** A plain anchor, not a router link: the browser then scrolls and fires hashchange without leaving the page. */
 function GuideSourceLink({ guide }: { guide: Guide }) {
+    const show = useContext(ShowView)
     return (
         <a
             href={guide.source}
-            onClick={() => openGuide(guide.id)}
+            onClick={() => {
+                // Both before the browser scrolls: it cannot scroll to something hidden or closed.
+                show("guides")
+                openGuide(guide.id)
+            }}
             className="inline-flex min-h-11 items-center font-bold text-ink underline underline-offset-4"
         >
             원문에서 보기

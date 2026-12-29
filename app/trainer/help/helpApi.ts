@@ -55,7 +55,7 @@ const helpApi = {
     search: (accountId: string, guide: Guide, signal?: AbortSignal): Promise<Guide[]> =>
         run(accountId, async () => parseSearch(await AxiosController.post<unknown>(`${BASE}/search`, { question: guide.title }, { signal }))),
 
-    /** The link id in the path is the opaque id the contract asks for. It never goes into the page address. */
+    /** The link id in the path is the opaque id the contract asks for. This page never writes it into its own address. */
     insight: (accountId: string, linkId: string, topic: InsightTopic, signal?: AbortSignal): Promise<Insight> =>
         run(accountId, async () => {
             const data = await AxiosController.post<unknown>(`${BASE}/links/${encodeURIComponent(linkId)}/insights`, { topic }, { signal })
