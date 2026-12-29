@@ -11,7 +11,7 @@ import { parseAdminBudget, parseMemberBudget, type BudgetFeature } from "@/app/a
 import { OutageView } from "@/app/ai-budget/AiOutageNotice"
 import AiBudgetPage from "@/app/ai-budget/page"
 import { resolveView, type BudgetView } from "@/app/ai-budget/useBudget"
-import type { AiStatus } from "@/components/AiStatusIndicator"
+import type { AiReadiness } from "@/lib/axios/aiReadiness"
 import AxiosController from "@/lib/axios/AxiosController"
 import { adminAnswer, memberAnswer, NOW, pool, prepaidAnswer, reservedAnswer } from "./ai-budget-fixtures"
 
@@ -132,18 +132,38 @@ describe("paid screens", () => {
     })
 })
 
-describe("outage notice", () => {
-    it.each<[AiStatus, string]>([
-        ["down", "AI 서버가 응답하지 않아요"],
-        ["limited", "AI가 일부만 동작하고 있어요"],
-    ])("explains %s, warns about the count and points to manual recording", (status, title) => {
-        const markup = html(<OutageView status={status} features={["DIET"]} />)
-        for (const text of [title, "횟수에 포함될 수 있어요", 'href="/nutrition"']) expect(markup).toContain(text)
-        expect(markup).not.toMatch(/\$|USD|결제|승인|트레이너|회원/)
+describe("readiness notice", () => {
+    const notice = (readiness: AiReadiness, feature: BudgetFeature = "DIET") =>
+        html(<OutageView readiness={readiness} feature={feature} onRecheck={noop} />)
+    const REFUSED_IS_FREE = "준비되지 않아 거절된 요청은 횟수에서 차감되지 않아요"
+
+    it("says in one line that the feature is ready, and that the server checks again", () => {
+        const markup = notice("ready")
+        for (const text of ["지금 쓸 수 있어요: 식단 분석", "서버가 먼저 다시 확인", REFUSED_IS_FREE]) expect(markup).toContain(text)
+        expect(markup).not.toMatch(/<button|<a /)
     })
 
-    it.each<AiStatus>(["up", "checking"])("stays away while the status is %s", (status) => {
-        expect(html(<OutageView status={status} features={["DIET"]} />)).toBe("")
+    it("names the feature that is not ready, what a refusal costs and how to go on", () => {
+        const markup = notice("notReady")
+        for (const text of ["지금은 쓸 수 없어요: 식단 분석", REFUSED_IS_FREE, "AI 상태 다시 확인", 'href="/nutrition"']) expect(markup).toContain(text)
+        // No request was made yet, so none can have been free.
+        expect(markup).not.toContain("이번 요청")
+    })
+
+    it("claims neither an outage nor anything about the count when the check settled nothing", () => {
+        const markup = notice("unknown")
+        for (const text of ["쓸 수 있는지 확인하지 못했어요: 식단 분석", "AI 상태 다시 확인", 'href="/nutrition"']) expect(markup).toContain(text)
+        expect(markup).not.toMatch(/횟수|차감|지금은 쓸 수 없어요|지금 쓸 수 있어요/)
+    })
+
+    it("says nothing for a server that has no such check", () => {
+        expect(notice("legacy")).toBe("")
+    })
+
+    it.each<AiReadiness>(["ready", "notReady", "unknown"])("never promises a fallback, a charge or a reason: %s", (readiness) => {
+        for (const feature of ["ROUTINE", "DIET", "SUPPLEMENT"] as const) {
+            expect(notice(readiness, feature)).not.toMatch(/기본 결과|포함될 수|자동으로|\$|USD|결제|승인|트레이너|회원/)
+        }
     })
 })
 

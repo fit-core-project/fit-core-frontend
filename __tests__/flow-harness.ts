@@ -18,6 +18,7 @@ export const TOKEN = `${encode({ alg: "none" })}.${encode({ sub: ME, auth: "ROLE
 type Answer = (config: InternalAxiosRequestConfig) => unknown
 
 export const BUDGET = "get /api/trainer/ai-budget/me"
+export const READINESS = "get /api/v1/ai/readiness"
 export const server: Record<string, Answer> = {}
 /** Every request, as "post /api/...". */
 export const sent: InternalAxiosRequestConfig[] = []
@@ -58,6 +59,9 @@ export const allowance = (used = 0) => ({
     limits: Object.entries(DAILY).map(([feature, limit]) => ({ feature, limit, used, remaining: limit - used })),
     blockReason: null,
 })
+
+/** The server's answer about the private AI host. Without features it is the one it gives for every kind of "no". */
+export const readiness = (...readyFeatures: string[]) => ({ paidReady: readyFeatures.length > 0, readyFeatures })
 
 export const health = vi.fn()
 
@@ -240,6 +244,7 @@ export function resetServer() {
     for (const key of Object.keys(server)) delete server[key]
     server["get /api/trainer/me"] = () => ({ role: "MEMBER", applicationStatus: "NONE" })
     server[BUDGET] = () => allowance()
+    server[READINESS] = () => readiness(...Object.keys(DAILY))
     health.mockReset().mockImplementation(async () => ({ ok: true, json: async () => ({ ai: "up", llm: "up" }) }))
     AxiosController.defaults.adapter = async (config) => {
         sent.push(config)
@@ -327,6 +332,12 @@ function dispatch(target: FakeNode, type: string, init: object = {}) {
     }
     visit([...path].reverse(), true)
     visit(path, false)
+}
+
+/** Back to this tab, which makes the page refresh its counts. */
+export async function showTab() {
+    await act(async () => dispatch(page, "visibilitychange"))
+    await settle()
 }
 
 /** `times` presses land before React can render in between, like a double tap. */

@@ -1,3 +1,4 @@
+import { AI_NOT_READY_COPY, isNotReadyResponse } from "@/lib/axios/aiReadiness"
 import { aiBlock, blockCopy } from "@/lib/axios/paidAccess"
 
 /** Per-request timeout for AI calls (parse-diet, supplement-chat). */
@@ -59,7 +60,9 @@ export function aiErrorMessage(err: unknown, task: AiTask): string | null {
     const blocked = aiBlock(err)
     if (blocked) {
         const manual = task === "parse" ? " 식단은 직접 기록할 수 있어요." : task === "stt" ? " 글로 입력해 주세요." : ""
-        return blockCopy[blocked] + manual
+        // Only the server's own AI_NOT_READY says that nothing was counted. A request stopped before it was sent gets
+        // that from aiCountNote, and every other refusal leaves it open.
+        return (isNotReadyResponse(err) ? AI_NOT_READY_COPY : blockCopy[blocked]) + manual
     }
     const kind = classifyAiError(err)
     if (kind === "canceled") return null

@@ -20,9 +20,12 @@ import {
     local,
     mount,
     press,
+    READINESS,
+    readiness,
     resetServer,
     server,
     session,
+    showTab,
     status,
     text,
     timeout,
@@ -48,6 +51,8 @@ vi.mock("@/services/userDataService", () => ({ getUserPreferences: async () => (
 const NOT_SENT = "AI에 보내지 않아서 횟수는 줄지 않았어요"
 const MAYBE_COUNTED = "보낸 요청이 이미 횟수에 포함됐을 수 있어요"
 const STOPPED = "기다리기를 멈췄어요"
+const AVAILABLE = "지금 쓸 수 있어요: 식단 분석"
+const UNAVAILABLE = "지금은 쓸 수 없어요: 식단 분석"
 
 beforeAll(installDom)
 afterAll(() => vi.unstubAllGlobals())
@@ -150,14 +155,107 @@ describe("food analysis", () => {
         expect(countOf(PARSE)).toBe(1)
     })
 
-    it("warns about an outage without blocking the request", async () => {
-        health.mockImplementation(async () => ({ ok: false, json: async () => null }))
-        server[PARSE] = inTurn(food("제육볶음"))
-        await mount(<QuickLogPage />)
-        expect(text()).toContain("AI 서버가 응답하지 않아요")
-        await analyse()
-        expect(countOf(PARSE)).toBe(1)
-        expect(text()).toContain("AI 서버가 응답하지 않아요")
+    describe("while the server checks AI readiness", () => {
+        const RECHECK = "AI 상태 다시 확인"
+
+        it("asks once on opening and sends no AI request, whatever the public health check says", async () => {
+            health.mockImplementation(async () => ({ ok: false, json: async () => null }))
+            // Voice input is not part of the check, so a missing WORKOUT is no outage here.
+            server[READINESS] = () => readiness("DIET")
+            await mount(<QuickLogPage />)
+            expect(countOf(READINESS)).toBe(1)
+            expect(countOf(PARSE)).toBe(0)
+            expect(health).not.toHaveBeenCalled()
+            expect(text()).toContain(AVAILABLE)
+            expect(buttons(RECHECK)).toHaveLength(0)
+        })
+
+        it("does not ask again when the counts refresh on their own", async () => {
+            await mount(<QuickLogPage />)
+            const before = countOf(BUDGET)
+            await showTab()
+            expect(countOf(BUDGET)).toBe(before + 1)
+            expect(countOf(READINESS)).toBe(1)
+        })
+
+        it("shows the outage and keeps the text on the device", async () => {
+            server[READINESS] = () => readiness("WORKOUT")
+            await mount(<QuickLogPage />)
+            expect(text()).toContain(UNAVAILABLE)
+            await analyse()
+            expect(countOf(PARSE)).toBe(0)
+            expect(text()).toContain(NOT_SENT)
+            expect(text()).toContain(UNAVAILABLE)
+            expect(fieldValue("quicklog-input")).toBe("점심에 제육볶음")
+        })
+
+        it("asks again only when pressed", async () => {
+            server[READINESS] = inTurn(readiness(), readiness("DIET"))
+            await mount(<QuickLogPage />)
+            expect(text()).toContain(UNAVAILABLE)
+            await press(RECHECK)
+            expect(countOf(READINESS)).toBe(2)
+            expect(countOf(PARSE)).toBe(0)
+            expect(text()).toContain(AVAILABLE)
+            expect(text()).not.toContain(UNAVAILABLE)
+        })
+
+        it.each<[string, unknown]>([
+            ["a server error", status(500)],
+            ["a bare 503", status(503)],
+            ["a timeout", timeout()],
+            ["an unreadable answer", { paidReady: "true", readyFeatures: ["DIET"] }],
+        ])("claims neither state after %s", async (_, answer) => {
+            server[READINESS] = inTurn(answer)
+            await mount(<QuickLogPage />)
+            expect(text()).toContain("쓸 수 있는지 확인하지 못했어요: 식단 분석")
+            expect(text()).not.toMatch(/차감|횟수에 포함/)
+            for (const state of [AVAILABLE, UNAVAILABLE]) expect(text()).not.toContain(state)
+            expect(countOf(READINESS)).toBe(1)
+        })
+
+        it("stays quiet with a server that has no such check, and still sends", async () => {
+            server[READINESS] = inTurn(status(404))
+            server[PARSE] = inTurn(food("제육볶음"))
+            await mount(<QuickLogPage />)
+            expect(text()).not.toMatch(/쓸 수 있어요: |쓸 수 없어요: |확인하지 못했어요/)
+            await analyse()
+            expect(countOf(PARSE)).toBe(1)
+        })
+
+        it("leaves it to the counts when none are left", async () => {
+            const { limits, ...rest } = allowance()
+            server[BUDGET] = () => ({
+                ...rest,
+                limits: limits.map((row) => (row.feature === "DIET" ? { ...row, used: row.limit, remaining: 0 } : row)),
+            })
+            await mount(<QuickLogPage />)
+            expect(text()).toContain("오늘은 더 쓸 수 없어요")
+            expect(text()).not.toContain(AVAILABLE)
+            expect(countOf(READINESS)).toBe(0)
+        })
+
+        it("says that a refused request was not counted, drops the old state and does not resend", async () => {
+            // Ready on opening and before sending. The server's own check is the one that refuses.
+            server[READINESS] = inTurn(readiness("DIET"), readiness("DIET"), readiness())
+            server[PARSE] = inTurn(status(503, { code: "AI_NOT_READY" }))
+            await mount(<QuickLogPage />)
+            await analyse()
+            expect(countOf(PARSE)).toBe(1)
+            expect(text()).toContain("이번 요청으로 AI 이용 횟수는 차감되지 않았어요")
+            expect(text()).not.toContain(MAYBE_COUNTED)
+            expect(text()).toContain(UNAVAILABLE)
+            expect(text()).not.toContain(AVAILABLE)
+        })
+
+        it("makes no such claim for any other failure after sending", async () => {
+            server[PARSE] = inTurn(status(503))
+            await mount(<QuickLogPage />)
+            await analyse()
+            expect(countOf(PARSE)).toBe(1)
+            expect(text()).toContain(MAYBE_COUNTED)
+            expect(text()).not.toContain("차감되지 않았어요")
+        })
     })
 
     describe("saving the result", () => {
