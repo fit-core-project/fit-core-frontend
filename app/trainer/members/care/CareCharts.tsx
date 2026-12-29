@@ -74,7 +74,7 @@ export function TrendBars({ trend, metric, today }: { trend: TrendDay[]; metric:
     if (trend.filter((row) => row[metric] !== null).length < 2) return null
     return (
         <Figure title={title} label={title}>
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 280, height: 128 }}>
                 <BarChart data={trend} margin={{ top: 6, right: 4, bottom: 0, left: 0 }} accessibilityLayer={false}>
                     <CartesianGrid vertical={false} stroke={HAIRLINE} />
                     <XAxis
@@ -138,7 +138,7 @@ export function BodyTrend({ body, today }: { body: CareBody[]; today: string }) 
                 }
                 return (
                     <Figure key={key} title={title} aside={figures} label={`${title} 추세`}>
-                        <ResponsiveContainer width="100%" height="100%">
+                        <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 280, height: 128 }}>
                             <LineChart data={points} margin={{ top: 8, right: 10, bottom: 0, left: 0 }} accessibilityLayer={false}>
                                 <CartesianGrid vertical={false} stroke={HAIRLINE} />
                                 <XAxis

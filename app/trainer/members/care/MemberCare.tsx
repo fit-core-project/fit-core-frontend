@@ -96,8 +96,32 @@ export function MemberCare({ accountId, linkId, view, onView, onForbidden }: Pro
     return (
         <div className="page-stack">
             <MemberHeader member={member} today={care.today} view={view} />
+            {member.sharing && (
+                <nav className="flex items-center gap-1 border-y border-hairline lg:hidden" aria-label="회원 기록 바로가기">
+                    {(["workout", "diet"] as const).map((show) => (
+                        <button
+                            key={show}
+                            type="button"
+                            className="min-h-11 flex-1 rounded-lg text-body-sm font-semibold text-brand hover:bg-tint"
+                            onClick={() => {
+                                onView({ show, date: null })
+                                document.getElementById("care-days")?.scrollIntoView?.({ block: "start" })
+                            }}
+                        >
+                            {show === "workout" ? "최근 운동" : "최근 식단"}
+                        </button>
+                    ))}
+                    <button
+                        type="button"
+                        className="min-h-11 flex-1 rounded-lg text-body-sm font-semibold text-brand hover:bg-tint"
+                        onClick={() => document.getElementById("care-summary")?.scrollIntoView?.({ block: "start" })}
+                    >
+                        요약과 추세
+                    </button>
+                </nav>
+            )}
             {isPtCalendarEnabled() && <PtStatus member={member} today={care.today} view={view} />}
-            <div className="flex flex-wrap items-center gap-2">
+            <div id="care-days" className="flex scroll-mt-20 flex-wrap items-center gap-2">
                 <div role="group" aria-label="기간" className="flex gap-2">
                     {CARE_DAYS.map((option) => (
                         <ToggleChip key={option} pressed={option === days} onClick={() => onView({ days: option })}>
@@ -111,7 +135,7 @@ export function MemberCare({ accountId, linkId, view, onView, onForbidden }: Pro
             </div>
             <div className="page-grid" aria-busy={waiting || undefined}>
                 <DayRecords care={care} view={view} onView={onView} />
-                <div className="page-stack">
+                <div id="care-summary" className="page-stack scroll-mt-20">
                     {member.sharing && <PeriodSummary care={care} />}
                     <Targets care={care} />
                     <Body care={care} />

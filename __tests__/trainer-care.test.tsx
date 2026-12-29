@@ -206,6 +206,18 @@ describe("who gets in", () => {
 })
 
 describe("one member", () => {
+    it("jumps directly to the latest workout or meal from the compact member header", async () => {
+        await open(careHref({ linkId: LINK, date: "2026-12-26" }))
+        await press("최근 식단")
+        expect(address.search).toContain("show=diet")
+        expect(address.search).not.toContain("date=")
+        expect(text()).toContain("914kcal")
+        await press("최근 운동")
+        expect(address.search).toContain("show=workout")
+        expect(text()).toContain("72.5kg")
+        expect(text()).not.toContain("그릭요거트와 바나나")
+    })
+
     it("shows the newest day with its workout, both meals and the shared total, without a dialog", async () => {
         await open()
         expect(sent.at(-1)).toMatchObject({ url: `/api/trainer/care/${LINK}`, params: { days: 28 } })
