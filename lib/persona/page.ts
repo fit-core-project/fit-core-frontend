@@ -1,5 +1,5 @@
 /**
- * Who this page belongs to: the signed-in account as always, or one of the owner's three test roles.
+ * Who this page belongs to: the signed-in account as always, or one of the owner's test roles.
  *
  * It is decided once, while the page loads, and never changes back. Entering, switching and leaving are full page loads, so
  * nothing in memory of one side is ever used by the other. A role that ends takes its page with it: from then on the page
@@ -10,7 +10,7 @@
  */
 import { SANDBOX_PATH } from "@/app/trainer/flag"
 import { accountOf, AUTH_STORAGE_KEY, claimsOf, PENDING_LOGOUT_KEY, readSavedLogin } from "@/lib/session/savedLogin"
-import { isPersona, personaHome, type Persona } from "./persona"
+import { FIRST_PERSONAS, isPersona, isPersonaSet, personaHome, type Persona } from "./persona"
 
 /** This tab: the open role, or why the last one ended until an owner page has taken over. */
 export const PERSONA_KEY = "fitcore_persona"
@@ -41,7 +41,12 @@ export interface PersonaEntry extends PersonaLogin {
     /** The account that opened the role, as `accountOf` names it. */
     owner: string
     resetMark: string | null
+    /** The roles the server had when this one was opened. Missing in a record from before there were more than three. */
+    offered?: readonly Persona[]
 }
+
+/** What this role can be switched to. Only the owner's start page may ask the server, so the page of a role remembers it. */
+export const offeredWith = ({ offered }: PersonaEntry): readonly Persona[] => offered ?? FIRST_PERSONAS
 
 export type PersonaPage =
     /** `ended`: the role this tab had before, on the first owner page after it. */
@@ -75,7 +80,7 @@ const newId = () => `${Date.now().toString(36)}.${Math.random().toString(36).sli
 const isText = (value: unknown): value is string => typeof value === "string" && value !== ""
 
 function isEntry(value: Partial<PersonaEntry>): value is PersonaEntry {
-    const { id, owner, resetMark, persona, userId, token, expiresAt } = value
+    const { id, owner, resetMark, persona, userId, token, expiresAt, offered } = value
     return (
         isText(id) &&
         isText(owner) &&
@@ -84,6 +89,7 @@ function isEntry(value: Partial<PersonaEntry>): value is PersonaEntry {
         isPersona(persona) &&
         typeof expiresAt === "number" &&
         (resetMark === null || typeof resetMark === "string") &&
+        (offered === undefined || (isPersonaSet(offered) && offered.includes(persona))) &&
         claimsOf(token)?.sandbox === persona &&
         accountOf(token) === `uid:${userId.toLowerCase()}` &&
         accountOf(token) !== owner
@@ -187,9 +193,9 @@ export function returnToOwner(): void {
 }
 
 /** Opens `login` in this tab, from the owner's start page or from another role. Throws when the browser keeps nothing. */
-export function openPersona(login: PersonaLogin, owner: string, resetMark: string | null): void {
+export function openPersona(login: PersonaLogin, owner: string, resetMark: string | null, offered: readonly Persona[]): void {
     clearPersonaData()
-    writeRecord({ ...login, id: newId(), owner, resetMark })
+    writeRecord({ ...login, id: newId(), owner, resetMark, offered })
     if (page.mode === "active") change({ mode: "ended", reason: "left" })
     window.location.assign(personaHome(login.persona))
 }
@@ -236,11 +242,14 @@ export function beginPersonaWrite(): () => void {
 }
 
 /** Runs `reset` when no role in any tab is saving, and closes the open ones first. "busy": one is, and nothing happened. */
-export async function closePersonasFor<T>(reset: () => Promise<T>): Promise<T | "busy"> {
-    const run = () => {
+export const closePersonasFor = <T>(reset: () => Promise<T>): Promise<T | "busy"> =>
+    betweenPersonaWrites(() => {
         attempt(() => window.localStorage.setItem(PERSONA_RESET_KEY, newId()), undefined)
         return reset()
-    }
+    })
+
+/** The same without closing any role, for what only adds. Two of these never run at once either, whichever tab they are in. */
+export async function betweenPersonaWrites<T>(run: () => Promise<T>): Promise<T | "busy"> {
     const manager = locks()
     if (!manager) return run()
     return manager.request(WRITES_LOCK, { ifAvailable: true }, async (lock) => (lock ? run() : ("busy" as const)))

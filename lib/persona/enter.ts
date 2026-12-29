@@ -16,13 +16,14 @@ import {
     continuePersona,
     endPersona,
     getPersonaPage,
+    offeredWith,
     openPersona,
     readResetMark,
     type PersonaEnd,
     type PersonaEntry,
     type PersonaLogin,
 } from "./page"
-import type { Persona } from "./persona"
+import { PERSONAS, type Persona } from "./persona"
 
 export const ENTER_PATH = "/api/v1/admin/sandbox/enter"
 
@@ -156,11 +157,15 @@ const isSaving = () => {
 /**
  * Asks for `persona` and loads its first screen, from the owner's start page or from another role. Rejects with a
  * PersonaEnterError, and then this page goes on as it was.
+ *
+ * `available`: the roles the server has, as the owner's start page was told. The page of a role goes by its own record.
  */
-export async function enterPersona(persona: Persona): Promise<void> {
+export async function enterPersona(persona: Persona, available: readonly Persona[] = PERSONAS): Promise<void> {
     const page = getPersonaPage()
     if (page.mode === "ended") return fail("signedOut")
     if (isSaving()) return fail("saving")
+    const offered = page.mode === "active" ? offeredWith(page.entry) : available
+    if (!offered.includes(persona)) return fail("notReady")
     const owner = page.mode === "active" ? page.entry.owner : accountOf(readSavedLogin().token)
     if (!owner) return fail("signedOut")
     const resetMark = readResetMark()
@@ -169,7 +174,7 @@ export async function enterPersona(persona: Persona): Promise<void> {
     // Closed or reset while the answer was on its way.
     if (getPersonaPage().mode !== page.mode || readResetMark() !== resetMark) return fail("busy")
     try {
-        openPersona(login, owner, resetMark)
+        openPersona(login, owner, resetMark, offered)
     } catch {
         fail("blocked")
     }

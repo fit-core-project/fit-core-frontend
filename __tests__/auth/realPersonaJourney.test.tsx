@@ -75,7 +75,7 @@ vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 })
 
 const PANEL = "/admin/sandbox"
 /** On the panel, one for each role. */
-const openerOf = (persona: Persona) => new RegExp(`^${LABEL[persona]}.*열어요$`)
+const openerOf = (persona: Persona) => new RegExp(`^${LABEL[persona]}$`)
 /** On every screen of a role, and on none of the owner's own. */
 const LEAVE = "소유자로 돌아가기"
 /** All that the screen of a role still offers once the role has ended. */

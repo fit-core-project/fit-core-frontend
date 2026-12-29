@@ -5,7 +5,8 @@ import { classifyTrainerError, trainerErrorMessage } from "@/app/trainer/errors"
 import { ConfirmSheet } from "@/app/trainer/shared"
 import type { AccountResource } from "@/app/trainer/useAccountResource"
 import { Button, EmptyState, Notice, Section, Skeleton, Surface } from "@/components/ui"
-import type { SandboxState } from "../_lib/sandboxContract"
+import { httpStatusOf } from "@/utils/activeWorkout"
+import type { SandboxState, SeedAnswer } from "../_lib/sandboxContract"
 import { sandboxCode } from "../_lib/sandboxSession"
 
 export type Action = "prepare" | "reset"
@@ -21,6 +22,28 @@ export function actionFailure(cause: unknown): string {
     if (code === "SANDBOX_NOT_READY") return "테스트 계정이 아직 없어요. 먼저 준비해 주세요."
     const kind = classifyTrainerError(cause)
     if (kind === "unavailable" || kind === "malformed") return "처리됐는지 확인하지 못했어요. 아래 상태를 확인한 뒤 다시 눌러 주세요."
+    return trainerErrorMessage("load", kind)
+}
+
+export const seedDone = ({ status, baseDate }: SeedAnswer): string =>
+    status === "CREATED"
+        ? `회원 10명의 샘플 기록을 채웠어요. 기준일은 ${baseDate}이에요.`
+        : `샘플 기록이 이미 있어 바꾸지 않았어요. 기준일은 ${baseDate}이에요.`
+
+/** Nothing is sent again or removed on its own, so every text says what the owner can do. */
+export function seedFailure(cause: unknown): string {
+    const code = sandboxCode(cause)
+    if (code === "SANDBOX_BUSY") return actionFailure(cause)
+    if (code === "SANDBOX_NOT_READY") return "테스트 계정이 모두 준비되지 않아 샘플 기록을 채우지 않았어요. 먼저 준비해 주세요."
+    const status = httpStatusOf(cause)
+    if (status === 409) {
+        return "샘플 기록을 채우지 않았어요. 회원에게 이미 다른 기록이 있거나 샘플이 일부만 남아 있을 수 있어요. 자동으로 다시 시도하거나 지우지 않으니 회원 화면에서 기록을 확인해 주세요."
+    }
+    if (status === 404) return "이 서버에는 아직 샘플 기록 기능이 없어요."
+    const kind = classifyTrainerError(cause)
+    if (kind === "unavailable" || kind === "malformed") {
+        return "샘플 기록이 채워졌는지 확인하지 못했어요. 회원 화면에서 확인한 뒤 다시 눌러 주세요. 이미 채워졌다면 또 만들지 않아요."
+    }
     return trainerErrorMessage("load", kind)
 }
 
@@ -64,14 +87,20 @@ export function SandboxStatus({
         )
     }
     if (state.data?.ready) return <>{children}</>
+    /** Some accounts are there already and stay as they are. */
+    const adding = state.data !== null && state.data.personas.length > 0
     return (
         state.data && (
             <EmptyState
-                title="테스트 계정이 아직 없어요"
-                body="트레이너 1명과 회원 2명을 테스트용으로 만들어요. 실제 회원은 바뀌지 않아요."
+                title={adding ? "테스트 회원을 추가해 주세요" : "테스트 계정이 아직 없어요"}
+                body={
+                    adding
+                        ? "회원 3부터 회원 10까지 새로 만들어요. 지금 있는 테스트 계정과 기록은 그대로 두고, 실제 회원은 바뀌지 않아요."
+                        : "트레이너와 회원을 테스트용으로 만들어요. 실제 회원은 바뀌지 않아요."
+                }
                 action={
                     <Button variant="primary" loading={preparing} onClick={onPrepare}>
-                        테스트 계정 준비
+                        {adding ? "테스트 회원 추가" : "테스트 계정 준비"}
                     </Button>
                 }
             />
@@ -79,11 +108,25 @@ export function SandboxStatus({
     )
 }
 
+/** Only for a server that has all ten members. It adds records and never removes any. */
+export function SeedSection({ disabled, seeding, onSeed }: { disabled: boolean; seeding: boolean; onSeed: () => void }) {
+    return (
+        <Section title="샘플 기록">
+            <Surface className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-body-sm text-ink">회원 10명에게 연습용 샘플 기록을 채워요. 누를 때만 채우고, 이미 있으면 그대로 둬요.</p>
+                <Button className="shrink-0" disabled={disabled} loading={seeding} onClick={onSeed}>
+                    샘플 기록 채우기
+                </Button>
+            </Surface>
+        </Section>
+    )
+}
+
 export function ResetSection({ disabled, onAsk }: { disabled: boolean; onAsk: () => void }) {
     return (
         <Section title="테스트 데이터">
             <Surface className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-body-sm text-ink">테스트 계정 3개의 데이터를 지우고, 두 회원이 트레이너와 연결된 처음 상태로 되돌려요.</p>
+                <p className="text-body-sm text-ink">모든 테스트 계정의 데이터를 지우고 처음 상태로 되돌려요.</p>
                 <Button variant="danger-ghost" className="shrink-0" disabled={disabled} onClick={onAsk}>
                     테스트 데이터 초기화
                 </Button>
@@ -112,7 +155,7 @@ export function ResetSheet({
         <ConfirmSheet
             open
             title="테스트 데이터를 초기화할까요?"
-            description="트레이너, 회원 1, 회원 2의 테스트 데이터만 지워요."
+            description="트레이너와 모든 테스트 회원의 테스트 데이터만 지워요."
             confirmLabel="초기화"
             danger
             busy={busy}

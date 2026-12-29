@@ -12,7 +12,7 @@
 import { parseMemberBudget, type MemberBudget } from "@/app/ai-budget/contract"
 import { ContractError, NEUTRAL_ALIAS, utcInstant } from "@/app/trainer/contract"
 import type { Capacity, Membership, MembershipStatus, ParticipationCode } from "@/app/trainer/members/membersApi"
-import { isPersonaAnswer, PERSONA_LABEL, personaRole, PERSONAS, SANDBOX_HEADER, type Persona } from "@/lib/persona/persona"
+import { isPersonaAnswer, isPersonaSet, PERSONA_LABEL, personaRole, PERSONAS, SANDBOX_HEADER, type Persona } from "@/lib/persona/persona"
 import type { ParseDietItem } from "@/utils/quicklogDraft"
 import { permits as permitsPt } from "../pt/allow"
 import { permits as permitsRoutines } from "../routines/allow"
@@ -22,12 +22,18 @@ export { isPersonaAnswer, PERSONA_LABEL, personaRole, PERSONAS, SANDBOX_HEADER, 
 
 export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
 
-/** Sent as the owner, without the header. `reset` goes out only after the owner ticked the confirmation. */
+/**
+ * Sent as the owner, without the header. `prepare` adds the accounts that are missing and keeps the others as they are.
+ * `reset` goes out only after the owner ticked the confirmation.
+ */
 export const CONTROL = {
     status: { method: "GET", path: "/api/v1/admin/sandbox" },
     prepare: { method: "POST", path: "/api/v1/admin/sandbox" },
     reset: { method: "POST", path: "/api/v1/admin/sandbox/reset", body: { confirmed: true } },
 } as const satisfies Record<string, { method: Method; path: string; body?: unknown }>
+
+/** Gives the ten members sample records, once. It has no body, and its answer is not the state of the accounts. */
+export const SEED = { method: "POST", path: "/api/v1/admin/sandbox/seed" } as const
 
 /** Existing endpoints, sent with the header. */
 export const PATHS = {
@@ -101,21 +107,49 @@ export function parsePersonaBudget(data: unknown): MemberBudget {
 }
 
 export interface SandboxState {
-    /** False until the three accounts were created. */
+    /** False until the server has every account it wants. No role is opened before. */
     ready: boolean
+    /** The accounts there are. Some of them while not ready: the others still have to be added with `prepare`. */
+    personas: readonly Persona[]
 }
 
-/** Ready means exactly the three known personas with their roles. Anything else is not used. */
+export const hasAllMembers = (personas: readonly Persona[]): boolean => personas.length === PERSONAS.length
+
+/**
+ * Ready means the trainer with all ten members, or the first three from a server that knows no more. Not ready means nobody,
+ * or the first three, which wait for the others. Anything else is not used.
+ */
 export function parseState(data: unknown): SandboxState {
-    const { ready, personas } = record(data, "state")
-    if (typeof ready !== "boolean" || !Array.isArray(personas)) throw new ContractError("sandbox state")
-    const expected = ready ? PERSONAS : []
-    const matches = personas.length === expected.length && expected.every((key, index) => {
-        const persona = record(personas[index], "personas[]")
-        return persona.key === key && persona.role === personaRole(key)
-    })
-    if (!matches) throw new ContractError("sandbox personas")
-    return { ready }
+    const { ready, personas: list } = record(data, "state")
+    if (typeof ready !== "boolean" || !Array.isArray(list)) throw new ContractError("sandbox state")
+    const accounts = list.map((item) => record(item, "personas[]"))
+    const keys: unknown = accounts.map(({ key }) => key)
+    if (accounts.length === 0 && !ready) return { ready, personas: [] }
+    if (!isPersonaSet(keys) || accounts.some(({ role }, index) => role !== personaRole(keys[index]))) throw new ContractError("sandbox personas")
+    if (!ready && hasAllMembers(keys)) throw new ContractError("sandbox personas")
+    return { ready, personas: keys }
+}
+
+export interface SeedAnswer {
+    /** "EXISTS": the sample records were there before, and nothing was changed. */
+    status: "CREATED" | "EXISTS"
+    /** The day the sample was made for, as yyyy-MM-dd. */
+    baseDate: string
+}
+
+function isDay(value: unknown): value is string {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+    const day = new Date(`${value}T00:00:00Z`)
+    return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(value)
+}
+
+/** Only the known sample for all ten members counts as done. */
+export function parseSeed(data: unknown): SeedAnswer {
+    const { status, members, baseDate, version } = record(data, "seed")
+    if (status !== "CREATED" && status !== "EXISTS") throw new ContractError("sandbox seed status")
+    if (members !== PERSONAS.length - 1 || version !== "coach-1") throw new ContractError("sandbox seed")
+    if (!isDay(baseDate)) throw new ContractError("sandbox seed baseDate")
+    return { status, baseDate }
 }
 
 const STATUSES: readonly MembershipStatus[] = ["PENDING", "ACTIVE", "REJECTED", "CANCELED", "RELEASED"]

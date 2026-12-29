@@ -459,7 +459,8 @@ describe("opening", () => {
         server.on("GET /api/v1/admin/sandbox", { body: READY })
         await press("테스트 계정 준비")
         expect(server.calls().filter((call) => call.startsWith("POST"))).toEqual(["POST /api/v1/admin/sandbox"])
-        expect(buttons()).toEqual(["트레이너", "회원 1", "회원 2", "테스트 데이터 초기화"])
+        const members = Array.from({ length: 10 }, (_, index) => `회원 ${index + 1}`)
+        expect(buttons()).toEqual(["트레이너", ...members, "테스트 데이터 초기화"])
         expect(server.asPersona()).toEqual([])
     })
 

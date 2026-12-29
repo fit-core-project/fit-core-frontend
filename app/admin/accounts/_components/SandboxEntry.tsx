@@ -28,7 +28,7 @@ function EntryLink({ owner }: { owner: OwnerLogin }) {
             <FlaskConical className="size-5 shrink-0 text-ink-2" aria-hidden />
             <span className="min-w-0 flex-1">
                 <span className="block text-body font-bold text-ink">역할별 화면 테스트</span>
-                <span className="block text-body-sm text-ink-2">테스트 계정으로 트레이너와 회원 2명의 화면을 확인해요</span>
+                <span className="block text-body-sm text-ink-2">테스트 계정으로 트레이너와 회원 화면을 확인해요</span>
             </span>
             <ChevronRight className="size-5 shrink-0 text-ink-3" aria-hidden />
         </Link>

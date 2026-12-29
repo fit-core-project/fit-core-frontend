@@ -1,6 +1,6 @@
 import { act, createElement, Fragment, type ReactElement, type ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { deferred } from "../admin-sandbox-server"
+import { deferred, HALF_READY, READY, READY_THREE, SEED, seeded } from "../admin-sandbox-server"
 import { AUTH_KEY, B } from "../auth/sessionHarness"
 import { all, button, check, click, dialog, FakeElement, installDom, mount, names, press, screen, settle, type, unmount } from "../sandbox-pt-dom"
 import { final as savedRoutine } from "../sandbox-routines-fixtures"
@@ -33,6 +33,8 @@ vi.mock("next/image", () => ({ default: () => null }))
 
 installDom()
 
+const STATE = "GET /api/v1/admin/sandbox"
+const PREPARE = "POST /api/v1/admin/sandbox"
 let browser: PersonaBrowser
 let page: LoadedPage
 
@@ -109,7 +111,7 @@ async function follow() {
     await draw()
 }
 /** From the owner's start page into a role, by the button. */
-async function enter(role: "트레이너" | "회원 1" | "회원 2") {
+async function enter(role: "트레이너" | `회원 ${number}`) {
     await open("/admin/sandbox")
     await press(names().find((name) => name.startsWith(role))!)
     await ready()
@@ -128,13 +130,17 @@ const writes = () => browser.server.sent.filter(({ call }) => !call.startsWith("
 const banner = () => all("SECTION").find((el) => el.getAttribute("aria-label") === "테스트 역할 안내")?.textContent ?? null
 const hrefs = () => all("A").map((el) => el.getAttribute("href"))
 const senders = () => new Set(browser.server.sent.map(({ as }) => as))
+const ELEVEN = ["트레이너", ...Array.from({ length: 10 }, (_, index) => `회원 ${index + 1}`)]
+/** The buttons of the roles, on the owner's start page or in the banner. */
+const roles = () => names().filter((name) => /^(트레이너|회원 \d+)$/.test(name))
+const controls = (call: string) => browser.server.controls.filter((sent) => sent.call === call)
 
 describe("from the owner's start page", () => {
-    it("the three roles open the real app, not a copy of its screens", async () => {
+    it("the eleven roles open the real app, not a copy of its screens", async () => {
         await open("/admin/sandbox")
         expect(screen()).toContain("실제 앱 화면을 테스트 계정으로 그대로 써요")
         expect(banner()).toBeNull()
-        expect(names().filter((name) => /^(트레이너|회원 [12])/.test(name))).toHaveLength(3)
+        expect(roles()).toEqual(ELEVEN)
         // Nothing was sent for a role yet, and nothing of the older panel is here.
         expect(browser.server.controls.map(({ call }) => call)).toEqual(["GET /api/v1/admin/sandbox"])
         expect(all("BUTTON").filter((el) => el.getAttribute("role") === "tab")).toEqual([])
@@ -191,24 +197,26 @@ describe("from the owner's start page", () => {
     ])("says why no role opened when the server %s, and stays", async (_name, reply, message) => {
         await open("/admin/sandbox")
         browser.server.on(ENTER, reply)
-        await press(names().find((name) => name.startsWith("회원 1"))!)
+        await press(names().find((name) => name === "회원 1")!)
         await ready()
         expect(screen()).toContain(message)
-        expect([browser.went, browser.record(), names().filter((name) => name.startsWith("회원 1")).length]).toEqual([[], null, 1])
+        expect([browser.went, browser.record(), names().filter((name) => name === "회원 1").length]).toEqual([[], null, 1])
     })
 
     it("asks once for two quick presses", async () => {
         await open("/admin/sandbox")
         const answer = deferred<Reply>()
         browser.server.on(ENTER, () => answer.promise)
-        const role = button(names().find((name) => name.startsWith("회원 1"))!)
+        const role = button(names().find((name) => name === "회원 1")!)
         // The second one comes before the button is drawn as disabled.
         await act(async () => {
             click(role)
             click(role)
         })
         await settle()
-        for (const name of names().filter((item) => /^(트레이너|회원 [12]|테스트 데이터 초기화)/.test(item))) expect([name, button(name).disabled]).toEqual([name, true])
+        const others = names().filter((item) => /^(트레이너|회원 \d|테스트 데이터 초기화|샘플 기록 채우기)/.test(item))
+        expect(others).toHaveLength(13)
+        for (const name of others) expect([name, button(name).disabled]).toEqual([name, true])
         answer.resolve({ status: 503 })
         await ready()
         expect(browser.server.entered()).toHaveLength(1)
@@ -221,7 +229,7 @@ describe("from the owner's start page", () => {
     ])("%s is offered no role", async (_name, me) => {
         browser.server.on("GET /api/trainer/me", { data: me })
         await open("/admin/sandbox")
-        expect(names().filter((name) => /^(트레이너|회원 [12]|테스트)/.test(name))).toEqual([])
+        expect(names().filter((name) => /^(트레이너|회원 \d|테스트|샘플)/.test(name))).toEqual([])
         expect(browser.server.controls).toEqual([])
     })
 })
@@ -507,6 +515,171 @@ describe("a role that ended by itself", () => {
     })
 })
 
+describe("the ten members", () => {
+    it("open and switch among each other, each as its own account, and lead back to the owner", async () => {
+        await open("/admin/sandbox")
+        const saved = browser.shared()
+        browser.server.sent = []
+        await press("회원 10")
+        await ready()
+        await follow()
+        expect([banner(), roles(), button("회원 10").getAttribute("aria-pressed")]).toEqual([expect.stringContaining("테스트 역할: 회원 10"), ELEVEN, "true"])
+        expect(screen()).toContain("오늘의 운동")
+        expect(senders()).toEqual(new Set(["MEMBER_10"]))
+        page.accountStorage().setItem("draft", "of member 10")
+
+        browser.server.sent = []
+        await press("회원 3")
+        await ready()
+        await follow()
+        expect([banner(), senders()]).toEqual([expect.stringContaining("테스트 역할: 회원 3"), new Set(["MEMBER_3"])])
+        expect([page.accountStorage().getItem("draft"), browser.roleData().filter((key) => key.includes(UID.MEMBER_10))]).toEqual([null, []])
+        await press("소유자로 돌아가기")
+        await follow()
+        expect([banner(), roles(), browser.shared()]).toEqual([null, ELEVEN, saved])
+    })
+
+    it("stay in one row that starts at the open role", async () => {
+        const size = { offsetLeft: 700, offsetWidth: 70, clientWidth: 200 }
+        Object.assign(FakeElement.prototype, size)
+        browser.server.sent = []
+        await press("회원 10")
+        await ready()
+        await follow()
+        const row = all("DIV").find((el) => el.getAttribute("aria-label") === "테스트 역할 바꾸기") as unknown as { scrollLeft: number }
+        expect(row.scrollLeft).toBe(635)
+        for (const key of Object.keys(size)) Reflect.deleteProperty(FakeElement.prototype, key)
+    })
+
+    it("are not offered by a server that has only the first two, on the start page or in the banner", async () => {
+        browser.server.on(STATE, { data: READY_THREE })
+        await open("/admin/sandbox")
+        expect([roles(), names()]).toEqual([ELEVEN.slice(0, 3), expect.not.arrayContaining(["샘플 기록 채우기", "테스트 회원 추가"])])
+        await enter("회원 2")
+        expect(roles()).toEqual(ELEVEN.slice(0, 3))
+    })
+
+    it("are added to the first three only when asked, and nothing is reset or filled for it", async () => {
+        browser.server.on(STATE, { data: HALF_READY })
+        await open("/admin/sandbox")
+        expect(screen()).toContain("지금 있는 테스트 계정과 기록은 그대로 두고")
+        expect([roles(), names()]).toEqual([[], ["테스트 회원 추가"]])
+        browser.server.on(STATE, { data: READY })
+        const add = button("테스트 회원 추가")
+        await act(async () => {
+            click(add)
+            click(add)
+        })
+        await ready()
+        expect(browser.server.controls).toMatchObject([
+            { call: STATE },
+            { call: PREPARE, as: "OWNER", header: null, body: undefined },
+            { call: STATE },
+        ])
+        expect(browser.server.controls).toHaveLength(3)
+        expect([roles(), page.readResetMark()]).toEqual([ELEVEN, null])
+        expect(screen()).toContain("테스트 계정을 준비했어요")
+    })
+
+    it("are not called ready when the server still has only some of them", async () => {
+        browser.server.on(STATE, { data: HALF_READY })
+        browser.server.on(PREPARE, { data: HALF_READY })
+        await open("/admin/sandbox")
+        await press("테스트 회원 추가")
+        await ready()
+        expect(screen()).toContain("아직 모두 준비되지 않았어요")
+        expect(screen()).not.toContain("테스트 계정을 준비했어요")
+        expect([roles(), controls(PREPARE).length]).toEqual([[], 1])
+    })
+
+    it("are offered to be added when the server turns out to miss them", async () => {
+        await open("/admin/sandbox")
+        browser.server.on(ENTER, { status: 409, data: { code: "SANDBOX_NOT_READY" } })
+        browser.server.on(STATE, { data: HALF_READY })
+        await press("회원 5")
+        await ready()
+        expect(screen()).toContain("먼저 준비해 주세요")
+        expect([names(), controls(PREPARE)]).toEqual([["테스트 회원 추가"], []])
+    })
+})
+
+describe("the sample records", () => {
+    const FILL = "샘플 기록 채우기"
+
+    it.each([
+        ["CREATED", "회원 10명의 샘플 기록을 채웠어요. 기준일은 2026-12-29이에요."],
+        ["EXISTS", "샘플 기록이 이미 있어 바꾸지 않았어요. 기준일은 2026-12-29이에요."],
+    ])("are asked for once by the button alone, as the owner: %s", async (status, message) => {
+        const answer = deferred<Reply>()
+        browser.server.on(SEED, () => answer.promise)
+        await open("/admin/sandbox")
+        expect(controls(SEED)).toEqual([])
+        const fill = button(FILL)
+        await act(async () => {
+            click(fill)
+            click(fill)
+        })
+        await settle()
+        for (const name of [...ELEVEN, FILL, "테스트 데이터 초기화"]) expect([name, button(name).disabled]).toEqual([name, true])
+        answer.resolve({ data: seeded({ status }) })
+        await ready()
+        expect(screen()).toContain(message)
+        expect(controls(SEED)).toMatchObject([{ as: "OWNER", header: null, cookies: false, body: undefined }])
+        // Nothing else was changed for it, and open roles in other tabs stay open.
+        expect([controls(RESET), controls(PREPARE), page.readResetMark(), roles()]).toEqual([[], [], null, ELEVEN])
+    })
+
+    it.each<[string, Reply, string]>([
+        ["a conflict", { status: 409, data: { code: "SANDBOX_SEED_CONFLICT" } }, "이미 다른 기록이 있거나 샘플이 일부만 남아 있을 수 있어요"],
+        ["a conflict without a code", { status: 409 }, "자동으로 다시 시도하거나 지우지 않으니"],
+        ["missing accounts", { status: 409, data: { code: "SANDBOX_NOT_READY" } }, "테스트 계정이 모두 준비되지 않아"],
+        ["other work", { status: 409, data: { code: "SANDBOX_BUSY" } }, "다른 요청을 처리하고 있어 바뀐 내용이 없어요"],
+        ["a server without them", { status: 404 }, "아직 샘플 기록 기능이 없어요"],
+        ["a refusal", { status: 403 }, "이 계정으로는 이용할 수 없어요"],
+        ["a failure", { status: 500 }, "채워졌는지 확인하지 못했어요"],
+        ["an unknown sample", { data: seeded({ version: "coach-2" }) }, "채워졌는지 확인하지 못했어요"],
+    ])("are explained and never asked for again after %s", async (_name, reply, message) => {
+        browser.server.on(SEED, reply)
+        await open("/admin/sandbox")
+        await press(FILL)
+        await ready()
+        expect(screen()).toContain(message)
+        expect(screen()).not.toContain("샘플 기록을 채웠어요")
+        expect([controls(SEED).length, controls(RESET), page.readResetMark()]).toEqual([1, [], null])
+    })
+
+    it("wait for a role in another tab that is sending something", async () => {
+        await open("/admin/sandbox")
+        const settled = deferred<void>()
+        void navigator.locks.request("fitcore-persona-writes", { mode: "shared" }, () => settled.promise)
+        await press(FILL)
+        await ready()
+        expect(screen()).toContain("처리하고 있어 샘플 기록을 채우지 않았어요")
+        expect(controls(SEED)).toEqual([])
+        settled.resolve()
+    })
+
+    it("are not asked for when a role was pressed just before", async () => {
+        await open("/admin/sandbox")
+        const answer = deferred<Reply>()
+        browser.server.on(ENTER, () => answer.promise)
+        const [member, fill] = [button("회원 4"), button(FILL)]
+        await act(async () => {
+            click(member)
+            click(fill)
+        })
+        await settle()
+        answer.resolve({ status: 503 })
+        await ready()
+        expect([browser.server.entered().length, controls(SEED)]).toEqual([1, []])
+        // Free again after the failure.
+        browser.server.on(SEED, { data: seeded() })
+        await press(FILL)
+        await ready()
+        expect(controls(SEED)).toHaveLength(1)
+    })
+})
+
 describe("resetting from the owner's start page", () => {
     const resets = () => browser.server.controls.filter(({ call }) => call === RESET)
 
@@ -533,7 +706,7 @@ describe("resetting from the owner's start page", () => {
         await check("테스트 데이터만 지우는 것을 확인했어요")
         await press("초기화")
         await ready()
-        expect(screen()).toContain("다른 탭의 역할 화면에서 보낸 요청을 처리하고 있어 초기화하지 않았어요")
+        expect(screen()).toContain("다른 탭의 테스트 화면에서 보낸 요청을 처리하고 있어 초기화하지 않았어요")
         expect([resets(), browser.shared()]).toEqual([[], saved])
         settled.resolve()
     })

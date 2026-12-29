@@ -56,7 +56,7 @@ describe("permits", () => {
         }
     })
 
-    it.each(["ADMIN", "MEMBER_3", "", "toString", undefined])("refuses the unknown role %j", (persona) => {
+    it.each(["ADMIN", "MEMBER_0", "MEMBER_11", "MEMBER_01", "member_3", "", "toString", undefined])("refuses the unknown role %j", (persona) => {
         expect(permits("POST", ROUTINE_PATHS.generate, persona as Persona)).toBe(false)
     })
 })

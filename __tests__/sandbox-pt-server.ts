@@ -4,7 +4,7 @@
  * that asks for something of the other role fails its test. It is a model and not the backend.
  */
 import { createHash } from "node:crypto"
-import type { Persona } from "@/app/admin/sandbox/_lib/sandboxContract"
+import { PERSONAS, type Persona } from "@/app/admin/sandbox/_lib/sandboxContract"
 import { SandboxRequestError, type SandboxRequest, type SandboxSend } from "@/app/admin/sandbox/_lib/sandboxTransport"
 import { kstClock } from "@/app/pt-calendar/calendar"
 
@@ -69,10 +69,9 @@ export class SandboxServer {
         { linkId: LINK_1, member: "MEMBER_1" as Member, alias: "회원 하나" },
         { linkId: LINK_2, member: "MEMBER_2" as Member, alias: "회원 둘" },
     ]
-    consents: Record<Member, { service: boolean; sensitive: boolean }> = {
-        MEMBER_1: { service: true, sensitive: false },
-        MEMBER_2: { service: true, sensitive: false },
-    }
+    consents = Object.fromEntries(
+        PERSONAS.filter((persona) => persona !== "TRAINER").map((persona) => [persona, { service: true, sensitive: false }]),
+    ) as Record<Member, { service: boolean; sensitive: boolean }>
     shareConsent = new Set<string>()
     noticeVersion = "share-v1"
     workouts: Fields[] = [

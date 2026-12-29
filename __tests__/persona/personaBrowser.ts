@@ -18,6 +18,14 @@ export const UID: Record<Persona, string> = {
     TRAINER: "11111111-aaaa-4aaa-8aaa-000000000001",
     MEMBER_1: "22222222-aaaa-4aaa-8aaa-000000000002",
     MEMBER_2: "33333333-aaaa-4aaa-8aaa-000000000003",
+    MEMBER_3: "44444444-aaaa-4aaa-8aaa-000000000004",
+    MEMBER_4: "55555555-aaaa-4aaa-8aaa-000000000005",
+    MEMBER_5: "66666666-aaaa-4aaa-8aaa-000000000006",
+    MEMBER_6: "77777777-aaaa-4aaa-8aaa-000000000007",
+    MEMBER_7: "88888888-aaaa-4aaa-8aaa-000000000008",
+    MEMBER_8: "99999999-aaaa-4aaa-8aaa-000000000009",
+    MEMBER_9: "aaaaaaaa-aaaa-4aaa-8aaa-00000000000a",
+    MEMBER_10: "bbbbbbbb-aaaa-4aaa-8aaa-00000000000b",
 }
 export const ENTER = "POST /api/v1/admin/sandbox/enter"
 export const RESET = "POST /api/v1/admin/sandbox/reset"

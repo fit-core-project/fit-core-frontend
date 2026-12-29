@@ -38,7 +38,7 @@ const MEMBER: [string, string][] = [
     ["POST", "/api/workouts"],
     ["POST", "/api/diet-logs"],
 ]
-const MEMBERS = ["MEMBER_1", "MEMBER_2"] as const
+const MEMBERS = Array.from({ length: 10 }, (_, index) => `MEMBER_${index + 1}` as Persona)
 const EVERYONE: Persona[] = ["TRAINER", ...MEMBERS]
 const EVERY_ROUTE = [...BOTH, ...TRAINER, ...MEMBER]
 
@@ -130,7 +130,7 @@ describe("permits", () => {
     })
 
     it("refuses a persona it does not know", () => {
-        for (const persona of ["ADMIN", "trainer", "", "toString", "__proto__"]) {
+        for (const persona of ["ADMIN", "trainer", "MEMBER_0", "MEMBER_11", "MEMBER_01", "", "toString", "__proto__"]) {
             expect(permits("GET", "/api/trainer/links", persona as Persona)).toBe(false)
         }
     })

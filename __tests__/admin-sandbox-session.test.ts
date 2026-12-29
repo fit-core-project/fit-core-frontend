@@ -3,12 +3,31 @@ import { dirname, relative, resolve } from "node:path"
 import { NextRequest } from "next/server"
 import ts from "typescript"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { isAllowed, parseState, PERSONAS, type Method, type Persona } from "@/app/admin/sandbox/_lib/sandboxContract"
+import { isAllowed, parseSeed, parseState, PERSONAS, type Method, type Persona } from "@/app/admin/sandbox/_lib/sandboxContract"
 import { createSandboxControl, openPersonaSession, type CloseReason } from "@/app/admin/sandbox/_lib/sandboxSession"
 import { isAccountManagement, isSandboxPath, isTrainerArea } from "@/app/trainer/flag"
 import { AiAccessError, isAiNotReady } from "@/lib/axios/paidAccess"
 import { proxy } from "@/proxy"
-import { BASE, budget, deferred, LESSON, LINK_1, me, membership, NOT_READY, pt, READINESS, readiness, READY, sandboxServer, type Reply } from "./admin-sandbox-server"
+import {
+    BASE,
+    budget,
+    deferred,
+    HALF_READY,
+    LESSON,
+    LINK_1,
+    me,
+    membership,
+    NOT_READY,
+    pt,
+    READINESS,
+    readiness,
+    READY,
+    READY_THREE,
+    sandboxServer,
+    SEED,
+    seeded,
+    type Reply,
+} from "./admin-sandbox-server"
 
 /* The sandbox below the screens: what leaves the browser, when a persona closes, and what the code may import. */
 
@@ -65,12 +84,37 @@ describe("what is sent", () => {
 
     it("runs the control calls as the owner without the header, and resets only with the confirmation in the body", async () => {
         const control = createSandboxControl(OWNER)
-        for (const action of ["status", "prepare", "reset"] as const) await expect(control[action]()).resolves.toEqual({ ready: true })
+        for (const action of ["status", "prepare", "reset"] as const) await expect(control[action]()).resolves.toEqual({ ready: true, personas: PERSONAS })
         expect(server.sent.map(({ call, persona, body }) => [call, persona, body])).toEqual([
             ["GET /api/v1/admin/sandbox", null, undefined],
             ["POST /api/v1/admin/sandbox", null, undefined],
             ["POST /api/v1/admin/sandbox/reset", null, { confirmed: true }],
         ])
+    })
+
+    it("asks for the sample records as the owner, with no header and no body at all", async () => {
+        server.on(SEED, { body: seeded() })
+        await expect(createSandboxControl(OWNER).seed()).resolves.toEqual({ status: "CREATED", baseDate: "2026-12-29" })
+        const [{ call, persona, init }, ...more] = server.sent
+        expect([call, persona, init.body, new Headers(init.headers).has("Content-Type"), more]).toEqual([SEED, null, undefined, false, []])
+        expect(new Headers(init.headers).get("Authorization")).toBe(`Bearer ${OWNER.token}`)
+    })
+
+    it.each<[string, Reply | (() => Promise<Reply>)]>([
+        ["a conflict", { status: 409, body: { code: "SANDBOX_SEED_CONFLICT" } }],
+        ["a failure", { status: 500 }],
+        ["a lost answer", () => Promise.reject(new TypeError("network"))],
+        ["an answer that is not the sample", { body: READY }],
+    ])("asks once for the sample records after %s", async (_name, reply) => {
+        server.on(SEED, reply)
+        await expect(createSandboxControl(OWNER).seed()).rejects.toThrow()
+        expect(server.calls()).toEqual([SEED])
+    })
+
+    it("asks for no sample records after another tab signed in as someone else", async () => {
+        login("someone-else")
+        await expect(createSandboxControl(OWNER).seed()).rejects.toMatchObject({ name: "SessionChangedError" })
+        expect(server.sent).toEqual([])
     })
 
     it("sends nothing without a backend address instead of asking this web app's own origin", async () => {
@@ -96,7 +140,7 @@ describe("what is sent", () => {
 
     it("never allows admin, sign-in or withdrawal paths, or another host", () => {
         for (const persona of PERSONAS) {
-            for (const path of ["/api/v1/admin/sandbox/reset", "/api/admin/ai-budget", "/api/v1/auth/x", "/api/profile/me", "/api/v1/ai/readiness", `${BASE}/api/trainer/me`, "//evil.example/api/trainer/me"]) {
+            for (const path of ["/api/v1/admin/sandbox/reset", "/api/v1/admin/sandbox/seed", "/api/admin/ai-budget", "/api/v1/auth/x", "/api/profile/me", "/api/v1/ai/readiness", `${BASE}/api/trainer/me`, "//evil.example/api/trainer/me"]) {
                 for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"] as const) expect(isAllowed(persona, method, path)).toBe(false)
             }
         }
@@ -256,10 +300,39 @@ describe("refusals and failures", () => {
         (state) => expect(() => parseState(state)).toThrow("sandbox"),
     )
 
-    it("reads the state before and after the accounts exist", () => {
-        expect([parseState(NOT_READY), parseState(READY)]).toEqual([{ ready: false }, { ready: true }])
+    it("reads the state before and after the accounts exist, with three of them or all eleven", () => {
+        const three = ["TRAINER", "MEMBER_1", "MEMBER_2"]
+        expect([NOT_READY, HALF_READY, READY_THREE, READY].map(parseState)).toEqual([
+            { ready: false, personas: [] },
+            { ready: false, personas: three },
+            { ready: true, personas: three },
+            { ready: true, personas: PERSONAS },
+        ])
+        expect([PERSONAS.length, PERSONAS[0], PERSONAS.at(-1)]).toEqual([11, "TRAINER", "MEMBER_10"])
         const swapped = [READY.personas[1], READY.personas[0], READY.personas[2]]
         expect(() => parseState({ ready: true, personas: swapped })).toThrow()
+    })
+
+    it.each<[string, unknown[]]>([
+        ["four accounts", READY.personas.slice(0, 4)],
+        ["ten accounts", READY.personas.slice(0, 10)],
+        ["an eleventh member", [...READY.personas, { key: "MEMBER_11", role: "MEMBER" }]],
+        ["one member twice", [...READY.personas.slice(0, 10), READY.personas[9]]],
+        ["a member with another role", READY.personas.map((item) => (item.key === "MEMBER_7" ? { ...item, role: "TRAINER" } : item))],
+        ["a key that is nearly right", READY.personas.map((item) => (item.key === "MEMBER_7" ? { ...item, key: "MEMBER_07" } : item))],
+        ["an entry that is no account", [...READY.personas.slice(0, 10), null]],
+    ])("accepts no state with %s, ready or not", (_name, personas) => {
+        for (const ready of [true, false]) expect(() => parseState({ ready, personas })).toThrow("sandbox")
+    })
+
+    it("accepts only the known sample of all ten members as an answer", () => {
+        expect(parseSeed(seeded({ status: "EXISTS", baseDate: "2028-02-29" }))).toEqual({ status: "EXISTS", baseDate: "2028-02-29" })
+        const wrong = [
+            { status: "created" }, { status: undefined }, { members: 9 }, { members: "10" }, { version: "coach-2" }, { version: undefined },
+            { baseDate: "2026-02-30" }, { baseDate: "2026-13-01" }, { baseDate: "2026-12-29T00:00:00Z" }, { baseDate: "29.12.2026" }, { baseDate: null },
+        ]
+        for (const patch of wrong) expect(() => parseSeed(seeded(patch)), JSON.stringify(patch)).toThrow("sandbox seed")
+        for (const data of [null, [], "CREATED", {}]) expect(() => parseSeed(data)).toThrow("sandbox seed")
     })
 })
 

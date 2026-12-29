@@ -1,11 +1,11 @@
 "use client"
 
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
 import { FlaskConical } from "lucide-react"
 import { toast } from "sonner"
 import { cx } from "@/components/ui"
-import { leavePersona, watchPersona } from "@/lib/persona/page"
-import { PERSONA_LABEL, PERSONAS } from "@/lib/persona/persona"
+import { leavePersona, offeredWith, watchPersona } from "@/lib/persona/page"
+import { PERSONA_LABEL, type Persona } from "@/lib/persona/persona"
 import { useEnterPersona } from "./useEnterPersona"
 import { usePersonaPage } from "./usePersonaPage"
 
@@ -21,6 +21,52 @@ function keepInTab(event: MouseEvent): void {
     event.preventDefault()
     event.stopPropagation()
     toast("새 탭은 내 실제 계정으로 열려요", { id: "persona-new-tab", description: "테스트 역할은 이 탭에서만 이어져요. 링크를 그냥 눌러 주세요." })
+}
+
+interface RoleRowProps {
+    roles: readonly Persona[]
+    current: Persona
+    locked: boolean
+    onPick: (persona: Persona) => void
+}
+
+/**
+ * All roles in one row that is swiped sideways where they do not fit, so eleven take no more height than three. Buttons and
+ * not a select: that one would switch on every arrow key, and a switch drops what was not saved.
+ */
+function RoleRow({ roles, current, locked, onPick }: RoleRowProps) {
+    const row = useRef<HTMLDivElement>(null)
+    const pressed = useRef<HTMLButtonElement>(null)
+    // Starts at the open role. Only the row itself moves: scrollIntoView could move the page as well.
+    useEffect(() => {
+        const [list, button] = [row.current, pressed.current]
+        if (list && button) list.scrollLeft = button.offsetLeft - (list.clientWidth - button.offsetWidth) / 2
+    }, [current])
+    return (
+        <div
+            ref={row}
+            role="group"
+            aria-label="테스트 역할 바꾸기"
+            className="relative flex max-w-full min-w-0 gap-1 overflow-x-auto overscroll-x-contain rounded-control bg-white/10 p-1"
+        >
+            {roles.map((item) => (
+                <button
+                    key={item}
+                    ref={item === current ? pressed : undefined}
+                    type="button"
+                    aria-pressed={item === current}
+                    disabled={locked}
+                    onClick={() => item !== current && onPick(item)}
+                    className={cx(
+                        "min-h-11 shrink-0 rounded-control px-3 text-body-sm font-bold whitespace-nowrap disabled:cursor-not-allowed",
+                        item === current ? "bg-white text-ink" : "text-white hover:bg-white/15 disabled:opacity-50",
+                    )}
+                >
+                    {PERSONA_LABEL[item]}
+                </button>
+            ))}
+        </div>
+    )
 }
 
 /**
@@ -63,24 +109,8 @@ export default function PersonaBanner() {
                                 : "내 실제 계정이 아니에요. 역할을 바꾸면 저장하지 않은 입력은 사라져요."}
                     </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                    <div role="group" aria-label="테스트 역할 바꾸기" className="flex gap-1 rounded-control bg-white/10 p-1">
-                        {PERSONAS.map((item) => (
-                            <button
-                                key={item}
-                                type="button"
-                                aria-pressed={item === persona}
-                                disabled={locked}
-                                onClick={() => item !== persona && void enter(item)}
-                                className={cx(
-                                    "min-h-11 rounded-control px-3 text-body-sm font-bold disabled:cursor-not-allowed",
-                                    item === persona ? "bg-white text-ink" : "text-white hover:bg-white/15 disabled:opacity-50",
-                                )}
-                            >
-                                {PERSONA_LABEL[item]}
-                            </button>
-                        ))}
-                    </div>
+                <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
+                    <RoleRow roles={offeredWith(page.entry)} current={persona} locked={locked} onPick={(item) => void enter(item)} />
                     <button
                         type="button"
                         disabled={locked}

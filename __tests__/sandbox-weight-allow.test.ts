@@ -18,7 +18,7 @@ const TRAINER: [Method, string][] = [
     ["DELETE", `${OF_MEMBER}/prescriptions/barbell_bench_press`],
 ]
 const EVERY_ROUTE = [...MEMBER, ...TRAINER]
-const MEMBERS = ["MEMBER_1", "MEMBER_2"] as const
+const MEMBERS = Array.from({ length: 10 }, (_, index) => `MEMBER_${index + 1}` as Persona)
 const EVERYONE: Persona[] = ["TRAINER", ...MEMBERS]
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const
 
@@ -85,7 +85,7 @@ describe("permits", () => {
         for (const persona of EVERYONE) for (const method of METHODS) expect(isAllowed(persona, method, path)).toBe(false)
     })
 
-    it.each(["ADMIN", "MEMBER_3", "", "toString", undefined])("refuses the unknown role %j", (persona) => {
+    it.each(["ADMIN", "MEMBER_0", "MEMBER_11", "MEMBER_01", "member_3", "", "toString", undefined])("refuses the unknown role %j", (persona) => {
         expect(EVERY_ROUTE.some(([method, path]) => permits(method, path, persona as Persona))).toBe(false)
     })
 })

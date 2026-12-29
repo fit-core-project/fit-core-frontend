@@ -15,12 +15,15 @@ import {
     parseMembership,
     parseMemberships,
     parsePersonaBudget,
+    parseSeed,
     parseState,
     PATHS,
+    SEED,
     type DietAnswer,
     type Method,
     type Persona,
     type SandboxState,
+    type SeedAnswer,
 } from "./sandboxContract"
 import { SandboxNotAppliedError, SandboxRequestError, sendSandboxRequest, type SandboxSend } from "./sandboxTransport"
 
@@ -218,11 +221,13 @@ export function openPersonaSession({ owner, persona, onClosed, onWrite, send = s
     }
 }
 
-export type SandboxControl = Record<keyof typeof CONTROL, () => Promise<SandboxState>>
+export type SandboxControl = Record<keyof typeof CONTROL, () => Promise<SandboxState>> & { seed: () => Promise<SeedAnswer> }
 
 /** The calls about the sandbox itself. They run as the owner, so they carry no persona. */
 export function createSandboxControl(owner: OwnerLogin, send: SandboxSend = sendSandboxRequest): SandboxControl {
     const call = (action: keyof typeof CONTROL) => (): Promise<SandboxState> =>
         sendAs(owner, async (token) => parseState(await send({ ...CONTROL[action], token, persona: null })))
-    return { status: call("status"), prepare: call("prepare"), reset: call("reset") }
+    /** One request per call. A refusal or a lost answer is reported and never sent again from here. */
+    const seed = () => sendAs(owner, async (token) => parseSeed(await send({ ...SEED, token, persona: null })))
+    return { status: call("status"), prepare: call("prepare"), reset: call("reset"), seed }
 }

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { PERSONAS, type Persona } from "@/lib/persona/persona"
 import { AUTH_KEY, B, finish, HOUR, MINUTE, sleep, tokenFor, uidOf } from "../auth/sessionHarness"
 import { ENTER, openPersonaBrowser, OWNER, roleToken, UID, type LoadedPage, type PersonaBrowser } from "./personaBrowser"
 
@@ -25,18 +26,15 @@ afterEach(() => {
     vi.unstubAllEnvs()
 })
 
-const enter = async (persona: "TRAINER" | "MEMBER_1" | "MEMBER_2") => {
-    await finish(page.enterPersona(persona))
+const FIRST = ["TRAINER", "MEMBER_1", "MEMBER_2"] as const
+const enter = async (persona: Persona, available?: readonly Persona[]) => {
+    await finish(page.enterPersona(persona, available))
     page = await browser.follow()
 }
 const reasonOf = (attempt: Promise<unknown>) => finish(attempt.then(() => "opened", (cause: { reason?: string }) => cause.reason ?? String(cause)))
 
 describe("opening a role", () => {
-    it.each([
-        ["TRAINER", "/trainer"],
-        ["MEMBER_1", "/"],
-        ["MEMBER_2", "/"],
-    ] as const)("asks as the owner for %s and loads %s as that account", async (persona, home) => {
+    it.each(PERSONAS.map((persona) => [persona, persona === "TRAINER" ? "/trainer" : "/"] as const))("asks as the owner for %s and loads %s as that account", async (persona, home) => {
         const saved = browser.shared()
         const { token: owner } = page.login()
         await finish(page.enterPersona(persona))
@@ -50,6 +48,44 @@ describe("opening a role", () => {
         expect(uidOf(page.login().token)).toBe(UID[persona])
         expect(page.login().user).toEqual({ id: UID[persona], email: UID[persona], role: "", profileImage: null })
         expect(browser.shared()).toBe(saved)
+    })
+
+    it.each(["MEMBER_0", "MEMBER_11", "MEMBER_01", "MEMBER", "member_3", "OWNER", "ADMIN", "", "toString"])("asks for no role called %j", async (name) => {
+        expect(await reasonOf(page.enterPersona(name as Persona))).toBe("notReady")
+        expect([browser.server.controls, browser.went, browser.record()]).toEqual([[], [], null])
+    })
+
+    it("opens only what the server has, from the owner's page and from a role", async () => {
+        expect(await reasonOf(page.enterPersona("MEMBER_3", FIRST))).toBe("notReady")
+        await enter("MEMBER_2", FIRST)
+        // The page of a role goes by its own record, whatever it is told.
+        expect(await reasonOf(page.enterPersona("MEMBER_3", PERSONAS))).toBe("notReady")
+        expect(page.getPersonaPage()).toMatchObject({ mode: "active", entry: { persona: "MEMBER_2", offered: FIRST } })
+        await enter("TRAINER")
+        expect(page.getPersonaPage()).toMatchObject({ entry: { persona: "TRAINER", offered: FIRST } })
+        expect(browser.server.entered().map(({ body }) => body)).toEqual([{ persona: "MEMBER_2" }, { persona: "TRAINER" }])
+    })
+
+    it("goes on with a role that was opened before there were more than three, which offers those three", async () => {
+        await enter("MEMBER_1")
+        const { offered, ...older } = browser.record()!
+        expect(offered).toEqual(PERSONAS)
+        browser.tab().setItem("fitcore_persona", JSON.stringify(older))
+        page = await browser.load("/")
+        expect(page.offeredWith(page.activePersona()!)).toEqual(FIRST)
+    })
+
+    it.each<[string, unknown]>([
+        ["part of the roles", ["TRAINER", "MEMBER_1"]],
+        ["a role nobody knows", [...PERSONAS, "MEMBER_11"]],
+        ["roles without its own", FIRST],
+        ["text", "MEMBER_3"],
+        ["nothing", null],
+    ])("ends a role whose record offers %s", async (_name, offered) => {
+        await enter("MEMBER_3")
+        browser.tab().setItem("fitcore_persona", JSON.stringify({ ...browser.record(), offered }))
+        page = await browser.load("/")
+        expect(page.getPersonaPage()).toEqual({ mode: "ended", reason: "broken" })
     })
 
     it("keeps the owner's page while the server gives no usable login", async () => {

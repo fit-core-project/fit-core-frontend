@@ -56,6 +56,14 @@ const ALLOWED = new Map<Persona, Route[]>([
     ["TRAINER", TRAINER],
     ["MEMBER_1", MEMBER],
     ["MEMBER_2", MEMBER],
+    ["MEMBER_3", MEMBER],
+    ["MEMBER_4", MEMBER],
+    ["MEMBER_5", MEMBER],
+    ["MEMBER_6", MEMBER],
+    ["MEMBER_7", MEMBER],
+    ["MEMBER_8", MEMBER],
+    ["MEMBER_9", MEMBER],
+    ["MEMBER_10", MEMBER],
 ])
 
 export function permits(method: string, path: string, persona: Persona): boolean {

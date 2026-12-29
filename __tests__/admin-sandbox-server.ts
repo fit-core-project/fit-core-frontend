@@ -26,15 +26,22 @@ export interface Reply {
 
 type Answer = Reply | ((sent: Sent) => Reply | Promise<Reply>)
 
+/** The trainer and ten members. */
 export const READY = {
     ready: true,
     personas: [
         { key: "TRAINER", role: "TRAINER", nickname: "샌드박스 트레이너" },
-        { key: "MEMBER_1", role: "MEMBER", nickname: "샌드박스 회원 1" },
-        { key: "MEMBER_2", role: "MEMBER", nickname: "샌드박스 회원 2" },
+        ...Array.from({ length: 10 }, (_, index) => ({ key: `MEMBER_${index + 1}`, role: "MEMBER", nickname: `샌드박스 회원 ${index + 1}` })),
     ],
 }
+/** A server from before there were more than two members. */
+export const READY_THREE = { ready: true, personas: READY.personas.slice(0, 3) }
+/** The first three are there and wait for the others. */
+export const HALF_READY = { ready: false, personas: READY.personas.slice(0, 3) }
 export const NOT_READY = { ready: false, personas: [] }
+
+export const SEED = "POST /api/v1/admin/sandbox/seed"
+export const seeded = (patch: object = {}) => ({ status: "CREATED", members: 10, baseDate: "2026-12-29", version: "coach-1", ...patch })
 
 export const membership = (applicationId: string, status: string, partnerAlias: string) => ({
     applicationId,

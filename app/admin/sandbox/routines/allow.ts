@@ -22,7 +22,19 @@ const ROUTES: readonly (readonly [method: string, path: RegExp])[] = [
 ]
 
 /** Every role makes its own routines. A role that is added later stays refused until it is listed here. */
-const ALLOWED: readonly Persona[] = ["TRAINER", "MEMBER_1", "MEMBER_2"]
+const ALLOWED: readonly Persona[] = [
+    "TRAINER",
+    "MEMBER_1",
+    "MEMBER_2",
+    "MEMBER_3",
+    "MEMBER_4",
+    "MEMBER_5",
+    "MEMBER_6",
+    "MEMBER_7",
+    "MEMBER_8",
+    "MEMBER_9",
+    "MEMBER_10",
+]
 
 /** An id the server gave us, in the only shape that `permits` lets back out. */
 export const isRoutineId = (value: unknown): value is string => typeof value === "string" && new RegExp(`^${ID}$`).test(value)

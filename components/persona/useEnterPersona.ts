@@ -1,7 +1,7 @@
 "use client"
 
 import { useRef, useState } from "react"
-import { enterPersona, PersonaEnterError } from "@/lib/persona/enter"
+import { enterPersona, PersonaEnterError, type EnterFailure } from "@/lib/persona/enter"
 import type { Persona } from "@/lib/persona/persona"
 import { ENTER_FAILED } from "./personaCopy"
 
@@ -12,17 +12,21 @@ export function useEnterPersona() {
     /** A second press can come before the next render. */
     const running = useRef(false)
 
-    const enter = async (persona: Persona) => {
-        if (running.current) return
+    /** Resolves with why no role opened. Null after a success, and for a press while another one was running. */
+    const enter = async (persona: Persona, available?: readonly Persona[]): Promise<EnterFailure | null> => {
+        if (running.current) return null
         running.current = true
         setFailure(null)
         setOpening(persona)
         try {
-            await enterPersona(persona)
+            await enterPersona(persona, available)
+            return null
         } catch (cause) {
+            const reason = cause instanceof PersonaEnterError ? cause.reason : "unavailable"
             running.current = false
             setOpening(null)
-            setFailure(ENTER_FAILED[cause instanceof PersonaEnterError ? cause.reason : "unavailable"])
+            setFailure(ENTER_FAILED[reason])
+            return reason
         }
     }
 
