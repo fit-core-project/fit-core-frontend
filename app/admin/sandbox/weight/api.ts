@@ -3,6 +3,8 @@
  * the server first whether it still answers as this persona. The guards copy only what is shown or sent back, and an
  * error names the field, never the value.
  */
+import type { LoadUnit } from "@/types/routine"
+import { isLoadUnit } from "@/utils/loadUnit"
 import { ContractError, parseLinks } from "@/app/trainer/contract"
 import { dayText, instantDayText } from "@/app/trainer/shares/shareText"
 import type { PersonaSession } from "../_lib/sandboxSession"
@@ -25,6 +27,7 @@ export interface Ask {
 }
 
 export interface Advice {
+    unit?: LoadUnit
     recommendationId: string
     exerciseId: string
     /** Null when there is none, and always when the server blocked it. */
@@ -89,11 +92,14 @@ const yes = (value: unknown, field: string): boolean => optional(value, field, f
 
 export function parseAdvice(data: unknown, exerciseId: string): Advice {
     const d = record(data, "recommendation")
+    const unit = d.unit ?? undefined
+    if (unit !== undefined && !isLoadUnit(unit)) throw new ContractError("unit")
     const blocked = flag(d.blocked, "blocked")
     const weightKg = optional(d.weightKg, "weightKg", amount)
     return {
         recommendationId: text(d.recommendationId, "recommendationId"),
         exerciseId: same(d.exerciseId, exerciseId, "exerciseId"),
+        ...(unit ? { unit } : {}),
         weightKg: blocked ? null : weightKg,
         confidence: oneOf(d.confidence, CONFIDENCES, "confidence"),
         reasons: list(d.reasons, "reasons").flatMap((reason) => label(reason) ?? []),

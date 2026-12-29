@@ -8,6 +8,8 @@
  * `/prescriptions` and `/analytics` without a member are always the caller's own. A trainer must never use them for a
  * member.
  */
+import type { LoadUnit } from "@/types/routine"
+import { isLoadUnit } from "@/utils/loadUnit"
 import AxiosController from "@/lib/axios/AxiosController"
 import { getExerciseCatalog } from "@/services/exerciseService"
 import { ContractError, parseLinks, type TrainerLink, utcInstant } from "../contract"
@@ -71,6 +73,7 @@ export interface SharedEquipment {
     alias: string | null
     exerciseId: string | null
     unitKg: number | null
+    unit?: LoadUnit
     weightsKg: number[]
 }
 
@@ -215,6 +218,8 @@ const missing = (value: unknown): boolean => value === null || value === undefin
 function parseEquipment(data: unknown): SharedEquipment[] {
     return list(data, "equipment").map((item) => {
         const d = record(item, "equipment[]")
+        const unit = d.unit ?? undefined
+        if (unit !== undefined && !isLoadUnit(unit)) throw new ContractError("unit")
         const weights = missing(d.weightsKg) ? [] : list(d.weightsKg, "weightsKg")
         return {
             id: id(d.id, "id"),
@@ -222,6 +227,7 @@ function parseEquipment(data: unknown): SharedEquipment[] {
             alias: words(d.alias),
             exerciseId: idOf(d.exerciseId),
             unitKg: amount(d.unitKg, "unitKg"),
+            ...(unit ? { unit } : {}),
             weightsKg: weights.flatMap((weight) => amount(weight, "weightsKg[]") ?? []).sort((a, b) => a - b),
         }
     })

@@ -1,5 +1,6 @@
 "use client"
 
+import { withLoadUnit } from "@/utils/loadUnit"
 import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from "react"
 import { OutcomeNotice, type Outcome } from "@/app/trainer/members/useMembershipAction"
 import { ResourceView } from "@/app/trainer/shared"
@@ -154,7 +155,7 @@ function AdviceCard({ api, advice, name, onAgain }: { api: WeightApi; advice: Ad
                 <h3 ref={heading} tabIndex={-1} className="text-body font-bold break-words text-ink outline-none">
                     {name} 추천 중량
                 </h3>
-                {weightKg !== null && <p className="text-title font-bold text-ink tabular-nums">{`${weightKg}kg`}</p>}
+                {weightKg !== null && <p className="text-title font-bold text-ink tabular-nums">{withLoadUnit(`${weightKg}kg`, advice.unit)}</p>}
                 {weightKg === null && (
                     <Notice tone={blocked ? "danger" : "info"} title={blocked ? "지금은 이 운동의 중량을 추천하지 않아요" : "추천할 중량을 정하지 못했어요"}>
                         {blocked ? "아래 이유를 확인해 주세요." : "아래 이유를 보고 중량을 직접 정할 수 있어요."}

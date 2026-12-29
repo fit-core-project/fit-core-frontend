@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from "react"
 import { Button, Notice, Surface, TextAreaField, TextField } from "@/components/ui"
+import { withLoadUnit } from "@/utils/loadUnit"
 import type { PrescriptionBody, SharedEquipment } from "./weightApi"
 import { checkForm, DELOAD_PERCENT, formatKg, type FormErrors, type FormValues, NOTE_MAX } from "./weightModel"
 
@@ -156,7 +157,7 @@ export function PrescriptionForm({ memberName, exerciseName, values, base, serve
 
 export const equipmentName = ({ gymName, alias }: SharedEquipment): string => [gymName, alias].filter(Boolean).join(" · ") || "이름 없는 장비"
 
-export function equipmentWeights({ weightsKg, unitKg }: SharedEquipment): string {
-    if (weightsKg.length > 0) return weightsKg.map((weight) => formatKg(weight)).join(", ")
-    return unitKg === null ? "무게 정보 없음" : `${formatKg(unitKg)} 단위`
+export function equipmentWeights({ weightsKg, unit, unitKg }: SharedEquipment): string {
+    if (weightsKg.length > 0) return withLoadUnit(weightsKg.map((weight) => formatKg(weight)).join(", "), unit)
+    return unitKg === null ? "무게 정보 없음" : withLoadUnit(`${formatKg(unitKg)} 단위`, unit)
 }
