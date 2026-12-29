@@ -1,12 +1,13 @@
 "use client"
 
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 import { Button, ButtonLink, EmptyState, Notice, Skeleton, ToggleChip } from "@/components/ui"
 import { useLoginKey } from "@/hooks/useLogin"
 import { buildLoginUrl } from "@/lib/axios/authRedirect"
 import { isDemoMode } from "@/utils/demoMode"
 import { SignInAgain } from "../members/SignInAgain"
 import { WEIGHT_PATH } from "../weight/weightModel"
+import AssistantSharing from "./AssistantSharing"
 import MemberShares from "./MemberShares"
 import ReceivedShares from "./ReceivedShares"
 import { sharesApi, type TrainerLink, type TrainerMe } from "./sharesApi"
@@ -41,6 +42,22 @@ export default function SharesClient() {
                 )}
             </div>
         </main>
+    )
+}
+
+/**
+ * Withdrawing the whole consent for a trainer also ends the coach assistant's options, but not the other way round.
+ * Mounting the options again drops what was read or ticked before, together with answers still on their way.
+ */
+function MemberSharing({ link }: { link: TrainerLink }) {
+    const [reads, setReads] = useState(0)
+    const [assistantBusy, setAssistantBusy] = useState(false)
+    const onAssistantStale = useCallback(() => setReads((n) => n + 1), [])
+    return (
+        <>
+            <MemberShares link={link} assistantBusy={assistantBusy} onAssistantStale={onAssistantStale} />
+            <AssistantSharing key={reads} link={link} onBusy={setAssistantBusy} />
+        </>
     )
 }
 
@@ -140,7 +157,7 @@ function AccountShares() {
             ) : isTrainer ? (
                 <ReceivedShares key={link.linkId} link={link} />
             ) : (
-                <MemberShares key={link.linkId} link={link} />
+                <MemberSharing key={link.linkId} link={link} />
             )}
             <div className="border-t border-hairline pt-5">
                 <p className="text-body-sm text-ink-2">

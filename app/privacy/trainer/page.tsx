@@ -19,6 +19,10 @@ export default function TrainerPrivacyPage() {
                     <p className="text-body-sm text-ink-2">
                         여기서 동의해도 기록이 바로 공유되지는 않아요. 누구에게 무엇을 보여 줄지는 공유할 때 항목마다 따로 물어봐요.
                     </p>
+                    <p className="text-body-sm text-ink-2">
+                        루틴, 운동, 식단 기록 공유에는 몸 측정값이 들어가지 않아요. 최근 90일 몸 변화 요약과 하루 칼로리·단백질 목표는 기록 공유 화면에서
+                        트레이너마다 따로 켜고 저장했을 때만, 그 트레이너가 코치 AI 비서로 30일 동안 볼 수 있어요.
+                    </p>
                 </header>
                 <SignedInOnly returnPath="/privacy/trainer">
                     <ConsentCenter />

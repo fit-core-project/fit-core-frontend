@@ -18,8 +18,16 @@ import {
 } from "./sharesApi"
 import { instantDayText, ITEM_LABEL, needsConsentReload, shareErrorStatus, shareErrorText } from "./shareText"
 
+type MemberSharesProps = {
+    link: TrainerLink
+    /** A choice for the coach assistant is being saved. It must not reach the server after a withdrawal and outlive it. */
+    assistantBusy?: boolean
+    /** Ending this consent or the connection also ends the coach assistant's options, so they have to be read again. */
+    onAssistantStale?: () => void
+}
+
 /** Mount with key={link.linkId}: nothing from one trainer's screen may carry over to another. */
-export default function MemberShares({ link }: { link: TrainerLink }) {
+export default function MemberShares({ link, assistantBusy = false, onAssistantStale }: MemberSharesProps) {
     const { linkId, partnerAlias: alias } = link
     const [consent, setConsent] = useState<ShareConsent | null>(null)
     const [shares, setShares] = useState<MemberShare[]>([])
@@ -36,6 +44,8 @@ export default function MemberShares({ link }: { link: TrainerLink }) {
     const unanswered = useRef(false)
     const previewRequest = useRef(0)
     const askedAt = useRef(0)
+    /** What the last load said. null: nothing yet, or its end has been dealt with. */
+    const wasGranted = useRef<boolean | null>(null)
 
     /** Also forgets a preview still on its way, so it cannot ask for approval after the consent ended. */
     const dropPreview = useCallback(() => {
@@ -57,6 +67,9 @@ export default function MemberShares({ link }: { link: TrainerLink }) {
                 setShares(mine)
                 setLoadError(null)
                 if (!state.granted) dropPreview()
+                // Withdrawn somewhere else in the meantime.
+                if (wasGranted.current && !state.granted) onAssistantStale?.()
+                wasGranted.current = state.granted
             })
             .catch((error) => {
                 if (cancelled) return
@@ -66,11 +79,16 @@ export default function MemberShares({ link }: { link: TrainerLink }) {
                 setShares([])
                 dropPreview()
                 setLoadError(shareErrorText(error))
+                // The connection has ended since the last load.
+                if (wasGranted.current !== null && shareErrorStatus(error) === 404) {
+                    wasGranted.current = null
+                    onAssistantStale?.()
+                }
             })
         return () => {
             cancelled = true
         }
-    }, [linkId, attempt, dropPreview])
+    }, [linkId, attempt, dropPreview, onAssistantStale])
 
     // An expired share is no longer visible to the trainer. Only the server's answer takes it off this list.
     // It waits for an open approval: a load now could miss an unanswered one, or take the sheet away by failing.
@@ -172,12 +190,19 @@ export default function MemberShares({ link }: { link: TrainerLink }) {
         setMessage(null)
         try {
             await sharesApi.withdraw(linkId)
+            wasGranted.current = null
             setShares([])
             reload()
         } catch (error) {
-            if (shareErrorStatus(error) === 404) reload()
-            else setMessage(`동의를 철회하지 못했어요. 공유 중인 기록이 아직 보일 수 있어요. ${shareErrorText(error)}`)
+            if (shareErrorStatus(error) === 404) {
+                wasGranted.current = null
+                reload()
+            } else {
+                setMessage(`동의를 철회하지 못했어요. 공유 중인 기록과 코치 AI 비서 항목이 아직 보일 수 있어요. ${shareErrorText(error)}`)
+            }
         } finally {
+            // It ends the coach assistant's options too. Without an answer it may have, so only the server can tell.
+            onAssistantStale?.()
             setConfirmWithdraw(false)
             setBusy(false)
         }
@@ -216,7 +241,7 @@ export default function MemberShares({ link }: { link: TrainerLink }) {
                         {shares.length === 0 ? (
                             <Surface tone="sunken">
                                 <p className="text-body-sm text-ink-2">
-                                    {alias} 트레이너에게 보이는 기록이 없어요. 아래에서 하나씩 골라 공유할 수 있어요.
+                                    {alias} 트레이너와 공유 중인 루틴, 운동, 식단 기록이 없어요. 아래에서 하나씩 골라 공유할 수 있어요.
                                 </p>
                             </Surface>
                         ) : (
@@ -250,15 +275,23 @@ export default function MemberShares({ link }: { link: TrainerLink }) {
                         <p className="text-caption text-ink-2">
                             기록을 고치거나 지우면 그 항목의 공유가 끝나 목록에서 빠져요. 다시 보여주려면 새로 승인하세요.
                         </p>
+                        <p className="text-caption text-ink-2">
+                            이 기록 공유에는 몸 측정값이 들어가지 않아요. 최근 90일 몸 변화 요약은 아래 코치 AI 비서 항목을 따로 켰을 때만 보여요.
+                        </p>
                     </Section>
 
                     <Section title="기록 고르기">
                         <RecordPicker shared={shared} pendingId={pendingId} onPick={openPreview} />
                     </Section>
 
-                    <Button variant="danger-ghost" disabled={busy} onClick={() => setConfirmWithdraw(true)}>
-                        이 트레이너에 대한 동의 전체 철회
-                    </Button>
+                    <div className="flex flex-col gap-1">
+                        <Button variant="danger-ghost" disabled={busy || assistantBusy} onClick={() => setConfirmWithdraw(true)}>
+                            이 트레이너에 대한 동의 전체 철회
+                        </Button>
+                        <p className="text-caption text-ink-2">
+                            기록 공유와 코치 AI 비서 항목이 한 번에 끝나요. 코치 AI 비서 항목만 끄려면 아래에서 따로 끌 수 있어요.
+                        </p>
+                    </div>
                 </>
             )}
 
@@ -296,8 +329,8 @@ export default function MemberShares({ link }: { link: TrainerLink }) {
                 }
             >
                 <p className="text-body-sm text-ink-2">
-                    {alias} 트레이너와 공유 중인 기록 {shares.length}개가 모두 끝나요. 다시 동의해도 이전 공유는 돌아오지 않아요.
-                    트레이너 연결은 그대로예요.
+                    {alias} 트레이너와 공유 중인 기록 {shares.length}개가 모두 끝나요. 코치 AI 비서에 켜 둔 몸 변화나 영양 목표가 있으면 함께 꺼져요.
+                    다시 동의해도 이전 공유는 돌아오지 않고, 코치 AI 비서 항목도 새로 켜야 해요. 트레이너 연결은 그대로예요.
                 </p>
             </Sheet>
         </div>
