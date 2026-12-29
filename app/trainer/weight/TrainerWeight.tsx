@@ -1,5 +1,6 @@
 "use client"
 
+import { requestedCareLink, careHref } from "@/lib/careNavigation"
 import { useState, useSyncExternalStore } from "react"
 import { ButtonLink, EmptyState, Notice, Section, ToggleChip } from "@/components/ui"
 import type { TrainerLink } from "../contract"
@@ -22,7 +23,8 @@ export function TrainerWeight({ accountId, onForbidden }: { accountId: string; o
     const catalog = useAccountResource(accountId, weightApi.exercises)
     const linked = linkIdOfHash(useSyncExternalStore(subscribeHash, () => window.location.hash, () => ""))
     const [picked, setPicked] = useState<string | null>(null)
-    const linkId = picked ?? linked
+    const [initial] = useState(requestedCareLink)
+    const linkId = picked ?? linked ?? initial
 
     return (
         <div className="page-stack">
@@ -77,5 +79,10 @@ function PickedMember({
     if (linkId === null) return <p className="text-body-sm text-ink-2">무게를 처방하거나 기록을 볼 회원을 고르세요.</p>
     const member = rows.find((row) => row.linkId === linkId)
     if (!member) return <Notice title="이 회원과의 연결이 끝났어요">다른 회원을 고르거나 회원 목록을 새로고침해 주세요.</Notice>
-    return <WeightPanel key={member.linkId} accountId={accountId} linkId={member.linkId} memberName={member.partnerAlias} catalog={catalog} />
+    return (
+        <>
+            <ButtonLink href={careHref(member.linkId)} variant="ghost">회원 기록으로 돌아가기</ButtonLink>
+            <WeightPanel key={member.linkId} accountId={accountId} linkId={member.linkId} memberName={member.partnerAlias} catalog={catalog} />
+        </>
+    )
 }

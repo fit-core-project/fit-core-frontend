@@ -1,5 +1,6 @@
 "use client"
 
+import { requestedCareLink, careHref } from "@/lib/careNavigation"
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import type { TrainerLink } from "@/app/trainer/contract"
 import { trainerErrorMessage } from "@/app/trainer/errors"
@@ -186,7 +187,7 @@ function PtLinks({
     onLost: (message: string) => void
 }) {
     // Only a single link is opened without asking, and only on arrival: the calendar never jumps to another person.
-    const [linkId, setLinkId] = useState(() => (links.length === 1 ? links[0].linkId : null))
+    const [linkId, setLinkId] = useState(() => (role === "TRAINER" ? requestedCareLink() : null) ?? (links.length === 1 ? links[0].linkId : null))
     const labels = linkLabels(links)
     const partner = role === "TRAINER" ? "회원" : "트레이너"
     const partnerToPick = role === "TRAINER" ? "회원을" : "트레이너를"
@@ -204,6 +205,9 @@ function PtLinks({
                         </ToggleChip>
                     ))}
                 </div>
+            )}
+            {!covered && role === "TRAINER" && linkId && label !== undefined && (
+                <ButtonLink href={careHref(linkId)} variant="ghost">회원 기록으로 돌아가기</ButtonLink>
             )}
             {linkId !== null && label !== undefined ? (
                 <PtCalendar

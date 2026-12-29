@@ -122,7 +122,7 @@ type FakeNode = {
     getAttribute: (name: string) => string | null
 }
 const page = () => document as unknown as FakeNode & { visibilityState: string; body: FakeNode; focused: FakeNode | null }
-const browser = () => window as unknown as { listeners: Heard[]; location: { hash: string } }
+const browser = () => window as unknown as { listeners: Heard[]; location: { hash: string; search: string } }
 const all = (node: FakeNode): FakeNode[] => node.childNodes.flatMap((child) => [child, ...all(child)])
 const every = (tag: string) => all(page().body).filter((node) => node.nodeName === tag)
 const hrefs = () => every("A").map((node) => node.getAttribute("href"))
@@ -178,6 +178,7 @@ beforeEach(() => {
     auth.token = TOKEN
     page().visibilityState = "visible"
     browser().location.hash = ""
+    browser().location.search = ""
     server["get /api/exercises/catalog"] = () => [
         { id: "bench", nameKr: "벤치프레스", nameEn: "Bench Press" },
         { id: "squat", nameKr: "스쿼트", nameEn: "Squat" },
@@ -249,6 +250,21 @@ describe("trainer", () => {
         expect(text()).toContain("디로드 2027년 1월 5일까지 · 10% 줄이기")
         expect(text()).toContain("추천 60kg → 실제 57.5kg-2.5kg")
         expect(text()).toContain("통증 있었음")
+    })
+
+    it("opens the care hub selection after verifying this trainer's live links", async () => {
+        browser().location.search = "?linkId=link-b"
+        await mount(<WeightClient />)
+        expect(weightRequests().length).toBeGreaterThan(0)
+        expect(weightRequests().every((request) => request.includes("/members/link-b/"))).toBe(true)
+        expect(text()).toContain("회원 기록으로 돌아가기")
+    })
+
+    it.each(["?linkId=link-old", "?linkId=link-b&linkId=link-a"])("ignores an untrusted or ambiguous care link %s", async (search) => {
+        browser().location.search = search
+        await mount(<WeightClient />)
+        expect(weightRequests()).toEqual([])
+        expect(text()).not.toContain("회원 기록으로 돌아가기")
     })
 
     it("opens the member the list linked to", async () => {

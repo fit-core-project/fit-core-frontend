@@ -6,7 +6,8 @@ import { useLoginKey } from "@/hooks/useLogin"
 import { buildLoginUrl } from "@/lib/axios/authRedirect"
 import { isDemoMode } from "@/utils/demoMode"
 import { SignInAgain } from "../members/SignInAgain"
-import { WEIGHT_PATH } from "../weight/weightModel"
+import { requestedCareLink, careHref } from "@/lib/careNavigation"
+import { memberWeightHref, WEIGHT_PATH } from "../weight/weightModel"
 import AssistantSharing from "./AssistantSharing"
 import MemberShares from "./MemberShares"
 import ReceivedShares from "./ReceivedShares"
@@ -67,7 +68,8 @@ function AccountShares() {
     const [account, setAccount] = useState<Account | null>(null)
     const [error, setError] = useState<string | null>(null)
     const [attempt, setAttempt] = useState(0)
-    const [linkId, setLinkId] = useState<string | null>(null)
+    const [picked, setLinkId] = useState<string | null>(null)
+    const [initial] = useState(requestedCareLink)
 
     // Unmount the selected member, including open sheets and pending detail requests,
     // before trusting the role and link again. Keep only the in-memory selection.
@@ -132,6 +134,7 @@ function AccountShares() {
     }
 
     const isTrainer = account.role === "TRAINER"
+    const linkId = picked ?? (isTrainer ? initial : null)
     const link = account.links.find((item) => item.linkId === linkId)
     if (account.links.length === 0) {
         return isTrainer ? (
@@ -142,7 +145,9 @@ function AccountShares() {
     }
     return (
         <>
-            {/* The choice stays in memory: no link id in the page address. */}
+            {isTrainer && link && (
+                <ButtonLink href={careHref(link.linkId)} variant="ghost">회원 기록으로 돌아가기</ButtonLink>
+            )}
             <div className="flex flex-wrap gap-2" role="group" aria-label={isTrainer ? "회원 고르기" : "트레이너 고르기"}>
                 {account.links.map((item) => (
                     <ToggleChip key={item.linkId} pressed={item.linkId === linkId} onClick={() => setLinkId(item.linkId)}>
@@ -163,7 +168,7 @@ function AccountShares() {
                 <p className="text-body-sm text-ink-2">
                     {isTrainer ? "무게 처방과 실제 무게 기록은 따로 볼 수 있어요." : "추천 무게와 실제 무게 기록은 따로 골라 공유해요. 처음에는 꺼져 있어요."}
                 </p>
-                <ButtonLink href={WEIGHT_PATH} className="mt-2">
+                <ButtonLink href={isTrainer && link ? memberWeightHref(link.linkId) : WEIGHT_PATH} className="mt-2">
                     {isTrainer ? "회원별 무게 처방" : "무게 공유 관리하기"}
                 </ButtonLink>
             </div>
