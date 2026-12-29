@@ -109,6 +109,7 @@ function Roles({ owner }: { owner: OwnerLogin }) {
                     </ul>
                     <ul className="list-disc space-y-1 pl-5 text-body-sm text-ink-2">
                         <li>실제 앱 화면을 테스트 계정으로 그대로 써요. 저장한 내용은 테스트 계정에만 남아요.</li>
+                        <li>처음 열거나 초기화한 뒤에는 새로 가입한 사람처럼 시작 설정부터 나와요.</li>
                         <li>AI를 쓰면 실제 공용 예산이 줄어요.</li>
                         <li>역할은 이 탭에서만 이어져요. 새 탭은 내 실제 계정으로 열려요.</li>
                         <li>화면 위의 검은 띠에서 역할을 바꾸거나 소유자로 돌아올 수 있어요.</li>
