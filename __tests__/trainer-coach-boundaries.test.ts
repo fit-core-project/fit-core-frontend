@@ -256,6 +256,12 @@ describe("the page opened for one member", () => {
         expect(new Set(summaryReads())).toEqual(new Set([TWIN]))
     })
 
+    it("ignores an ambiguous member deep link without fetching either summary", async () => {
+        at(`?linkId=${LINK}&linkId=${TWIN}`)
+        await mount(h(HelpClient))
+        expect([pressed(), summaryReads(), questions(), asked()]).toEqual([[], [], [], []])
+    })
+
     it("selects nobody for a link that is not in the list, and leaves an address without one alone", async () => {
         at("?linkId=link-of-another-trainer")
         await mount(h(HelpClient))

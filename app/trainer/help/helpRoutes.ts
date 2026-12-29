@@ -9,7 +9,7 @@ export const INSIGHT_TOPICS = ["WORKOUT_DATES", "PT_NEXT_WEEK", "ENERGY_DEFICIT"
 export type InsightTopic = (typeof INSIGHT_TOPICS)[number]
 
 /** Who the page was opened for. Only a request: the session selects them once the confirmed list has that link. */
-export const readLinkParam = (): string | null => new URLSearchParams(window.location.search).get(LINK_PARAM) || null
+export { requestedCareLink as readLinkParam } from "@/lib/careNavigation"
 
 /**
  * It counts once, so it leaves the address. Left there, a reload would select them again after the trainer moved on, and a
