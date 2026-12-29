@@ -11,6 +11,11 @@ const nextConfig: NextConfig = {
                     { key: "Referrer-Policy", value: "no-referrer" },
                 ],
             },
+            {
+                // Let the social verification form identify this origin, never the profile URL.
+                source: "/my",
+                headers: [{ key: "Referrer-Policy", value: "strict-origin" }],
+            },
         ]
     },
     images: {

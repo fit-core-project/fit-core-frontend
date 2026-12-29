@@ -5,6 +5,7 @@ import { UserResponse } from "@/types/project"
 import { Edit3, User } from "lucide-react"
 import RoleMenu from "@/app/components/RoleMenu"
 import SocialButton from "@/app/components/SocialButton"
+import OwnerLinkBoundary from "./ownerLink/OwnerLinkBoundary"
 import profileApiClient from "@/lib/api/profile/profileApiClient"
 import { isAuthExpiredError } from "@/lib/axios/requestPolicy"
 import { getBackendBaseUrl } from "@/utils/backendBaseUrl"
@@ -133,35 +134,37 @@ export default function Profile({ profile, logout, onEdit }: ProfileProps) {
             <div className="flex min-w-0 flex-col gap-6">
                 <RoleMenu />
                 <Section title="소셜 계정 연동">
-                    <p className="text-body-sm text-ink-2">
-                        연결할 서비스에 직접 로그인해 본인 확인을 해야 해요. 그 서비스로 따로 쓰던 계정의 기록은 자동으로 합쳐지지 않아요.
-                    </p>
-                    <div className="flex flex-col gap-2" aria-busy={isLinking}>
-                        <SocialButton
-                            provider="kakao"
-                            imageSrc="/images/kakao.png"
-                            onClick={handleSocialLink}
-                            disabled={isLinking}
-                            isLinked={profile.linkedProviders?.includes("kakao")}
-                            isConnect={!profile.linkedProviders?.includes("kakao")}
-                        />
-                        <SocialButton
-                            provider="naver"
-                            imageSrc="/images/naver.png"
-                            onClick={handleSocialLink}
-                            disabled={isLinking}
-                            isLinked={profile.linkedProviders?.includes("naver")}
-                            isConnect={!profile.linkedProviders?.includes("naver")}
-                        />
-                        <SocialButton
-                            provider="google"
-                            imageSrc="/images/google.png"
-                            onClick={handleSocialLink}
-                            disabled={isLinking}
-                            isLinked={profile.linkedProviders?.includes("google")}
-                            isConnect={!profile.linkedProviders?.includes("google")}
-                        />
-                    </div>
+                    <OwnerLinkBoundary>
+                        {({ ownerProviders, busy, startOwnerLink }) => (
+                            <div className="flex flex-col gap-2" aria-busy={isLinking || busy}>
+                                {ownerProviders.length === 0 && (
+                                    <p className="text-body-sm text-ink-2">
+                                        연결할 서비스에 직접 로그인해 본인 확인을 해야 해요. 기존 계정의 기록은 자동으로 합쳐지지 않아요.
+                                    </p>
+                                )}
+                                {(["kakao", "naver", "google"] as const).map((provider) => {
+                                    const linked = profile.linkedProviders?.includes(provider) ?? false
+                                    return (
+                                        <SocialButton
+                                            key={provider}
+                                            provider={provider}
+                                            imageSrc={`/images/${provider}.png`}
+                                            disabled={isLinking || busy}
+                                            isLinked={linked}
+                                            isConnect={!linked}
+                                            onClick={() => {
+                                                if (linked || busy || linkingRef.current) return
+                                                if (provider !== "kakao" && ownerProviders.includes(provider)) {
+                                                    return startOwnerLink(provider)
+                                                }
+                                                return handleSocialLink(provider)
+                                            }}
+                                        />
+                                    )
+                                })}
+                            </div>
+                        )}
+                    </OwnerLinkBoundary>
                 </Section>
 
                 <div className="flex flex-col gap-2 border-t border-hairline pt-6">

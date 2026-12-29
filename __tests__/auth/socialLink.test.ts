@@ -61,6 +61,10 @@ vi.mock("next/link", () => ({ default: () => null }))
 vi.mock("sonner", () => ({ toast }))
 vi.mock("@/lib/axios/AxiosController", () => ({ default: http }))
 vi.mock("@/app/components/RoleMenu", () => ({ default: () => null }))
+const owner = vi.hoisted(() => ({ ownerProviders: [] as string[], busy: false, startOwnerLink: vi.fn() }))
+vi.mock("@/app/my/profile/ownerLink/OwnerLinkBoundary", () => ({
+    default: ({ children }: { children: (options: typeof owner) => unknown }) => children(owner),
+}))
 vi.mock("@/app/components/SocialButton", () => ({
     default: (props: { provider: string; onClick: (provider: string) => unknown; isLinked?: boolean }) => {
         buttons.set(props.provider, props)
@@ -107,6 +111,9 @@ beforeEach(() => {
     session.map.clear()
     local.map.clear()
     buttons.clear()
+    owner.ownerProviders = []
+    owner.busy = false
+    owner.startOwnerLink.mockReset()
     page.pageshow = []
     page.leave = []
     page.location.href = ""
@@ -277,5 +284,29 @@ describe("starting a link from the profile", () => {
         expect(html).toContain("직접 로그인해 본인 확인")
         expect(html).toContain("자동으로 합쳐지지 않아요")
         expect(["kakao", "naver", "google"].map((provider) => buttons.get(provider)!.isLinked)).toEqual([true, false, false])
+    })
+})
+
+describe("profile provider routing", () => {
+    it.each(["google", "naver"])("sends eligible %s only through the verified owner flow", async (provider) => {
+        owner.ownerProviders = [provider]
+        openProfile()
+        await click(provider)
+        expect(owner.startOwnerLink).toHaveBeenCalledWith(provider)
+        expect(http.post).not.toHaveBeenCalled()
+        expect(page.location.href).toBe("")
+    })
+
+    it("never falls back to normal OAuth during discovery or for an already linked login", async () => {
+        owner.busy = true
+        openProfile()
+        await click("google")
+        owner.busy = false
+        owner.ownerProviders = ["google"]
+        openProfile(["kakao", "google"])
+        await click("google")
+        expect(http.post).not.toHaveBeenCalled()
+        expect(owner.startOwnerLink).not.toHaveBeenCalled()
+        expect(page.location.href).toBe("")
     })
 })
