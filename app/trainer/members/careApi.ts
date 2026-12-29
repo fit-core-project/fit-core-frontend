@@ -91,7 +91,11 @@ function slot(value: unknown, field: string, allowed: readonly SlotStatus[]): Ca
     return { date: day(d.date, `${field}.date`), startTime: time(d.startTime, `${field}.startTime`), endTime: time(d.endTime, `${field}.endTime`), status }
 }
 
+const UNKNOWN_PT: CarePt = { remaining: null, nextConfirmed: null, nextPending: null, pendingCount: 0, today: [] }
+
+/** One member without PT data must not take the list of all the others away. */
 function parsePt(value: unknown): CarePt {
+    if (value === null || value === undefined) return UNKNOWN_PT
     const d = record(value, "pt")
     return {
         remaining: orNull(d.remaining, "remaining", count),

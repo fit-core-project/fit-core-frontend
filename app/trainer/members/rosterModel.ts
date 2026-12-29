@@ -85,9 +85,10 @@ export const attentionLabels = (member: CareMember): string[] => member.attentio
 /** Says what was received. Whether there is more that is not shared is neither known nor hinted at. */
 export const NOTHING_SHARED = "공유받은 기록이 없어요"
 
+/** Counts what was shared: 0 does not say that the member did nothing. */
 export function recordText(last: string | null, recent: number | null, unit: "회" | "일", today: string): string {
     if (last === null) return NOTHING_SHARED
-    return [dayLabel(last, today), recent === null ? null : `최근 7일 ${recent}${unit}`].filter(Boolean).join(" · ")
+    return [dayLabel(last, today), recent === null ? null : `최근 7일 공유 ${recent}${unit}`].filter(Boolean).join(" · ")
 }
 
 /** Confirmed and waiting lessons are never joined into one "next lesson". */

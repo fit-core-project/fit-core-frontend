@@ -164,6 +164,12 @@ describe("the answer of the server", () => {
         expect(parse(raw("link-a", "하늘", { pt: { ...PT, today: [seconds] } })).pt?.today[0]).toMatchObject({ startTime: "09:00", endTime: "09:50" })
     })
 
+    it("keeps the others when one member has no PT data, which is not the same as no lessons left", () => {
+        const [first, second] = parseCareRoster(care(raw("link-a", "하늘", { pt: null }), raw("link-b", "바다")), true).members
+        expect(ptText(first.pt!, TODAY)).toBe("수업 정보 없음")
+        expect(second.pt?.remaining).toBe(13)
+    })
+
     it("ignores a reason it does not know and drops PT where the build has none", () => {
         expect(parse(raw("link-a", "하늘", { attention: ["NEW_CODE", "PENDING_PT", "LOW_PT"] })).attention).toEqual(["LOW_PT", "PENDING_PT"])
         expect(parse(raw("link-a", "하늘", { attention: ["LOW_PT", "NO_SHARED_WORKOUT_7D"] }), false)).toMatchObject({ pt: null, attention: ["NO_SHARED_WORKOUT_7D"] })
@@ -174,7 +180,7 @@ describe("the answer of the server", () => {
         ["workouts7d", { workouts7d: -1 }],
         ["lastWorkoutDate", { lastWorkoutDate: "2027-02-30" }],
         ["attention", { attention: null }],
-        ["pt", { pt: null }],
+        ["pt", { pt: [] }],
         // A lesson nobody has accepted must not pass as a confirmed one.
         ["nextConfirmed.status", { pt: { ...PT, nextConfirmed: slot("2027-01-06", "15:00", "PENDING") } }],
         ["pt.today.status", { pt: { ...PT, today: [slot(TODAY, "09:00", "CANCELLED")] } }],
@@ -204,7 +210,7 @@ describe("wording", () => {
     })
 
     it("speaks of what was shared, never of what else there may be", () => {
-        expect(recordText("2026-12-26", 3, "회", TODAY)).toBe("12월 26일 · 최근 7일 3회")
+        expect(recordText("2026-12-26", 3, "회", TODAY)).toBe("12월 26일 · 최근 7일 공유 3회")
         expect(recordText("2026-12-01", null, "일", TODAY)).toBe("12월 1일")
         expect(recordText(null, 0, "회", TODAY)).toBe(NOTHING_SHARED)
         expect(attentionLabels(parse(raw("link-a", "하늘", { attention: ["NO_SHARED_WORKOUT_7D"] })))).toEqual(["최근 7일 공유된 운동 없음"])
@@ -246,7 +252,7 @@ describe("/trainer/members", () => {
             ["/trainer/members/care?linkId=link-c", "false"],
             ["/trainer/members/care?linkId=link-a", "false"],
         ])
-        for (const part of ["PT 1회 남음", "12월 26일 · 최근 7일 3회", "오늘 · 최근 7일 5일", NOTHING_SHARED, "수락 대기 1건, 2027년 1월 6일(수) 15:00"]) expect(text()).toContain(part)
+        for (const part of ["PT 1회 남음", "12월 26일 · 최근 7일 공유 3회", "오늘 · 최근 7일 공유 5일", NOTHING_SHARED, "수락 대기 1건, 2027년 1월 6일(수) 15:00"]) expect(text()).toContain(part)
         expect(text()).not.toContain("PRIVATE")
         expect(countOf(CARE)).toBe(1)
     })
@@ -335,7 +341,7 @@ describe("/trainer/members", () => {
         expect(listed()).toHaveLength(3)
         late.resolve(care(raw("link-a", "하늘", { attention: ["LOW_PT"] })))
         await settle()
-        expect(text()).toContain("최근 7일 3회")
+        expect(text()).toContain("최근 7일 공유 3회")
         // The filter that was chosen before applies again.
         expect(listed()).toEqual(["하늘"])
     })
@@ -499,6 +505,10 @@ describe("/trainer", () => {
     it("has no word about PT while it is off", async () => {
         vi.stubEnv("NEXT_PUBLIC_TRAINER_PT_ENABLED", "")
         await mount(<TrainerClient />)
+        expect(listed()).toHaveLength(3)
+        expect(text()).not.toMatch(/오늘 수업|잔여|회 남음|수락 대기|PT/)
+        await unmount()
+        await mount(<MembersClient />)
         expect(listed()).toHaveLength(3)
         expect(text()).not.toMatch(/오늘 수업|잔여|회 남음|수락 대기|PT/)
     })

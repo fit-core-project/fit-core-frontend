@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react"
+import { isPtCalendarEnabled } from "@/app/pt-calendar/flag"
 import { Button, ButtonLink, EmptyState, Notice } from "@/components/ui"
 import { buildLoginUrl } from "@/lib/axios/authRedirect"
 import { useAuthStore } from "@/store/authStore"
@@ -72,7 +73,7 @@ function MembersHeader({ role }: { role?: TrainerRole }) {
         <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
             <h1 className="page-title">{role === "MEMBER" ? "회원 신청" : "회원 관리"}</h1>
             <ButtonLink href={TRAINER_PATH} variant="ghost">
-                {role === "TRAINER" ? "오늘 수업과 루틴 초대" : "루틴 초대로 가기"}
+                {role === "TRAINER" && isPtCalendarEnabled() ? "오늘 수업과 루틴 초대" : "루틴 초대로 가기"}
             </ButtonLink>
         </div>
     )
