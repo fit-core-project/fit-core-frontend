@@ -417,6 +417,12 @@ describe("routine", () => {
         routineBlocks: [{ order: 1, exerciseId: "bench", exerciseName: "벤치프레스", exerciseRationale: "", prescription: [] }],
     }
 
+    // Left by the condition check, the step before this page. Without it the page sends the member back there.
+    beforeEach(() => {
+        local.set("fitcore_pain_areas", JSON.stringify(["front-deltoids"]))
+        local.set("fitcore_doms_data", JSON.stringify({ chest: 2 }))
+    })
+
     async function generate(times = 1) {
         await mount(<RoutineGenerator />)
         await press("밀기")
@@ -427,6 +433,13 @@ describe("routine", () => {
         server[GENERATE] = inTurn(draft)
         await generate(2)
         expect(countOf(GENERATE)).toBe(1)
+        // The condition check and the profile (barbell only) both arrived before the request left.
+        expect(bodiesOf(GENERATE)[0]).toMatchObject({
+            goal: "strength",
+            currentPainAreas: ["front-deltoids"],
+            currentDoms: [{ bodyPart: "chest", level: "moderate" }],
+            unavailableEquipment: ["DUMBBELL", "MACHINE", "CABLE"],
+        })
         expect(nav.push.mock.calls).toEqual([["/routine/draft"]])
         expect(button("루틴 만들기").disabled).toBe(true)
     })
