@@ -227,6 +227,8 @@ describe("the other screens of a member", { concurrency: true }, () => {
             await weightsOf(1)
             await page.click("a", "트레이너 연결로 가기")
             await page.click("a", "회원 관리")
+            // Both the previous and next screens contain the same member link.
+            await page.waitFor("the member list", () => location.pathname === "/trainer/members" && document.querySelector('[aria-label="활성 목록"]'))
             await openMember(page, 9)
             await page.click("a", "무게 처방")
             await weightsOf(9)
