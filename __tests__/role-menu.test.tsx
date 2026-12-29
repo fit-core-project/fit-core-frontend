@@ -1,0 +1,131 @@
+import type { ReactElement, ReactNode } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import RoleMenu, { AccountRoleMenu } from "@/app/components/RoleMenu"
+import Settings from "@/app/my/settings/Settings"
+import Profile from "@/app/my/profile/Profile"
+import trainerApi from "@/app/trainer/api"
+import type { TrainerMe } from "@/app/trainer/contract"
+import { buildDemoProfile } from "@/utils/demoMode"
+
+const auth = vi.hoisted(() => ({ token: null as string | null, isLoading: false, user: null as { role: string } | null }))
+const resource = vi.hoisted(() => ({ use: vi.fn() }))
+const snapshot = vi.hoisted(() => ({ account: null as string | null, demo: false }))
+
+vi.mock("react", async (original) => ({
+    ...(await original<typeof import("react")>()),
+    // A static render would use the server snapshots, which never have a stored login.
+    useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
+}))
+vi.mock("@/store/authStore", () => ({ useAuthStore: (selector: (state: typeof auth) => unknown) => selector(auth) }))
+vi.mock("@/app/trainer/useAccountResource", () => ({ useAccountResource: resource.use }))
+vi.mock("@/app/trainer/session", async (original) => ({
+    ...(await original<typeof import("@/app/trainer/session")>()),
+    readRequestAccountId: () => snapshot.account,
+}))
+vi.mock("@/utils/demoMode", async (original) => ({
+    ...(await original<typeof import("@/utils/demoMode")>()),
+    isDemoMode: () => snapshot.demo,
+}))
+vi.mock("@/lib/axios/AxiosController", () => ({ default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }))
+vi.mock("@/components/AppInstall", () => ({ AppInstallRow: () => null }))
+vi.mock("next/link", () => ({
+    default: function MockLink({ href, children }: { href: string; children: ReactNode }) {
+        return <a href={href}>{children}</a>
+    },
+}))
+
+const ME = "me@example.invalid"
+const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url")
+const token = (claims: object) => `${encode({ alg: "none" })}.${encode(claims)}.sig`
+const html = (element: ReactElement) => renderToStaticMarkup(element)
+const hrefs = (markup: string) => [...markup.matchAll(/href="([^"]*)"/g)].map((match) => match[1])
+const answer = (data: TrainerMe | null, error: string | null = null) =>
+    resource.use.mockReturnValue({ data, error, loading: !data && !error, reload: vi.fn(), mutate: vi.fn() })
+
+const MEMBER = ["/trainer", "/trainer/members", "/trainer/shares", "/coaching", "/pt-calendar", "/challenge", "/privacy/trainer", "/ai-budget", "/trainer/apply"]
+const TRAINER = ["/trainer", "/trainer/members", "/trainer/shares", "/coaching", "/pt-calendar", "/trainer/help", "/privacy/trainer"]
+const ADMIN = ["/admin/accounts", "/admin/accounts/applications", "/privacy/trainer/reports", "/admin/ai-budget"]
+
+beforeEach(() => {
+    for (const flag of ["TRAINER", "TRAINER_PT", "TRAINER_HELP"]) vi.stubEnv(`NEXT_PUBLIC_${flag}_ENABLED`, "true")
+    auth.token = token({ sub: ME, auth: "ROLE_USER" })
+    auth.user = { role: "ROLE_USER" }
+    auth.isLoading = false
+    snapshot.account = ME
+    snapshot.demo = false
+    resource.use.mockReset()
+    answer({ role: "MEMBER", applicationStatus: "NONE" })
+})
+afterEach(() => vi.unstubAllEnvs())
+
+describe("role menu", () => {
+    it.each<[TrainerMe, string[]]>([
+        [{ role: "MEMBER", applicationStatus: "NONE" }, MEMBER],
+        [{ role: "TRAINER", applicationStatus: "APPROVED" }, TRAINER],
+        [{ role: "TRAINER", applicationStatus: "REVOKED" }, TRAINER.filter((href) => href !== "/trainer/help")],
+        [{ role: "ADMIN", applicationStatus: "NONE" }, ADMIN],
+    ])("shows exactly the screens of %j", (me, expected) => {
+        answer(me)
+        expect(hrefs(html(<RoleMenu />))).toEqual(expected)
+        expect(resource.use).toHaveBeenCalledWith(ME, trainerApi.getMe)
+    })
+
+    it("names the entries in Korean and shows the state of an application", () => {
+        const markup = html(<RoleMenu />)
+        for (const label of ["내 메뉴", "회원 신청", "PT 캘린더", "트레이너 신청"]) expect(markup).toContain(label)
+        expect(markup).not.toContain("트레이너 신청 현황")
+        answer({ role: "MEMBER", applicationStatus: "PENDING" })
+        expect(html(<RoleMenu />)).toContain("트레이너 신청 현황")
+    })
+
+    it("follows each feature flag", () => {
+        answer({ role: "TRAINER", applicationStatus: "APPROVED" })
+        vi.stubEnv("NEXT_PUBLIC_TRAINER_PT_ENABLED", "")
+        vi.stubEnv("NEXT_PUBLIC_TRAINER_HELP_ENABLED", "")
+        expect(html(<RoleMenu />)).not.toMatch(/pt-calendar|trainer\/help/)
+        vi.stubEnv("NEXT_PUBLIC_TRAINER_ENABLED", "")
+        resource.use.mockClear()
+        expect(html(<RoleMenu />)).toBe("")
+        expect(resource.use).not.toHaveBeenCalled()
+    })
+
+    it.each([[null], ["forbidden"], ["unavailable"]])("offers only the common entry while the role is unknown (%s)", (error) => {
+        answer(null, error)
+        const markup = html(<AccountRoleMenu accountId={ME} />)
+        expect(hrefs(markup)).toEqual(["/trainer"])
+        expect(markup.includes("다시 확인")).toBe(error !== null)
+    })
+
+    it.each<[string, () => void]>([
+        ["loading", () => void (auth.isLoading = true)],
+        ["signed out", () => void (auth.token = null)],
+        ["signed out in another tab", () => void (snapshot.account = null)],
+        ["switched in another tab", () => void (snapshot.account = "other@example.invalid")],
+        ["demo mode", () => void (snapshot.demo = true)],
+        ["a demo token", () => void (auth.token = token({ sub: ME, demo: true }))],
+    ])("shows and asks nothing when %s", (_name, arrange) => {
+        arrange()
+        expect(html(<RoleMenu />)).toBe("")
+        expect(resource.use).not.toHaveBeenCalled()
+    })
+})
+
+describe("old ROLE_ADMIN and the account role", () => {
+    it("opens only /admin for the token role, also while the trainer flag is off", () => {
+        auth.user = { role: "ROLE_USER,ROLE_ADMIN" }
+        expect(hrefs(html(<RoleMenu />))).toEqual([...MEMBER, "/admin"])
+        vi.stubEnv("NEXT_PUBLIC_TRAINER_ENABLED", "")
+        expect(hrefs(html(<RoleMenu />))).toEqual(["/admin"])
+    })
+
+    it("does not send an account ADMIN without the token role to /admin, which would bounce", () => {
+        answer({ role: "ADMIN", applicationStatus: "NONE" })
+        expect(hrefs(html(<RoleMenu />))).not.toContain("/admin")
+    })
+})
+
+it("is on both the profile and the settings tab", () => {
+    const profile = html(<Profile profile={buildDemoProfile("2026-12-29")} logout={() => {}} onEdit={() => {}} />)
+    for (const markup of [profile, html(<Settings />)]) expect(hrefs(markup)).toEqual(expect.arrayContaining(MEMBER))
+})

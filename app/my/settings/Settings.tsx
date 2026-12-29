@@ -1,6 +1,7 @@
 "use client"
 
 import { AppInstallRow } from "@/components/AppInstall"
+import RoleMenu from "@/app/components/RoleMenu"
 import { markManualLogout } from "@/lib/axios/authRedirect"
 import { useState } from "react"
 import Link from "next/link"
@@ -151,6 +152,7 @@ function WithdrawSection({ onWithdrawn }: { onWithdrawn: () => void }) {
 export default function Settings({ onWithdrawn = defaultAfterWithdraw }: { onWithdrawn?: () => void }) {
     return (
         <div className="flex flex-col gap-8 py-2">
+            <RoleMenu />
             <Section title="표시">
                 <div className="rounded-panel border border-hairline bg-ground">
                     <SettingRow label="무게 단위" description="루틴과 기록에 보이는 중량 단위">

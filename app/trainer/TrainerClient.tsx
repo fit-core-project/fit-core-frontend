@@ -6,13 +6,12 @@ import { useAuthStore } from "@/store/authStore"
 import { isDemoMode } from "@/utils/demoMode"
 import { Button, ButtonLink, EmptyState, Notice, Skeleton } from "@/components/ui"
 import { AiBudgetAdminEntry } from "@/app/admin/ai-budget/AiBudgetAdminEntry"
-import { isPtCalendarEnabled, PT_CALENDAR_PATH } from "@/app/pt-calendar/flag"
 import trainerApi from "./api"
 import type { TrainerMe } from "./contract"
 import { trainerErrorMessage } from "./errors"
 import { TRAINER_PATH } from "./flag"
-import { HELP_PATH, isHelpEnabled } from "./help/helpRoutes"
 import { MemberPanel } from "./MemberPanel"
+import { roleLinks } from "./roleLinks"
 import { decodeSession, readRequestAccountId, resolveGate, subscribeAccount, type TrainerGate } from "./session"
 import { TrainerPanel } from "./TrainerPanel"
 import { useAccountResource } from "./useAccountResource"
@@ -125,24 +124,11 @@ function RoleGate({ accountId, onForbidden }: { accountId: string; onForbidden: 
         return (
             <div className="page-stack">
                 <nav aria-label="트레이너 기능" className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-                    {admin ? <>
-                        <ButtonLink href="/admin/accounts" variant="primary">계정 관리</ButtonLink>
-                        <ButtonLink href="/privacy/trainer/reports">AI 품질 보고서</ButtonLink>
-                    </> : <>
-                        <ButtonLink href="/trainer/members" variant="primary">
-                            {me.data.role === "TRAINER" ? "회원 관리" : "회원 신청"}
+                    {roleLinks(me.data).map(({ href, label }, index) => (
+                        <ButtonLink key={href} href={href} variant={index === 0 ? "primary" : undefined}>
+                            {label}
                         </ButtonLink>
-                        <ButtonLink href="/trainer/shares">기록 공유</ButtonLink>
-                        <ButtonLink href="/coaching">코칭</ButtonLink>
-                        {isPtCalendarEnabled() && <ButtonLink href={PT_CALENDAR_PATH}>PT 캘린더</ButtonLink>}
-                        {me.data.role === "TRAINER" && me.data.applicationStatus === "APPROVED" && isHelpEnabled() && (
-                            <ButtonLink href={HELP_PATH}>코치 도우미</ButtonLink>
-                        )}
-                        {me.data.role === "MEMBER" && <ButtonLink href="/challenge">주간 챌린지</ButtonLink>}
-                        <ButtonLink href="/privacy/trainer">동의 관리</ButtonLink>
-                        {me.data.role === "MEMBER" && <ButtonLink href="/ai-budget">AI 이용 횟수</ButtonLink>}
-                        {me.data.role === "MEMBER" && <ButtonLink href="/trainer/apply">트레이너 신청</ButtonLink>}
-                    </>}
+                    ))}
                 </nav>
                 {admin && <AiBudgetAdminEntry />}
                 {!admin && <RoleContent me={me.data} accountId={accountId} onForbidden={onForbidden} />}
