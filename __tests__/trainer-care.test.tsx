@@ -419,7 +419,7 @@ describe("coming back", () => {
         await open()
         await press("이전 기록 날짜")
         content.scrollTop = 420
-        await follow(`/pt-calendar?linkId=${LINK}`)
+        await follow(`/pt-calendar?linkId=${LINK}&date=2026-12-26`)
         await unmount()
 
         content = scroller()

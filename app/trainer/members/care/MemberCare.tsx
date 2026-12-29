@@ -11,12 +11,18 @@ import { MEMBERS_PATH } from "../membersModel"
 import { BodyTrend, DataTable, TrendBars } from "./CareCharts"
 import { readCare } from "./careApi"
 import { type Care, CARE_DAYS, type CareMember, type CareSlot } from "./careContract"
-import { attentionTexts, type CareView, dayLabel, kcalText, minutesText, proteinText, slotLabel, totalsOf, trendOf, withLink } from "./careModel"
+import { attentionTexts, type CareView, dayLabel, kcalText, minutesText, proteinText, slotLabel, totalsOf, trendOf, careHref } from "./careModel"
 import { DayRecords } from "./DayRecords"
 import { keepPlace, useKeptPlace } from "./keptPlace"
 
 /** As often as an open shared record is checked elsewhere. Nothing tells an open page that sharing ended. */
 export const RECHECK_MS = 15_000
+
+/** Carry only the opaque link, date, range and selected filter into a return trip. */
+const withView = (path: string, view: CareView) => {
+    const query = careHref(view).split("?")[1]
+    return query ? `${path}?${query}` : path
+}
 
 const SHARES_PATH = "/trainer/shares"
 
@@ -89,8 +95,8 @@ export function MemberCare({ accountId, linkId, view, onView, onForbidden }: Pro
     const waiting = care.days !== days
     return (
         <div className="page-stack">
-            <MemberHeader member={member} today={care.today} />
-            {isPtCalendarEnabled() && <PtStatus member={member} today={care.today} />}
+            <MemberHeader member={member} today={care.today} view={view} />
+            {isPtCalendarEnabled() && <PtStatus member={member} today={care.today} view={view} />}
             <div className="flex flex-wrap items-center gap-2">
                 <div role="group" aria-label="기간" className="flex gap-2">
                     {CARE_DAYS.map((option) => (
@@ -125,7 +131,7 @@ export function Untitled({ children }: { children: ReactNode }) {
     )
 }
 
-function MemberHeader({ member, today }: { member: CareMember; today: string }) {
+function MemberHeader({ member, today, view }: { member: CareMember; today: string; view: CareView }) {
     const { linkId, name, workouts7d, dietDays7d, lastWorkoutDate, lastDietDate } = member
     const attention = attentionTexts(member, isPtCalendarEnabled())
     const recent = [workouts7d === null ? null : `운동 ${workouts7d}회`, dietDays7d === null ? null : `식단 ${dietDays7d}일`].filter(Boolean)
@@ -153,7 +159,7 @@ function MemberHeader({ member, today }: { member: CareMember; today: string }) 
             </div>
             <nav aria-label={`${name} 회원의 다른 화면`} className="flex flex-wrap gap-2">
                 {tools.map(({ path, label }) => (
-                    <ButtonLink key={path} href={withLink(path, linkId)} prefetch={false} onClick={() => keepPlace(linkId)}>
+                    <ButtonLink key={path} href={withView(path, view)} prefetch={false} onClick={() => keepPlace(linkId)}>
                         {label}
                     </ButtonLink>
                 ))}
@@ -165,7 +171,7 @@ function MemberHeader({ member, today }: { member: CareMember; today: string }) 
 const SLOT_LABEL: Record<CareSlot["status"], string> = { CONFIRMED: "확정", PENDING: "수락 대기" }
 
 /** Confirmed and waiting lessons never share a line: one of them may still be declined. */
-function PtStatus({ member: { linkId, pt }, today }: { member: CareMember; today: string }) {
+function PtStatus({ member: { linkId, pt }, today, view }: { member: CareMember; today: string; view: CareView }) {
     const { remaining, completed, nextConfirmed, nextPending, pendingCount } = pt
     const figures: [label: string, value: string, detail?: string][] = [
         ["잔여", remaining === null ? "미등록" : `${remaining}회`],
@@ -177,7 +183,7 @@ function PtStatus({ member: { linkId, pt }, today }: { member: CareMember; today
         <Section
             title="PT 수업"
             action={
-                <ButtonLink href={withLink(PT_CALENDAR_PATH, linkId)} prefetch={false} variant="ghost" className="-mr-2" onClick={() => keepPlace(linkId)}>
+                <ButtonLink href={withView(PT_CALENDAR_PATH, view)} prefetch={false} variant="ghost" className="-mr-2" onClick={() => keepPlace(linkId)}>
                     PT 캘린더 열기
                 </ButtonLink>
             }
