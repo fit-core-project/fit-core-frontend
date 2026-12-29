@@ -1,13 +1,14 @@
 "use client"
 
 import { useCallback, useState, type FormEvent } from "react"
-import { Button, Surface, Tag, TextField } from "@/components/ui"
+import { Button, Surface, Tag, TextField, ToggleChip } from "@/components/ui"
 import { useAccess, useFocusTarget, useRemote } from "../_lib/accessSession"
-import { ACCOUNT_STATUSES, ROLES, type AccountSearch, type AccountSummary } from "../_lib/trainerAdminApi"
+import { ROLES, type AccountSearch, type AccountSummary } from "../_lib/trainerAdminApi"
 import trainerAdminApi from "../_lib/trainerAdminClient"
 import {
     ACCOUNT_STATUS_LABEL,
     EMPTY_SEARCH,
+    FILTER_STATUSES,
     ROLE_LABEL,
     TRAINER_STATUS_LABEL,
     accountName,
@@ -15,6 +16,7 @@ import {
     countLabel,
     formatDateTime,
     labelOf,
+    searchConditions,
     toOptions,
     type AccountSearchDraft,
 } from "../_lib/trainerAdminModel"
@@ -27,10 +29,13 @@ const QUERY_TYPES: { value: AccountSearchDraft["queryType"]; label: string }[] =
     { value: "EMAIL_EXACT", label: "이메일 전체" },
 ]
 
+/** What is being typed. The role and status have no draft: they apply on press and live in the search itself. */
+type QueryDraft = Pick<AccountSearchDraft, "queryType" | "query">
+
 /** The search text and the opened account stay in component state: never in the URL, storage or a shared cache. */
 export default function AccountsPanel() {
     const { access } = useAccess()
-    const [draft, setDraft] = useState<AccountSearchDraft>(EMPTY_SEARCH)
+    const [draft, setDraft] = useState<QueryDraft>(EMPTY_SEARCH)
     const [queryError, setQueryError] = useState<string>()
     const [search, setSearch] = useState<AccountSearch>({ page: 0 })
     const [opened, setOpened] = useState<AccountSummary | null>(null)
@@ -51,14 +56,14 @@ export default function AccountsPanel() {
         )
     }
 
-    const edit = (patch: Partial<AccountSearchDraft>) => {
+    const edit = (patch: Partial<QueryDraft>) => {
         setDraft((previous) => ({ ...previous, ...patch }))
         setQueryError(undefined)
     }
 
     const submit = (event: FormEvent) => {
         event.preventDefault()
-        const result = buildAccountSearch(draft)
+        const result = buildAccountSearch({ ...draft, role: search.role ?? "", status: search.status ?? "" })
         if ("error" in result) {
             setQueryError(result.error)
             return
@@ -67,56 +72,47 @@ export default function AccountsPanel() {
         focusResults()
     }
 
+    /** Applies at once, next to the text that was last searched for. Text still being typed waits for its own button. */
+    const filter = (patch: Pick<AccountSearch, "role" | "status">) => setSearch((previous) => ({ ...previous, ...patch, page: 0 }))
+
     const reset = () => {
         setDraft(EMPTY_SEARCH)
         setQueryError(undefined)
         setSearch({ page: 0 })
     }
 
+    const conditions = searchConditions(search)
+
     return (
         <div className="flex flex-col gap-6">
-            <p className="text-body-sm text-ink-2">
-                새로 가입한 계정은 모두 일반 회원이에요.{" "}
-                {access.owner
-                    ? "계정 상세에서 트레이너나 관리자로 바꾸거나 회원으로 되돌릴 수 있어요."
-                    : "역할은 소유자만 바꿀 수 있어요. 계정 상세에서 회원과 트레이너의 이용 상태와 정원을 관리하세요."}
-            </p>
             <Surface tone="sunken">
-                <form onSubmit={submit} noValidate aria-label="계정 검색" className="flex flex-col gap-4">
-                    <div className="grid gap-4 sm:grid-cols-2">
-                        <SelectField
-                            label="검색 기준"
-                            value={draft.queryType}
-                            options={QUERY_TYPES}
-                            onChange={(queryType) => edit({ queryType: queryType || EMPTY_SEARCH.queryType })}
-                        />
-                        <TextField
-                            label="검색어"
-                            optional
-                            value={draft.query}
-                            error={queryError}
-                            maxLength={254}
-                            autoComplete="off"
-                            autoCapitalize="none"
-                            spellCheck={false}
-                            onChange={(event) => edit({ query: event.target.value })}
-                        />
-                        <SelectField
-                            label="역할"
-                            value={draft.role}
-                            options={toOptions(ROLES, ROLE_LABEL)}
-                            emptyLabel="전체"
-                            onChange={(role) => edit({ role })}
-                        />
-                        <SelectField
-                            label="계정 상태"
-                            value={draft.status}
-                            options={toOptions(ACCOUNT_STATUSES, ACCOUNT_STATUS_LABEL)}
-                            emptyLabel="전체"
-                            onChange={(status) => edit({ status })}
-                        />
-                    </div>
-                    <div className="flex gap-2">
+                <form
+                    onSubmit={submit}
+                    noValidate
+                    aria-label="계정 검색"
+                    className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start"
+                >
+                    <TextField
+                        label="검색어"
+                        optional
+                        value={draft.query}
+                        error={queryError}
+                        maxLength={254}
+                        autoComplete="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        enterKeyHint="search"
+                        onChange={(event) => edit({ query: event.target.value })}
+                    />
+                    <div className="flex items-end gap-2">
+                        <div className="min-w-0 flex-1 sm:w-44 sm:flex-none">
+                            <SelectField
+                                label="검색 기준"
+                                value={draft.queryType}
+                                options={QUERY_TYPES}
+                                onChange={(queryType) => edit({ queryType: queryType || EMPTY_SEARCH.queryType })}
+                            />
+                        </div>
                         <Button type="submit" variant="primary">
                             검색
                         </Button>
@@ -127,10 +123,23 @@ export default function AccountsPanel() {
                 </form>
             </Surface>
 
+            <div className="flex flex-col gap-3">
+                <FilterChips label="역할" value={search.role} options={toOptions(ROLES, ROLE_LABEL)} onChange={(role) => filter({ role })} />
+                <FilterChips
+                    label="상태"
+                    value={search.status}
+                    options={toOptions(FILTER_STATUSES, ACCOUNT_STATUS_LABEL)}
+                    onChange={(status) => filter({ status })}
+                />
+            </div>
+
             <section className="flex flex-col gap-3">
-                <h2 ref={resultsRef} tabIndex={-1} className="text-title-sm font-bold text-ink">
-                    계정 목록
-                </h2>
+                <div>
+                    <h2 ref={resultsRef} tabIndex={-1} className="text-title-sm font-bold text-ink">
+                        계정 목록
+                    </h2>
+                    <p className="break-words text-body-sm text-ink-2">{conditions.length > 0 ? `조건: ${conditions.join(", ")}` : "전체 계정"}</p>
+                </div>
                 <RemoteSection remote={remote} label="계정 목록" onRetry={reload}>
                     {(data) => (
                         <PagedList
@@ -149,6 +158,42 @@ export default function AccountsPanel() {
                     )}
                 </RemoteSection>
             </section>
+
+            <p className="text-body-sm text-ink-2">
+                새로 가입한 계정은 모두 일반 회원이에요.{" "}
+                {access.owner
+                    ? "계정을 열면 역할을 바꾸거나 이용을 정지하고 복구할 수 있어요."
+                    : "계정을 열면 회원과 트레이너의 이용 상태와 정원을 관리할 수 있어요. 역할은 소유자만 바꿀 수 있어요."}
+            </p>
+        </div>
+    )
+}
+
+type FilterChipsProps<T extends string> = {
+    label: string
+    value: T | undefined
+    options: { value: T; label: string }[]
+    onChange: (value: T | undefined) => void
+}
+
+/** One choice out of a few, applied on press. Pressing the current choice again sends nothing. */
+function FilterChips<T extends string>({ label, value, options, onChange }: FilterChipsProps<T>) {
+    return (
+        <div role="group" aria-label={`${label} 필터`} className="flex flex-wrap items-center gap-2">
+            <span aria-hidden className="w-8 shrink-0 text-body-sm font-bold text-ink">
+                {label}
+            </span>
+            {[{ value: undefined, label: "전체" }, ...options].map((option) => (
+                <ToggleChip
+                    key={option.label}
+                    pressed={option.value === value}
+                    onClick={() => {
+                        if (option.value !== value) onChange(option.value)
+                    }}
+                >
+                    {option.label}
+                </ToggleChip>
+            ))}
         </div>
     )
 }

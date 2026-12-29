@@ -119,6 +119,10 @@ interface DecisionCopy {
     reasons: ReasonCode[]
 }
 
+/** True for every role change, whatever the roles are. */
+const ROLE_CHANGE_ENDS = "대상 계정은 로그아웃되고 기존 동의, 연결, 공유가 모두 끝나요. 다시 로그인해야 이용할 수 있어요."
+const TRAINER_CAPACITY = "바꾼 뒤 이 화면에서 회원 정원을 확인하세요. 저장된 정원이 없으면 저장해야 트레이너가 회원을 승인할 수 있어요."
+
 export const DECISION: Record<DecisionKind, DecisionCopy> = {
     grant: {
         title: "트레이너로 바꿀까요?",
@@ -127,9 +131,9 @@ export const DECISION: Record<DecisionKind, DecisionCopy> = {
         danger: false,
         effects: [
             "트레이너 기능을 쓸 수 있게 돼요.",
+            ROLE_CHANGE_ENDS,
             "회원이 자동으로 배정되지는 않아요. 회원이 신청하고 트레이너가 승인해야 연결돼요.",
-            "바꾼 뒤 이 화면에서 회원 정원을 저장해야 트레이너가 회원을 승인할 수 있어요.",
-            "회원으로 맺은 기존 연결과 공유는 끝나요.",
+            TRAINER_CAPACITY,
         ],
         reasons: [],
     },
@@ -142,7 +146,7 @@ export const DECISION: Record<DecisionKind, DecisionCopy> = {
             "모든 계정을 검색하고 계정 정보, 관리 이력, AI 품질 보고서를 볼 수 있게 돼요.",
             "회원과 트레이너 계정을 정지하거나 복구하고, 트레이너의 회원 정원을 바꿀 수 있게 돼요.",
             "역할은 계속 소유자만 바꿀 수 있어요.",
-            "회원이나 트레이너로 맺은 기존 연결과 공유는 끝날 수 있어요.",
+            ROLE_CHANGE_ENDS,
         ],
         reasons: [],
     },
@@ -152,9 +156,8 @@ export const DECISION: Record<DecisionKind, DecisionCopy> = {
         done: "일반 회원으로 되돌렸어요",
         danger: true,
         effects: [
-            "트레이너 기능을 바로 쓸 수 없어요.",
-            "발급한 초대와 트레이너로 맺은 연결, 공유가 끝나요.",
-            "회원 계정은 그대로 이용할 수 있어요.",
+            "트레이너 기능을 바로 쓸 수 없고, 발급한 초대도 끝나요.",
+            ROLE_CHANGE_ENDS,
         ],
         reasons: [],
     },
@@ -181,12 +184,10 @@ export const DECISION: Record<DecisionKind, DecisionCopy> = {
 
 const ADMIN_LOSS = "계정 관리 화면과 관리자 기능을 바로 쓸 수 없어요."
 const EFFECTS_FROM_ADMIN: Partial<Record<DecisionKind, string[]>> = {
-    grant: [
-        ADMIN_LOSS,
-        "트레이너 기능을 쓸 수 있게 돼요.",
-        "바꾼 뒤 이 화면에서 회원 정원을 저장해야 트레이너가 회원을 승인할 수 있어요.",
-    ],
-    demote: [ADMIN_LOSS, "회원 계정은 그대로 이용할 수 있어요."],
+    grant: [ADMIN_LOSS, "트레이너 기능을 쓸 수 있게 돼요.", ROLE_CHANGE_ENDS, TRAINER_CAPACITY],
+    demote: [ADMIN_LOSS, ROLE_CHANGE_ENDS],
+    suspend: ["복구해도 관리자 역할은 돌아오지 않고 일반 회원이 돼요.", ...DECISION.suspend.effects],
+    restore: ["관리자 역할은 돌아오지 않고 일반 회원으로 복구돼요.", ...DECISION.restore.effects],
 }
 
 /** What the decision does to an account that has the role `from` now. */
@@ -215,6 +216,18 @@ export function availableActions(actor: Actor, target: Target): DecisionKind[] {
     if (status === "BANNED") return ["restore"]
     if (status !== "ACTIVE") return []
     return [...(actor.owner ? ROLE_ACTIONS.filter((kind) => TARGET_ROLE[kind] !== role) : []), "suspend"]
+}
+
+/** What restoring does with the trainer role: the owner chooses, it always comes back, or no trainer is involved. */
+export type TrainerRestore = "choice" | "always" | "none"
+
+/**
+ * Without an explicit yes the server turns a restored trainer into a member. That is a role change, so only the owner may
+ * leave it out. A restored ADMIN always becomes a member.
+ */
+export function trainerRestore(actor: Actor, { role, trainerStatus }: Pick<AccountSummary, "role" | "trainerStatus">): TrainerRestore {
+    if (role === "ADMIN" || (role !== "TRAINER" && trainerStatus !== "SUSPENDED")) return "none"
+    return actor.owner ? "choice" : "always"
 }
 
 /** Why something is not offered. Null when nothing needs explaining. */
@@ -265,6 +278,9 @@ export const canEditCapacity = ({ role, status, trainerStatus }: AccountState): 
 
 // ---- Forms ----
 
+/** Statuses the server can filter by. A dormant account still appears in the unfiltered list. */
+export const FILTER_STATUSES = ["ACTIVE", "BANNED"] as const satisfies readonly AccountStatus[]
+
 export interface AccountSearchDraft {
     queryType: "EMAIL_EXACT" | "NICKNAME_PREFIX"
     query: string
@@ -287,6 +303,15 @@ export function buildAccountSearch(draft: AccountSearchDraft): { search: Account
             ...(draft.status ? { status: draft.status } : {}),
         },
     }
+}
+
+/** What the list on screen is limited to. A searched email is not written out again. */
+export function searchConditions({ queryType, query, role, status }: AccountSearch): string[] {
+    return [
+        ...(query ? [queryType === "EMAIL_EXACT" ? "입력한 이메일" : `닉네임 "${query}"`] : []),
+        ...(role ? [ROLE_LABEL[role]] : []),
+        ...(status ? [ACCOUNT_STATUS_LABEL[status]] : []),
+    ]
 }
 
 export interface AuditFilterDraft {

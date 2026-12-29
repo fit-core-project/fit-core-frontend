@@ -74,7 +74,7 @@ describe("DecisionSheet", () => {
     })
 
     it("does not restore the trainer status unless asked", () => {
-        const html = render({ kind: "restore", currentRole: "MEMBER", targetLabel: "곰", offerTrainerRestore: true })
+        const html = render({ kind: "restore", currentRole: "MEMBER", targetLabel: "곰", trainerRestore: "choice" })
         expect(html).toContain("트레이너 자격도 함께 복구")
         expect(html).not.toContain('checked=""')
     })

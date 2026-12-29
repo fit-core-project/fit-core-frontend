@@ -4,6 +4,7 @@ import {
     DECISION,
     EMPTY_AUDIT_FILTER,
     EMPTY_SEARCH,
+    ROLE_ACTIONS,
     actionsNote,
     availableActions,
     buildAccountSearch,
@@ -13,7 +14,9 @@ import {
     failureMessage,
     formatDateTime,
     labelOf,
+    searchConditions,
     stateLabel,
+    trainerRestore,
     writeFailureMessage,
 } from "@/app/admin/accounts/_lib/trainerAdminModel"
 
@@ -74,6 +77,46 @@ describe("decisionEffects", () => {
             expect(decisionEffects(kind, "ADMIN")[0]).toContain("관리자 기능을 바로 쓸 수 없어요")
             expect(decisionEffects(kind, "MEMBER")).toBe(DECISION[kind].effects)
         }
+    })
+
+    it("warns before every role change that the login, consents, links and sharing end", () => {
+        for (const from of ["MEMBER", "TRAINER", "ADMIN", "UNKNOWN"] as const) {
+            for (const kind of ROLE_ACTIONS) expect(decisionEffects(kind, from).join(" ")).toMatch(/로그아웃되고 기존 동의, 연결, 공유가 모두 끝나요/)
+        }
+    })
+})
+
+describe("suspending and restoring an admin", () => {
+    it("says both times that the admin role does not come back", () => {
+        for (const kind of ["suspend", "restore"] as const) {
+            expect(decisionEffects(kind, "ADMIN")[0]).toMatch(/관리자 역할은 돌아오지 않고 일반 회원/)
+            expect(decisionEffects(kind, "ADMIN").slice(1)).toEqual(DECISION[kind].effects)
+            expect(decisionEffects(kind, "TRAINER")).toBe(DECISION[kind].effects)
+        }
+    })
+})
+
+describe("trainerRestore", () => {
+    it("lets only the owner leave the trainer role out, and never offers it for an admin", () => {
+        const trainers = [
+            { role: "TRAINER", trainerStatus: "SUSPENDED" },
+            { role: "TRAINER", trainerStatus: null },
+            { role: "MEMBER", trainerStatus: "SUSPENDED" },
+        ] as const
+        for (const account of trainers) {
+            expect(trainerRestore(OWNER, account)).toBe("choice")
+            expect(trainerRestore(ADMIN, account)).toBe("always")
+        }
+        expect(trainerRestore(OWNER, { role: "MEMBER", trainerStatus: null })).toBe("none")
+        expect(trainerRestore(OWNER, { role: "ADMIN", trainerStatus: "SUSPENDED" })).toBe("none")
+    })
+})
+
+describe("searchConditions", () => {
+    it("names what limits the list, without repeating an email", () => {
+        expect(searchConditions({ page: 2 })).toEqual([])
+        expect(searchConditions({ page: 0, queryType: "NICKNAME_PREFIX", query: "곰", role: "ADMIN", status: "BANNED" })).toEqual(['닉네임 "곰"', "관리자", "정지"])
+        expect(searchConditions({ page: 0, queryType: "EMAIL_EXACT", query: "bear@example.invalid" }).join()).not.toContain("bear")
     })
 })
 

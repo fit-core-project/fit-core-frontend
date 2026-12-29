@@ -18,7 +18,7 @@ const AI_USAGE: RoleLink = { href: "/ai-budget", label: "AI 이용 횟수" }
 export function roleLinks({ role }: Pick<TrainerMe, "role">): RoleLink[] {
     if (role === "ADMIN") {
         return [
-            { href: "/admin/accounts", label: "계정 관리" },
+            { href: "/admin/accounts", label: "회원·계정 관리" },
             { href: "/privacy/trainer/reports", label: "AI 품질 보고서" },
             AI_USAGE,
         ]

@@ -24,6 +24,7 @@ import {
     formatDateTime,
     isRoleAction,
     labelOf,
+    trainerRestore,
     type Actor,
     type DecisionKind,
 } from "../_lib/trainerAdminModel"
@@ -85,7 +86,7 @@ export default function AccountDetail({ summary, onBack }: AccountDetailProps) {
             kind,
             targetLabel: `${accountName(account)} (${account.maskedEmail ?? "이메일 비공개"})`,
             currentRole: account.role,
-            offerTrainerRestore: kind === "restore" && account.trainerStatus === "SUSPENDED",
+            trainerRestore: kind === "restore" ? trainerRestore(actor, account) : undefined,
             submit: async (input) => {
                 try {
                     const result = await send(account, kind, input)
@@ -132,6 +133,9 @@ export default function AccountDetail({ summary, onBack }: AccountDetailProps) {
                     )}
 
                     <Section title="연결 현황">
+                        <p className="text-body-sm text-ink-2">
+                            관리자가 트레이너와 회원을 직접 연결할 수는 없어요. 회원이 신청하고 트레이너가 승인하면 연결돼요.
+                        </p>
                         {shown.links ? (
                             <>
                                 <p className="text-body-sm text-ink-2">공유는 개수만 보여요. 공유한 기록의 종류와 내용은 볼 수 없어요.</p>

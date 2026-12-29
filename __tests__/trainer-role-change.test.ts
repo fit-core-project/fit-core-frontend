@@ -29,11 +29,16 @@ vi.mock("next/navigation", () => ({
     },
 }))
 vi.mock("lucide-react", () => ({ ArrowLeft: () => null }))
-// React DOM needs a real <select>. The filters are covered by trainer-admin-model.test.ts.
-vi.mock("@/app/admin/accounts/_components/parts", async (original) => ({
-    ...(await original<typeof import("@/app/admin/accounts/_components/parts")>()),
-    SelectField: () => null,
-}))
+// React DOM needs a real <select>, so this one is a button that picks the first option.
+vi.mock("@/app/admin/accounts/_components/parts", async (original) => {
+    const react = await import("react")
+    type Props = { label: string; options: { value: string }[]; onChange: (value: string) => void }
+    return {
+        ...(await original<typeof import("@/app/admin/accounts/_components/parts")>()),
+        SelectField: ({ label, options, onChange }: Props) =>
+            react.createElement("button", { type: "button", "aria-label": label, onClick: () => onChange(options[0].value) }),
+    }
+})
 vi.mock("@/components/ui", async () => {
     const react = await import("react")
     const h = react.createElement as unknown as (tag: string, props: object | null, ...children: unknown[]) => ReactElement
@@ -51,6 +56,7 @@ vi.mock("@/components/ui", async () => {
         Tag: box("span"),
         ButtonLink: box("a"),
         Button: (props: Props) => h("button", { type: "button", ...plain(props), disabled: Boolean(props.disabled || props.loading) }),
+        ToggleChip: ({ pressed, ...props }: Props) => h("button", { type: "button", "aria-pressed": pressed, ...props }),
         Notice: ({ title, children }: Props) => h("div", null, title as string, children),
         EmptyState: ({ title, body, action }: Props) => h("div", null, title as string, body as string, action as ReactNode),
         Section: ({ title, action, children }: Props) => h("section", null, h("h2", null, title as string), action as ReactNode, children),
@@ -154,6 +160,135 @@ async function confirmChange(to: Role) {
     await tick()
     await pressIn(CHANGE[to].confirm)
 }
+
+describe("finding an account", () => {
+    const SEARCH_URL = "/api/admin/accounts/search"
+    const lastSearch = () => http.post.mock.calls.filter(([url]) => url === SEARCH_URL).at(-1)?.[1]
+    const searches = () => http.post.mock.calls.filter(([url]) => url === SEARCH_URL).length
+    const group = (name: string) => walk(page.body).find((el) => el.getAttribute("role") === "group" && nameOf(el) === name)!
+    const chosen = (name: string) => buttonsIn(group(name)).filter((el) => el.getAttribute("aria-pressed") === "true").map(nameOf)
+
+    beforeEach(() => {
+        http.post.mockImplementation(async (url: string, body: { page: number }) => {
+            if (url === SEARCH_URL) return { content: [server.account], number: body.page, totalPages: 3, totalElements: 41 }
+            throw new Error(`unexpected POST ${url}`)
+        })
+    })
+
+    it("lists every account at once, without a search", async () => {
+        await openAdmin()
+        expect(searches()).toBe(1)
+        expect(lastSearch()).toStrictEqual({ page: 0, size: 20 })
+        expect(text()).toContain("총 41건")
+        expect(text()).toContain("전체 계정")
+        expect(names()).toContain(OPEN)
+        expect([chosen("역할 필터"), chosen("상태 필터")]).toEqual([["전체"], ["전체"]])
+    })
+
+    it("applies a role and a status on press, from the first page, next to the text searched for", async () => {
+        await openAdmin()
+        await type("검색어", "운동")
+        await press("검색")
+        await press("다음")
+        expect(lastSearch()).toMatchObject({ page: 1 })
+
+        // Not searched for yet, so the filter must not send it.
+        await type("검색어", "운동하")
+        await press("트레이너", group("역할 필터"))
+        expect(lastSearch()).toStrictEqual({ queryType: "NICKNAME_PREFIX", query: "운동", role: "TRAINER", page: 0, size: 20 })
+        await press("정지", group("상태 필터"))
+        expect(lastSearch()).toStrictEqual({ queryType: "NICKNAME_PREFIX", query: "운동", role: "TRAINER", status: "BANNED", page: 0, size: 20 })
+        expect([chosen("역할 필터"), chosen("상태 필터")]).toEqual([["트레이너"], ["정지"]])
+        expect(text()).toContain('조건: 닉네임 "운동", 트레이너, 정지')
+
+        // A search keeps the filters.
+        await press("검색")
+        expect(lastSearch()).toStrictEqual({ queryType: "NICKNAME_PREFIX", query: "운동하", role: "TRAINER", status: "BANNED", page: 0, size: 20 })
+        await press("전체", group("역할 필터"))
+        expect(lastSearch()).toStrictEqual({ queryType: "NICKNAME_PREFIX", query: "운동하", status: "BANNED", page: 0, size: 20 })
+
+        await press("초기화")
+        expect(lastSearch()).toStrictEqual({ page: 0, size: 20 })
+        expect(text()).toContain("전체 계정")
+    })
+
+    it("offers only the statuses the server filters by, and asks nothing for the current choice", async () => {
+        await openAdmin()
+        expect(buttonsIn(group("상태 필터")).map(nameOf)).toEqual(["전체", "이용 중", "정지"])
+        await press("전체", group("상태 필터"))
+        expect(searches()).toBe(1)
+    })
+
+    it("changes nothing while looking around", async () => {
+        await openAdmin()
+        await press("관리자", group("역할 필터"))
+        await press(OPEN)
+        await press("계정 정지")
+        await pressIn("닫기")
+        await press("계정 목록")
+        expect(http.post.mock.calls.every(([url]) => url === SEARCH_URL)).toBe(true)
+        expect(http.put).not.toHaveBeenCalled()
+        expect(chosen("역할 필터")).toEqual(["관리자"])
+    })
+})
+
+describe("restoring an account", () => {
+    const RESTORE_URL = `${ACCOUNT_URL}/restore`
+    const KEEP = "트레이너 자격도 함께 복구"
+    const restores = () => http.post.mock.calls.filter(([url]) => url === RESTORE_URL)
+
+    /** As the contract says: only `restoreTrainer: true` keeps a trainer, and everyone else comes back as a member. */
+    function ban(role: Role) {
+        setRole(role)
+        server.account = { ...server.account, status: "BANNED", trainerStatus: null }
+        const others = http.post.getMockImplementation()!
+        http.post.mockImplementation(async (url: string, body: { role: Role; restoreTrainer: boolean }) => {
+            if (url !== RESTORE_URL) return others(url, body)
+            setRole(role === "TRAINER" && body.restoreTrainer ? "TRAINER" : "MEMBER")
+            server.account = { ...server.account, status: "ACTIVE" }
+            return { ...server.account, changed: true }
+        })
+    }
+    async function restore(choose?: () => Promise<void>) {
+        await openDetail()
+        await press("계정 복구")
+        await press("사유")
+        await choose?.()
+        await pressIn("복구")
+    }
+
+    it.each([false, true])("lets the owner choose what a trainer comes back as (%s)", async (keep) => {
+        ban("TRAINER")
+        await restore(async () => {
+            expect(dialog()).toContain(KEEP)
+            expect(dialog()).toContain("선택하지 않으면 일반 회원으로 복구돼요")
+            expect(checkbox().checked).toBe(false)
+            if (keep) await tick()
+        })
+        expect(restores()).toEqual([[RESTORE_URL, { reasonCode: "OWNER_REQUEST", restoreTrainer: keep }]])
+        expect(text()).toContain("계정을 복구했어요")
+        expect(text().includes("회원 정원")).toBe(keep)
+    })
+
+    it("always keeps the trainer role for an admin who is not the owner, who may not take it away", async () => {
+        server.me = { role: "ADMIN", owner: false }
+        ban("TRAINER")
+        await restore(async () => {
+            expect(dialog()).not.toContain(KEEP)
+            expect(dialog()).toContain("트레이너 역할을 유지한 채 복구돼요")
+        })
+        expect(restores()).toEqual([[RESTORE_URL, { reasonCode: "OWNER_REQUEST", restoreTrainer: true }]])
+    })
+
+    it("tells the owner first that an admin comes back as a member", async () => {
+        ban("ADMIN")
+        await restore(async () => {
+            expect(dialog()).toContain("관리자 역할은 돌아오지 않고 일반 회원으로 복구돼요")
+            expect(dialog()).not.toContain(KEEP)
+        })
+        expect(restores()).toEqual([[RESTORE_URL, { reasonCode: "OWNER_REQUEST", restoreTrainer: false }]])
+    })
+})
 
 describe("changing a role", () => {
     it("goes from search to detail to confirmation, then shows what the server has now", async () => {

@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation"
 import { cx } from "@/components/ui"
 
 const SECTIONS = [
-    { href: "/admin/accounts", label: "계정과 역할" },
+    { href: "/admin/accounts", label: "계정 목록" },
     { href: "/admin/accounts/audit", label: "관리 이력" },
 ]
 

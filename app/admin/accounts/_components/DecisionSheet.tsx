@@ -24,6 +24,7 @@ import {
     labelOf,
     toOptions,
     type DecisionKind,
+    type TrainerRestore,
 } from "../_lib/trainerAdminModel"
 import { CheckboxField, SelectField, type Outcome } from "./parts"
 
@@ -39,8 +40,8 @@ export interface Decision {
     targetLabel: string
     /** The target's role before the decision. */
     currentRole: AccountSummary["role"]
-    /** Offer to give the trainer status back. Only for restoring an account whose trainer status is SUSPENDED. */
-    offerTrainerRestore?: boolean
+    /** Only for a restore: whether the trainer role comes back, and who decides that. */
+    trainerRestore?: TrainerRestore
     submit: (input: DecisionInput) => Promise<ActionResult>
 }
 
@@ -64,7 +65,7 @@ export function DecisionSheet({ decision, open, onClose, onSettled }: DecisionSh
     const [reasonMissing, setReasonMissing] = useState(false)
     const [acknowledged, setAcknowledged] = useState(false)
     const [acknowledgementMissing, setAcknowledgementMissing] = useState(false)
-    const [restoreTrainer, setRestoreTrainer] = useState(false)
+    const [restoreTrainer, setRestoreTrainer] = useState(decision.trainerRestore === "always")
     const [pending, setPending] = useState(false)
     const [failure, setFailure] = useState<TrainerAdminError | null>(null)
     const failureText = failure && decisionFailureMessage(kind, failure)
@@ -162,10 +163,13 @@ export function DecisionSheet({ decision, open, onClose, onSettled }: DecisionSh
                         }}
                     />
                 )}
-                {decision.offerTrainerRestore && (
+                {decision.trainerRestore === "always" && (
+                    <p className="text-body-sm text-ink">트레이너 역할을 유지한 채 복구돼요. 일반 회원으로 바꾸는 것은 소유자만 할 수 있어요.</p>
+                )}
+                {decision.trainerRestore === "choice" && (
                     <CheckboxField
                         label="트레이너 자격도 함께 복구"
-                        hint="선택하지 않으면 트레이너 자격은 취소돼요."
+                        hint="선택하지 않으면 일반 회원으로 복구돼요."
                         checked={restoreTrainer}
                         disabled={pending}
                         onChange={setRestoreTrainer}
