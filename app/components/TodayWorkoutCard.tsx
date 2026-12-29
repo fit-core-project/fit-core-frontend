@@ -147,10 +147,11 @@ export default function TodayWorkoutCard() {
     const handleCreateManualRoutine = async () => {
         if (isCreatingManualRoutine) return
         setIsCreatingManualRoutine(true)
-        clearProgramContext()
         try {
             const draft = await routineApiClient.createManualDraft("새 루틴")
             writeActiveRoutine(draft, { finalId: null })
+            // Only now: after a failure the previous routine is still active and still belongs to its program.
+            clearProgramContext()
             router.push("/routine/draft?mode=manual")
         } catch {
             toast.error("루틴을 만들지 못했어요.")

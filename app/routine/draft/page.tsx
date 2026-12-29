@@ -21,7 +21,7 @@ import { CSS } from "@dnd-kit/utilities"
 import { RoutineDraft, RoutineBlock, SetPrescription } from "@/types/routine"
 import { useSettingsStore } from "@/store/settingsStore"
 import { getExerciseCatalog, getRecentRecord } from "@/services/exerciseService"
-import { ExerciseCatalogItem } from "@/services/mockDataFactory"
+import { ExerciseCatalogItem, RecentRecord } from "@/services/mockDataFactory"
 import routineApiClient from "@/lib/api/routine/routineApiClient"
 import { requestOutcome } from "@/utils/requestOutcome"
 import { generateEditSummary } from "@/utils/routineDiff"
@@ -32,7 +32,8 @@ import { equipmentLabel, fallbackReasonLabel, muscleLabel, routineOriginLabel } 
 import { lineForRoutine, ROUTE_LINE_COLOR_VAR, type RouteLine } from "@/utils/routeLine"
 import { Button, ButtonLink, cx, EmptyState, LineBadge, Notice, RouteStrip, Sheet, Skeleton, StationRow, Tag } from "@/components/ui"
 import { isBodyweightSet } from "@/utils/workoutSets"
-import { DRAFT_INVALID_MESSAGE, DRAFT_WEIGHT_MAX_KG, draftInvalidReason, formatWeight, isRetiredDemoDraft, kgToDisplay, parseSetInput, type SetField, type WeightUnit } from "./draftEditing"
+import { clearPlayerProgress, OVERWRITE_CONFIRM_COPY, readUnfinishedWorkout, type UnfinishedWorkout } from "@/utils/activeWorkout"
+import { DRAFT_INVALID_MESSAGE, DRAFT_WEIGHT_MAX_KG, draftInvalidReason, formatWeight, inOrder, isRetiredDemoDraft, kgToDisplay, parseSetInput, type SetField, type WeightUnit, withExercise } from "./draftEditing"
 
 // Korean search words → SSOT muscle slugs, matched with includes() against the catalog primaryMuscle.
 const MUSCLE_KR: Record<string, string[]> = {
@@ -95,22 +96,6 @@ const UNANSWERED_FINALIZE_KEY = "fitcore_unanswered_finalize"
 const FINALIZE_UNKNOWN = "저장됐는지 확인하지 못했어요. 다시 누르면 저장한 루틴을 먼저 확인하고, 없을 때만 다시 저장해요."
 const FINALIZE_UNCHECKED = "저장한 루틴을 불러오지 못해 다시 보내지 않았어요. 인터넷 연결을 확인하고 다시 눌러 주세요."
 
-// Fetch recent record for exerciseId and apply default weight/reps to all sets.
-async function applyRecentRecordDefaults(block: RoutineBlock, exerciseId: string): Promise<RoutineBlock> {
-    const record = await getRecentRecord(exerciseId)
-    if (!record) return block
-    const weight = record.defaultWeight > 0 ? record.defaultWeight : null
-    return {
-        ...block,
-        prescription: block.prescription.map((s) => ({
-            ...s,
-            targetWeightKg: weight,
-            targetReps: record.defaultReps,
-        })),
-    }
-}
-
-
 export default function RoutineReviewPage() {
     const router = useRouter()
     const [draft, setDraft] = useState<RoutineDraft | null>(null)
@@ -135,6 +120,10 @@ export default function RoutineReviewPage() {
     const [swapBlockId, setSwapBlockId] = useState<string | null>(null)
     const [swapQuery, setSwapQuery] = useState("")
     const [swapLoading, setSwapLoading] = useState(false)
+    /** Goes up with every pick and when the picker closes, so the answer to an abandoned pick changes nothing. */
+    const swapRequestRef = useRef(0)
+    /** A save waiting for the member to agree to drop the workout they left unfinished. */
+    const [pendingFinalize, setPendingFinalize] = useState<{ start: boolean; workout: UnfinishedWorkout } | null>(null)
     const [editingBlockId, setEditingBlockId] = useState<string | null>(null)
     const [backConfirmOpen, setBackConfirmOpen] = useState(false)
     const [pendingDeleteBlockId, setPendingDeleteBlockId] = useState<string | null>(null)
@@ -280,6 +269,8 @@ export default function RoutineReviewPage() {
                 return { ...prev, routineBlocks: prev.routineBlocks.filter((b) => b.clientBlockId !== blockId) }
             })
         }
+        swapRequestRef.current += 1
+        setSwapLoading(false)
         setSwapBlockId(null)
         setSwapQuery("")
     }
@@ -304,48 +295,41 @@ export default function RoutineReviewPage() {
 
     // 3. Exercise replacement with recent-record auto-fill (all sets)
     const replaceExercise = async (blockId: string, item: ExerciseCatalogItem) => {
-        if (!draft) return
+        const request = ++swapRequestRef.current
         setSwapLoading(true)
+        let record: RecentRecord | null
         try {
-            const currentBlock = draft.routineBlocks.find((b) => b.clientBlockId === blockId)
-            if (!currentBlock) return
-
-            const baseBlock: RoutineBlock = {
-                ...currentBlock,
-                exerciseId: item.id,
-                exerciseName: item.nameKr,
-                exerciseRationale: `${muscleLabel(item.primaryMuscle)} 주동근 운동 (${equipmentLabel(item.equipment)})`,
-            }
-            let enrichedBlock: RoutineBlock
-            try {
-                enrichedBlock = await applyRecentRecordDefaults(baseBlock, item.id)
-            } catch (err) {
-                // Keep the previous exercise; a newly added empty block is removed by the close path.
-                console.error("[draft] recent record failed:", err)
-                handleCloseSwapModal()
-                setToastMessage("최근 기록을 불러오지 못해 운동을 바꾸지 못했어요. 다시 시도하세요.")
-                return
-            }
-
-            setDraft((prev) => {
-                if (!prev) return prev
-                return {
-                    ...prev,
-                    routineBlocks: prev.routineBlocks.map((b) => (b.clientBlockId !== blockId ? b : enrichedBlock)),
-                }
-            })
-            setSwapBlockId(null)
-            setSwapQuery("")
-        } finally {
-            setSwapLoading(false)
+            record = await getRecentRecord(item.id)
+        } catch (err) {
+            if (request !== swapRequestRef.current) return
+            // Keep the previous exercise; a newly added empty block is removed by the close path.
+            console.error("[draft] recent record failed:", err)
+            handleCloseSwapModal()
+            setToastMessage("최근 기록을 불러오지 못해 운동을 바꾸지 못했어요. 다시 시도하세요.")
+            return
         }
+        // The picker was closed, or another exercise was picked, while the record was on its way.
+        if (request !== swapRequestRef.current) return
+
+        setDraft((prev) =>
+            prev
+                ? { ...prev, routineBlocks: prev.routineBlocks.map((b) => (b.clientBlockId === blockId ? withExercise(b, item, record) : b)) }
+                : prev
+        )
+        setSwapBlockId(null)
+        setSwapQuery("")
+        setSwapLoading(false)
     }
 
     // Derived state
 
+    const isModified = useMemo(
+        () => JSON.stringify(draft?.routineBlocks) !== JSON.stringify(initialDraftRef.current?.routineBlocks),
+        [draft]
+    )
+
     const totalTime = useMemo(() => {
         if (!draft || !initialDraftRef.current) return 0
-        const isModified = JSON.stringify(draft.routineBlocks) !== JSON.stringify(initialDraftRef.current.routineBlocks)
         if (!isModified) return initialDraftRef.current.totalEstimatedTime
         const warmupSec = 5 * 60
         const transitionSec = Math.max(0, draft.routineBlocks.length - 1) * 120
@@ -359,7 +343,7 @@ export default function RoutineReviewPage() {
             return acc + workSec + restSec
         }, 0)
         return Math.ceil((warmupSec + transitionSec + workAndRestSec) / 60)
-    }, [draft])
+    }, [draft, isModified])
 
     // Validation: gate finalize on zero exercises, an unpicked exercise, or any set out of bounds (every mode).
     const invalidReason = useMemo(() => (draft ? draftInvalidReason(draft.routineBlocks) : "noExercises"), [draft])
@@ -414,21 +398,33 @@ export default function RoutineReviewPage() {
     }, [finalizeStatus, goHomeAfterSave])
 
     // Both paths share the same hidden write. Direct starts skip the save-only confirmation.
-    const handleFinalize = async (start: boolean) => {
+    const handleFinalize = async (start: boolean, replaceWorkout = false) => {
         if (!draft || finalizingRef.current || finalizeStatus === "loading" || finalizeStatus === "finalized") return
+        // "나중에 이어서 하기" in the player leads back here. Its checked sets belong to the routine as it was started.
+        const workout = readUnfinishedWorkout()
+        if (workout && !replaceWorkout) {
+            setPendingFinalize({ start, workout })
+            return
+        }
+        setPendingFinalize(null)
+        // Only from here on: the question above returns early and must not leave this locked.
         finalizingRef.current = true
         postSaveNavigationRef.current = false
         setFinalizeStatus("loading")
 
-        localStorage.setItem("fitcore_active_routine", JSON.stringify(draft))
+        // The player reports this time as the planned one; a hand-made routine has no estimate of its own.
+        const finalDraft: RoutineDraft = { ...draft, totalEstimatedTime: totalTime, routineBlocks: inOrder(draft.routineBlocks) }
+        const store = () => localStorage.setItem("fitcore_active_routine", JSON.stringify(finalDraft))
+        // Before the request, so the edits survive a new login. An unfinished workout stays until its replacement is saved.
+        if (!workout) store()
 
         const userEditSummary = generateEditSummary(
             initialDraftRef.current?.routineBlocks ?? [],
-            draft.routineBlocks
+            finalDraft.routineBlocks
         )
         const acceptedWithoutEdits = userEditSummary.length === 0
 
-        const cleanRoutineBlocks = draft.routineBlocks.map((block) => {
+        const cleanRoutineBlocks = finalDraft.routineBlocks.map((block) => {
             const publicBlock = { ...block }
             delete publicBlock.clientBlockId
             return publicBlock
@@ -452,8 +448,11 @@ export default function RoutineReviewPage() {
                 sent = true
                 finalId = await routineApiClient.finalize(draft.routineDraftId, payload)
             }
+            if (workout) store()
             localStorage.removeItem(UNANSWERED_FINALIZE_KEY)
             localStorage.setItem("fitcore_routine_final_id", finalId)
+            // Sets are remembered by their place in the list, so old ones would count for whatever stands there now.
+            clearPlayerProgress()
             if (start) startSavedRoutine()
             else setFinalizeStatus("finalized")
         } catch (err) {
@@ -461,7 +460,8 @@ export default function RoutineReviewPage() {
             const refused = sent && requestOutcome(err) === "refused"
             // A refused resend does not tell what became of the unanswered request before it.
             if (refused && !unanswered) localStorage.removeItem(UNANSWERED_FINALIZE_KEY)
-            localStorage.removeItem("fitcore_routine_final_id")
+            // The final id still names the unfinished workout when nothing replaced it.
+            if (!workout) localStorage.removeItem("fitcore_routine_final_id")
             setFinalizeError(refused ? "저장하지 못했어요. 다시 시도하세요." : sent ? FINALIZE_UNKNOWN : FINALIZE_UNCHECKED)
             setFinalizeStatus("failed")
         } finally {
@@ -691,6 +691,34 @@ export default function RoutineReviewPage() {
             </Sheet>
 
             <Sheet
+                open={pendingFinalize !== null}
+                onClose={() => setPendingFinalize(null)}
+                title={OVERWRITE_CONFIRM_COPY.title}
+                description={
+                    pendingFinalize?.start === false
+                        ? "편집한 루틴을 저장하면 진행 중인 운동 기록이 사라져요."
+                        : OVERWRITE_CONFIRM_COPY.description
+                }
+                footer={
+                    <div className="grid grid-cols-2 gap-2">
+                        <Button variant="primary" size="lg" onClick={startSavedRoutine}>
+                            {OVERWRITE_CONFIRM_COPY.resume}
+                        </Button>
+                        <Button variant="secondary" size="lg" onClick={() => pendingFinalize && void handleFinalize(pendingFinalize.start, true)}>
+                            {pendingFinalize?.start === false ? "새로 저장" : OVERWRITE_CONFIRM_COPY.replace}
+                        </Button>
+                    </div>
+                }
+            >
+                {pendingFinalize && (
+                    <p className="text-body-sm text-ink-2 tabular-nums">
+                        {pendingFinalize.workout.title} · {pendingFinalize.workout.doneSets} / {pendingFinalize.workout.totalSets} 세트 완료
+                    </p>
+                )}
+                {isModified && <p className="mt-1 text-body-sm text-ink-2">이어서 하면 방금 편집한 내용은 저장되지 않아요.</p>}
+            </Sheet>
+
+            <Sheet
                 open={backConfirmOpen}
                 onClose={() => setBackConfirmOpen(false)}
                 title="편집을 그만둘까요?"
@@ -728,7 +756,7 @@ export default function RoutineReviewPage() {
                 <p className="text-body-sm text-ink-2">저장하기 전에는 뒤로 가서 편집을 그만두면 원래 루틴으로 돌아가요.</p>
             </Sheet>
 
-            <Sheet open={swapBlockId !== null} onClose={handleCloseSwapModal} title="다른 운동으로 교체" description="이름이나 부위로 찾을 수 있어요.">
+            <Sheet open={swapBlockId !== null} onClose={handleCloseSwapModal} title={swapBlock && !swapBlock.exerciseId ? "운동 추가" : "다른 운동으로 교체"} description="이름이나 부위로 찾을 수 있어요.">
                 <div className="relative mb-3">
                     <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-3" aria-hidden />
                     <input

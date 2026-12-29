@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Minus, Plus } from "lucide-react"
 import { toast } from "sonner"
 import profileApiClient from "@/lib/api/profile/profileApiClient"
@@ -16,6 +16,8 @@ const EXP_OPTIONS = [
 ] as const
 
 const EQUIPMENTS = ["BARBELL", "DUMBBELL", "MACHINE", "CABLE", "BODYWEIGHT"] as const
+
+const DEFAULT_DAYS = 3
 
 const STEPPER_CLS =
     "inline-flex size-11 items-center justify-center rounded-control border border-rail bg-ground text-ink hover:bg-surface disabled:cursor-not-allowed disabled:opacity-40"
@@ -35,15 +37,39 @@ function FieldLabel({ id, children }: { id: string; children: React.ReactNode })
 export default function StepWorkout({ onNext }: Props) {
     const [goalType, setGoalType] = useState("")
     const [experienceLevel, setExperienceLevel] = useState("")
-    const [equipmentAccess, setEquipmentAccess] = useState<string[]>([])
-    const [trainingDaysPerWeek, setTrainingDaysPerWeek] = useState(3)
+    // null until the member or the saved profile sets it, so a late answer never replaces a choice.
+    const [chosenEquipment, setChosenEquipment] = useState<string[] | null>(null)
+    const [chosenDays, setChosenDays] = useState<number | null>(null)
     const [saving, setSaving] = useState(false)
+    const equipmentAccess = chosenEquipment ?? []
+    const trainingDaysPerWeek = chosenDays ?? DEFAULT_DAYS
+
+    // After a refresh the setup starts at the first step again; what was saved on this one comes back.
+    useEffect(() => {
+        let cancelled = false
+        profileApiClient
+            .getMe()
+            .then((profile) => {
+                if (cancelled) return
+                const { goalType: goal, experienceLevel: experience, equipmentAccess: equipment, trainingDaysPerWeek: days } = profile
+                if (goal) setGoalType((current) => current || goal)
+                if (experience) setExperienceLevel((current) => current || experience)
+                if (equipment?.length) setChosenEquipment((current) => current ?? equipment)
+                if (days >= 1 && days <= 7) setChosenDays((current) => current ?? days)
+            })
+            .catch(() => {})
+        return () => {
+            cancelled = true
+        }
+    }, [])
 
     const toggleEquipment = (value: string) => {
-        setEquipmentAccess((prev) =>
-            prev.includes(value) ? prev.filter((e) => e !== value) : [...prev, value]
+        setChosenEquipment((prev) =>
+            prev?.includes(value) ? prev.filter((e) => e !== value) : [...(prev ?? []), value]
         )
     }
+
+    const changeDays = (step: 1 | -1) => setChosenDays((prev) => Math.min(7, Math.max(1, (prev ?? DEFAULT_DAYS) + step)))
 
     const canProceed = goalType !== "" && experienceLevel !== "" && equipmentAccess.length > 0 && !saving
 
@@ -123,7 +149,7 @@ export default function StepWorkout({ onNext }: Props) {
                             className={STEPPER_CLS}
                             aria-label="하루 줄이기"
                             disabled={trainingDaysPerWeek <= 1}
-                            onClick={() => setTrainingDaysPerWeek((d) => Math.max(1, d - 1))}
+                            onClick={() => changeDays(-1)}
                         >
                             <Minus className="size-5" aria-hidden />
                         </button>
@@ -135,7 +161,7 @@ export default function StepWorkout({ onNext }: Props) {
                             className={STEPPER_CLS}
                             aria-label="하루 늘리기"
                             disabled={trainingDaysPerWeek >= 7}
-                            onClick={() => setTrainingDaysPerWeek((d) => Math.min(7, d + 1))}
+                            onClick={() => changeDays(1)}
                         >
                             <Plus className="size-5" aria-hidden />
                         </button>

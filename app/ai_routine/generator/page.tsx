@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation"
 import { ArrowLeft, RefreshCw } from "lucide-react"
 import AnatomyModel from "@/app/components/AnatomyModel"
 import { RoutineFormState, WEIGHTED_EQUIPMENT, assembleRoutineRequest } from "@/utils/requestAssembler"
+import { isPresetOn, mergePreferences, type PresetKey, readConditionCheck, splitLabelFor, togglePreset } from "./formState"
 import { isTrainerEnabled } from "@/app/trainer/flag"
 import { getUserPreferences } from "@/services/userDataService"
 import { generateRoutine } from "@/services/aiRoutineService"
@@ -45,33 +46,12 @@ const EQUIPMENTS: readonly Equipment[] = WEIGHTED_EQUIPMENT
 
 const GOALS: RoutineFormState["goal"][] = ["hypertrophy", "strength", "fatLoss", "recomposition", "generalFitness"]
 
-const PRESET_GROUPS = {
-    PUSH: ["chest", "front-deltoids", "triceps"],
-    PULL: ["upper-back", "trapezius", "biceps", "forearm", "back-deltoids"],
-    LEGS: ["quadriceps", "hamstring", "gluteal", "calves", "adductor", "abductors"],
-    CORE: ["abs", "lower-back", "obliques"],
-}
-
-const PRESETS: { key: keyof typeof PRESET_GROUPS; label: string; line: RouteLine }[] = [
+const PRESETS: { key: PresetKey; label: string; line: RouteLine }[] = [
     { key: "PUSH", label: "밀기", line: "push" },
     { key: "PULL", label: "당기기", line: "pull" },
     { key: "LEGS", label: "하체", line: "legs" },
     { key: "CORE", label: "코어", line: "core" },
 ]
-
-const GOAL_MAP: Record<string, RoutineFormState["goal"]> = {
-    strength: "strength",
-    hypertrophy: "hypertrophy",
-    fatLoss: "fatLoss",
-    recomposition: "recomposition",
-    generalFitness: "generalFitness",
-}
-
-const normalizeTimeAvailable = (value: unknown): number => {
-    const parsed = typeof value === "number" ? value : Number(value)
-    if (!Number.isFinite(parsed) || parsed <= 0) return 60
-    return Math.min(120, Math.max(30, Math.round(parsed / 15) * 15))
-}
 
 export default function RoutineGenerator() {
     const router = useRouter()
@@ -104,8 +84,11 @@ export default function RoutineGenerator() {
         readinessLevel: "normal",
     })
 
-    // AnatomyModel용 데이터 상태 (선택된 근육은 1, 아니면 없는 것으로 취급)
-    const [targetModelData, setTargetModelData] = useState<Record<string, number>>({})
+    /** What the member changed here; a later preferences answer must not undo it. */
+    const touchedRef = useRef<Set<string>>(new Set())
+
+    // AnatomyModel용 데이터 (선택된 근육은 1, 아니면 없는 것으로 취급)
+    const targetModelData = useMemo(() => Object.fromEntries(formData.targetMuscles.map((muscle) => [muscle, 1])), [formData.targetMuscles])
 
     const domsSummary = useMemo(() => {
         const count = Object.keys(formData.domsData).length
@@ -113,45 +96,29 @@ export default function RoutineGenerator() {
     }, [formData.domsData])
 
     useEffect(() => {
-        const savedDoms = localStorage.getItem("fitcore_doms_data")
-        const savedPainAreas = localStorage.getItem("fitcore_pain_areas")
-
-        // 1. "undefined" 문자열과 파싱 에러를 막아주는 안전망 함수
-        const safeParse = <T,>(value: string | null, fallback: T): T => {
-            if (!value || value === "undefined") return fallback
-            try {
-                return JSON.parse(value) as T
-            } catch {
-                return fallback
-            }
+        const condition = readConditionCheck(localStorage)
+        if (!condition) {
+            // E.g. back here after a finished workout cleared it. Without the pain areas the AI would plan as if there were none.
+            router.replace("/ai_routine")
+            return
         }
-
-        // 2. 안전망 함수를 통과시켜서 파싱
-        const parsedDoms = safeParse<Record<string, number>>(savedDoms, {})
-        const parsedPainAreas = safeParse<string[]>(savedPainAreas, [])
+        setFormData((prev) => ({ ...prev, ...condition }))
 
         getUserPreferences()
             .then((prefs) => {
-                const hasProfileEquipment = !!(prefs.equipment && prefs.equipment.length > 0)
-                setIsUsingDefaultEquipment(!hasProfileEquipment)
-                setFormData((prev) => ({
-                    ...prev,
-                    domsData: parsedDoms,
-                    painAreas: parsedPainAreas,
-                    timeAvailable: normalizeTimeAvailable(prefs.timeAvailable),
-                    equipment: hasProfileEquipment ? (prefs.equipment as RoutineFormState["equipment"]) : prev.equipment,
-                    goal: GOAL_MAP[prefs.goal] ?? "hypertrophy",
-                }))
+                setIsUsingDefaultEquipment(!prefs.equipment?.length)
+                setFormData((prev) => mergePreferences(prev, prefs, touchedRef.current))
             })
-            .catch(() => {
-                setIsUsingDefaultEquipment(true)
-                setFormData((prev) => ({
-                    ...prev,
-                    domsData: parsedDoms,
-                    painAreas: parsedPainAreas,
-                }))
-            })
+            .catch(() => setIsUsingDefaultEquipment(true))
             .finally(() => setIsPrefsLoading(false))
+    }, [router])
+
+    // The phone's back button leaves without asking. The late result must then not replace the active routine or navigate.
+    useEffect(() => {
+        cancelledRef.current = false
+        return () => {
+            cancelledRef.current = true
+        }
     }, [])
 
     // The browser's back button leaves without the sheet below: a late result must not replace the active routine.
@@ -173,60 +140,17 @@ export default function RoutineGenerator() {
         }
     }, [status])
 
-    const handlePresetClick = (groupKey: keyof typeof PRESET_GROUPS) => {
-        const musclesToAdd = PRESET_GROUPS[groupKey]
-
-        setTargetModelData((prev) => {
-            const newData = { ...prev }
-            musclesToAdd.forEach((m) => {
-                newData[m] = 1
-            })
-            return newData
+    const changeTargets = (change: (targets: string[]) => string[]) =>
+        setFormData((prev) => {
+            const targetMuscles = change(prev.targetMuscles)
+            return { ...prev, targetMuscles, targetSplitLabel: splitLabelFor(targetMuscles, prev.targetSplitLabel) }
         })
 
-        setFormData((prev: RoutineFormState) => {
-            const current = new Set(prev.targetMuscles)
-            musclesToAdd.forEach((m) => current.add(m))
-            return { ...prev, targetMuscles: Array.from(current), targetSplitLabel: groupKey.toLowerCase() }
-        })
-    }
+    const toggleItem = (items: string[], value: string) => (items.includes(value) ? items.filter((item) => item !== value) : [...items, value])
 
-    const handleTargetMuscleClick = (muscleName: string) => {
-        setTargetModelData((prev) => {
-            const newData = { ...prev }
-            if (newData[muscleName]) delete newData[muscleName]
-            else newData[muscleName] = 1
-            return newData
-        })
-
-        setFormData((prev: RoutineFormState) => {
-            const current = prev.targetMuscles
-            if (current.includes(muscleName)) {
-                return { ...prev, targetMuscles: current.filter((m: string) => m !== muscleName) }
-            } else {
-                return {
-                    ...prev,
-                    targetMuscles: [...current, muscleName],
-                    targetSplitLabel: prev.targetSplitLabel ?? "custom",
-                }
-            }
-        })
-    }
-
-    const handleResetClick = () => {
-        setTargetModelData({})
-        setFormData((prev: RoutineFormState) => ({ ...prev, targetMuscles: [], targetSplitLabel: undefined }))
-    }
-
-    const toggleArrayItem = (key: keyof RoutineFormState, value: string) => {
-        setFormData((prev: RoutineFormState) => {
-            const currentArray = prev[key] as string[]
-            if (currentArray.includes(value)) {
-                return { ...prev, [key]: currentArray.filter((item) => item !== value) }
-            } else {
-                return { ...prev, [key]: [...currentArray, value] }
-            }
-        })
+    const toggleEquipment = (value: Equipment) => {
+        touchedRef.current.add(value)
+        setFormData((prev) => ({ ...prev, equipment: toggleItem(prev.equipment, value) }))
     }
 
     const handleClose = () => {
@@ -252,6 +176,7 @@ export default function RoutineGenerator() {
             return
         }
         setOverwriteConfirmOpen(false)
+        setLeaveConfirmOpen(false)
         cancelledRef.current = false
         submittingRef.current = true
         setStatus("loading")
@@ -326,7 +251,7 @@ export default function RoutineGenerator() {
                         action={
                             <Button
                                 variant="ghost"
-                                onClick={handleResetClick}
+                                onClick={() => changeTargets(() => [])}
                                 disabled={!hasTargets}
                                 icon={<RefreshCw className="size-4" aria-hidden />}
                             >
@@ -339,8 +264,8 @@ export default function RoutineGenerator() {
                                 <ToggleChip
                                     key={preset.key}
                                     line={preset.line}
-                                    pressed={PRESET_GROUPS[preset.key].every((m) => formData.targetMuscles.includes(m))}
-                                    onClick={() => handlePresetClick(preset.key)}
+                                    pressed={isPresetOn(preset.key, formData.targetMuscles)}
+                                    onClick={() => changeTargets((targets) => togglePreset(preset.key, targets))}
                                     className="px-1!"
                                 >
                                     {preset.label}
@@ -349,7 +274,7 @@ export default function RoutineGenerator() {
                         </div>
 
                         <Surface tone="sunken">
-                            <AnatomyModel data={targetModelData} onMuscleClick={handleTargetMuscleClick} mode="target" />
+                            <AnatomyModel data={targetModelData} onMuscleClick={(muscle) => changeTargets((targets) => toggleItem(targets, muscle))} mode="target" />
                         </Surface>
 
                         <p className="text-body-sm text-ink-2">
@@ -376,7 +301,10 @@ export default function RoutineGenerator() {
                                 step="15"
                                 value={formData.timeAvailable}
                                 aria-valuetext={`${formData.timeAvailable}분`}
-                                onChange={(e) => setFormData({ ...formData, timeAvailable: parseInt(e.target.value) })}
+                                onChange={(e) => {
+                                    touchedRef.current.add("timeAvailable")
+                                    setFormData({ ...formData, timeAvailable: parseInt(e.target.value) })
+                                }}
                                 className="min-h-11 w-full cursor-pointer accent-brand"
                             />
                             <div className="flex justify-between text-caption text-ink-2" aria-hidden>
@@ -389,7 +317,14 @@ export default function RoutineGenerator() {
                     <Section title="훈련 목표">
                         <div role="group" aria-label="훈련 목표, 하나만 고르기" className="flex flex-wrap gap-2">
                             {GOALS.map((goal) => (
-                                <ToggleChip key={goal} pressed={formData.goal === goal} onClick={() => setFormData({ ...formData, goal })}>
+                                <ToggleChip
+                                    key={goal}
+                                    pressed={formData.goal === goal}
+                                    onClick={() => {
+                                        touchedRef.current.add("goal")
+                                        setFormData({ ...formData, goal })
+                                    }}
+                                >
                                     {goalLabel(goal)}
                                 </ToggleChip>
                             ))}
@@ -411,7 +346,7 @@ export default function RoutineGenerator() {
                                 <ToggleChip
                                     key={value}
                                     pressed={formData.equipment?.includes(value) ?? false}
-                                    onClick={() => toggleArrayItem("equipment", value)}
+                                    onClick={() => toggleEquipment(value)}
                                 >
                                     {equipmentLabel(value)}
                                 </ToggleChip>
@@ -436,8 +371,19 @@ export default function RoutineGenerator() {
             </div>
 
             <div className="sticky bottom-0 z-10 mx-auto mt-auto w-full max-w-xl border-t border-hairline bg-ground pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
-                {!hasTargets && <p className="mb-2 text-caption text-ink-2">운동할 부위를 하나 이상 고르세요.</p>}
-                <Button variant="primary" size="lg" block onClick={handleSubmit} disabled={!hasTargets || !allowed} loading={status === "loading" || status === "success" || status === "fallback"}>
+                {!hasTargets ? (
+                    <p className="mb-2 text-caption text-ink-2">운동할 부위를 하나 이상 고르세요.</p>
+                ) : (
+                    isPrefsLoading && <p className="mb-2 text-caption text-ink-2">내 운동 설정을 불러오는 중이에요.</p>
+                )}
+                <Button
+                    variant="primary"
+                    size="lg"
+                    block
+                    onClick={handleSubmit}
+                    disabled={!hasTargets || !allowed}
+                    loading={status === "loading" || status === "success" || status === "fallback" || isPrefsLoading}
+                >
                     루틴 만들기
                 </Button>
             </div>
@@ -509,7 +455,8 @@ export default function RoutineGenerator() {
             </Sheet>
 
             <Sheet
-                open={leaveConfirmOpen}
+                // The question is only about a running generation; once that ended there is nothing left to stop.
+                open={leaveConfirmOpen && status === "loading"}
                 onClose={() => setLeaveConfirmOpen(false)}
                 title="루틴 만들기를 그만둘까요?"
                 description="지금 나가면 만들던 루틴은 저장되지 않아요. 이미 보낸 요청은 횟수에 포함될 수 있어요."

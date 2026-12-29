@@ -167,13 +167,13 @@ export function PtCalendar({ partnerName, covered, ...options }: PtCalendarOptio
                     action={!covered && <RefreshButton resource={{ loading: state.reading, reload: store.refresh }} label="PT 일정" />}
                 >
                     <div className="flex items-center justify-between gap-2">
-                        <Button variant="ghost" aria-label="이전 6주" onClick={() => store.select(addDays(selected, -WINDOW_DAYS))}>
+                        <Button variant="ghost" className="min-w-11 shrink-0" aria-label="이전 6주" onClick={() => store.select(addDays(selected, -WINDOW_DAYS))}>
                             <ChevronLeft className="size-5" aria-hidden />
                         </Button>
                         <p className="min-w-0 text-center text-body-sm font-bold text-ink tabular-nums">
                             {dateLabel(windowStart)} ~ {dateLabel(lastDayOf(windowStart))}
                         </p>
-                        <Button variant="ghost" aria-label="다음 6주" onClick={() => store.select(addDays(selected, WINDOW_DAYS))}>
+                        <Button variant="ghost" className="min-w-11 shrink-0" aria-label="다음 6주" onClick={() => store.select(addDays(selected, WINDOW_DAYS))}>
                             <ChevronRight className="size-5" aria-hidden />
                         </Button>
                     </div>
@@ -399,7 +399,8 @@ function SlotForm({
             <p className="text-body font-bold text-ink">{title}</p>
             {target && <p className="text-body-sm text-ink">지금 일정: {slotLabel(target)}</p>}
             <p className="text-body-sm text-ink">{target ? "새 날짜" : "날짜"}: {dateLabel(date)}. 다른 날은 달력에서 골라 주세요.</p>
-            <div className="grid grid-cols-2 gap-2">
+            {/* Side by side, a phone narrower than 360px cuts the minutes off. */}
+            <div className="grid gap-2 min-[360px]:grid-cols-2">
                 <TextField label="시작" type="time" value={startTime} onChange={(event) => onChange({ startTime: event.target.value })} />
                 <TextField label="종료" type="time" value={endTime} onChange={(event) => onChange({ endTime: event.target.value })} />
             </div>

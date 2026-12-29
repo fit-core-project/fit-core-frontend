@@ -41,7 +41,12 @@ export function WorkoutSummaryScreen({ blocks, summary, title, line, weightUnit,
                     {stats.map((stat) => (
                         <Surface key={stat.label} tone="sunken" className="flex min-w-0 flex-col gap-1 !px-2 text-center">
                             <dt className="text-body-sm text-ink-2">{stat.label}</dt>
-                            <dd className="text-title-sm font-bold tabular-nums text-ink">{stat.value}</dd>
+                            <dd className="text-title-sm font-bold tabular-nums text-ink">
+                                {/* On a narrow phone a long volume may wrap before its unit, never inside it. */}
+                                {stat.value.replace(/(?:kg|lb)$/, "")}
+                                <wbr />
+                                {stat.value.match(/(?:kg|lb)$/)?.[0]}
+                            </dd>
                         </Surface>
                     ))}
                 </dl>

@@ -1,4 +1,6 @@
+import type { ExerciseCatalogItem, RecentRecord } from "@/services/mockDataFactory"
 import type { RoutineBlock } from "@/types/routine"
+import { equipmentLabel, muscleLabel } from "@/utils/displayLabels"
 import { NUMERIC_RANGES, validateNumericRange } from "@/utils/numericValidation"
 
 export type WeightUnit = "kg" | "lbs"
@@ -61,6 +63,35 @@ export function parseSetInput(field: SetField, raw: string, unit: WeightUnit = "
 export function isRetiredDemoDraft(routineDraftId: string | null | undefined): boolean {
     return routineDraftId?.startsWith("demo-") === true
 }
+
+/**
+ * Puts the picked exercise into a block. Sets and rest stay; everything that described the previous exercise goes.
+ * Weights and reps come from the member's last record. Without one the weights of another exercise must not stay: 72.5kg
+ * from a barbell says nothing about dumbbells or a push-up, so they become unspecified.
+ */
+export function withExercise(block: RoutineBlock, item: ExerciseCatalogItem, record: RecentRecord | null): RoutineBlock {
+    const lastWeight = record && record.defaultWeight > 0 && record.defaultWeight <= DRAFT_WEIGHT_MAX_KG ? record.defaultWeight : null
+    const lastReps = record && validateNumericRange("reps", record.defaultReps) === true ? record.defaultReps : null
+    const keepsWeights = !record && block.exerciseId === item.id
+    return {
+        order: block.order,
+        clientBlockId: block.clientBlockId,
+        exerciseId: item.id,
+        exerciseName: item.nameKr,
+        equipmentType: item.equipment,
+        primaryMuscles: item.primaryMuscle ? [item.primaryMuscle] : [],
+        exerciseRationale: `${muscleLabel(item.primaryMuscle)} 주동근 운동 (${equipmentLabel(item.equipment)})`,
+        substitutionCandidates: [],
+        prescription: block.prescription.map((set) => ({
+            ...set,
+            targetWeightKg: keepsWeights ? set.targetWeightKg : lastWeight,
+            targetReps: lastReps ?? set.targetReps,
+        })),
+    }
+}
+
+/** `order` is the place in the list. Adding and removing leaves gaps and doubles, so it is counted again before saving. */
+export const inOrder = (blocks: readonly RoutineBlock[]): RoutineBlock[] => blocks.map((block, index) => ({ ...block, order: index + 1 }))
 
 export type DraftInvalidReason = "noExercises" | "emptyExercise" | "noSets" | "setOutOfRange"
 
