@@ -1,6 +1,7 @@
 /**
- * Reads a typed question on this device. The words decide only which buttons are offered: they are never sent,
- * and they never pick a member. When in doubt this returns an offer to choose from, not an answer.
+ * Reads a typed question on this device, for when the assistant did not answer. The words decide only which guides and
+ * records are offered as buttons, and they never pick a member. When in doubt this returns an offer to choose from, not
+ * an answer.
  */
 import type { Guide, InsightTopic } from "./helpContract"
 

@@ -4,24 +4,46 @@
  *
  * Member data lives here only while it is confirmed: leaving the tab, a failed check, a new name or an ended link
  * removes it together with the choice of the member. Only the trainer can choose again, also if the same link returns.
+ *
+ * What the assistant answered is free text, which can repeat a name or a figure, so it goes in all of these cases. It is
+ * never asked for again by itself: a question is sent once per press.
  */
+import { kstClock } from "@/app/pt-calendar/calendar"
 import type { TrainerLink } from "../contract"
 import { classifyTrainerError, type TrainerErrorKind } from "../errors"
 import { readRequestAccountId, subscribeAccount } from "../session"
 import helpApi from "./helpApi"
-import { type Guide, type GuideList, type Insight, type InsightTopic, sameGuide } from "./helpContract"
+import {
+    type CoachAnswer,
+    type CoachContext,
+    contextOf,
+    type Guide,
+    type GuideList,
+    type Insight,
+    type InsightTopic,
+    MAX_QUESTION_LENGTH,
+    sameGuide,
+} from "./helpContract"
+import { mayNameAnother, withoutName, withoutNames } from "./helpNames"
 import { type OfferReason, readQuestion } from "./helpQuestion"
 import { availableTopics } from "./helpRoutes"
 
 export const POLL_MS = 30_000
-export const MAX_QUESTION_LENGTH = 200
 const MAX_TURNS = 30
 
 /** A link that ended and started again is another link, also if the server reused its id. */
 type LinkKey = Pick<TrainerLink, "linkId" | "createdAt">
 
 export type Reply =
-    | { kind: "offer"; reason: OfferReason; topics: InsightTopic[]; guideIds: string[] }
+    /** The typed question names a member who is not selected. It is not sent until the trainer says who is meant. */
+    | { kind: "who" }
+    | { kind: "asking"; scoped: boolean }
+    /** Given up while the link was being confirmed again. */
+    | { kind: "stopped" }
+    /** `scoped`: asked about the selected member. `at`: when it was answered, in Korea. */
+    | { kind: "coach"; scoped: boolean; answer: CoachAnswer; at: string }
+    /** No answer from the assistant. What this device can offer instead. "unsent": there was no confirmed list to check names against. */
+    | { kind: "offer"; error: TrainerErrorKind | "unsent"; reason: OfferReason | "guide"; topics: InsightTopic[]; guideIds: string[] }
     /** Ids only: the text is always taken from the current guide list, so a quote cannot differ from its source. */
     | { kind: "guide"; guideId: string; relatedIds: string[]; status: "loading" | "ready" | "missing"; error: TrainerErrorKind | null }
     /** About the selected member. Neither an insight nor an error: still asking. */
@@ -31,6 +53,8 @@ export interface Turn {
     id: number
     /** What was typed, or null when a button was pressed. */
     question: string | null
+    /** What was sent for it, without names. It leaves together with the question. */
+    outbound: string | null
     reply: Reply
 }
 
@@ -48,6 +72,10 @@ export interface HelpState {
     turns: Turn[]
     /** The selected member's link ended while the screen was open. */
     ended: boolean
+    /** Assistant answers were removed for another reason, and nobody has asked since. */
+    cleared: boolean
+    /** Goes up whenever typed words had to go. The words in the input box have to go with them. */
+    wordsEpoch: number
 }
 
 const EMPTY: HelpState = {
@@ -60,6 +88,8 @@ const EMPTY: HelpState = {
     member: null,
     turns: [],
     ended: false,
+    cleared: false,
+    wordsEpoch: 0,
 }
 
 export interface HelpSession {
@@ -70,9 +100,20 @@ export interface HelpSession {
     /** Starts checking and polling. The returned function stops both and forgets everything. */
     start: () => () => void
     recheck: () => void
+    /** Sends a question to the assistant, unless one is still open. */
     ask: (text: string) => void
+    /** The same question once more, about whoever is selected now. */
+    retry: (turnId: number) => void
+    /** Selects a member and sends the question of that turn about them. */
+    askAbout: (linkId: string, turnId: number) => void
+    /** The trainer says that the question names nobody else: sends it with the selection as it is. */
+    askAnyway: (turnId: number) => void
     askGuide: (guideId: string) => void
+    /** Only the guides. Checking the links again would take the answers about members away. */
+    reloadGuides: () => void
     pickMember: (linkId: string) => void
+    /** Selects nobody, for questions about all members or the trainer's own day. */
+    leaveMember: () => void
     /** `offerId`: the turn this answers. It is replaced, together with the words typed in it. */
     askMember: (topic: InsightTopic, linkId: string, offerId?: number) => void
     clear: () => void
@@ -80,11 +121,20 @@ export interface HelpSession {
 
 const isSameLink = (a: LinkKey, b: LinkKey | null): boolean => a.linkId === b?.linkId && a.createdAt === b.createdAt
 
+/** One question at a time: the next one may follow up on this answer. */
+export const isAsking = ({ turns }: Pick<HelpState, "turns">): boolean => turns.some(({ reply }) => reply.kind === "asking")
+
+/** From the guide documents only, so it holds nothing about a member. */
+const isGuideAnswer = ({ reply }: Turn): boolean => reply.kind === "guide" || (reply.kind === "coach" && reply.answer.topic === "GUIDE")
+const isDataAnswer = (turn: Turn): boolean => turn.reply.kind === "coach" && !isGuideAnswer(turn)
+/** Typed words, or an answer to them, that mean nothing or too much once the words are gone. */
+const needsWords = (turn: Turn): boolean => ["who", "asking", "stopped"].includes(turn.reply.kind) || isDataAnswer(turn)
+
 /** Typed words can name any member, so they stay only as long as the names they were typed next to. */
-const withoutWords = (turns: Turn[]): Turn[] => turns.map((turn) => ({ ...turn, question: null }))
+const withoutWords = (turns: Turn[]): Turn[] => turns.filter((turn) => !needsWords(turn)).map((turn) => ({ ...turn, question: null, outbound: null }))
 
 /** What may stay when the selected member changes: guide answers. */
-const withoutMember = (turns: Turn[]): Turn[] => withoutWords(turns.filter((turn) => turn.reply.kind === "guide"))
+const withoutMember = (turns: Turn[]): Turn[] => withoutWords(turns.filter(isGuideAnswer))
 
 /** What may stay when nobody is selected any more: also open questions, which ask who is meant. */
 const withoutAnswers = (turns: Turn[]): Turn[] => turns.filter((turn) => turn.reply.kind !== "insight")
@@ -97,13 +147,26 @@ export function createHelpSession(accountId: string): HelpSession {
     let lastTurn = 0
     let timer: ReturnType<typeof setTimeout> | undefined
     const listeners = new Set<() => void>()
-    /** The newest request per subject: "access", "guides", "search:<guide>", "insight:<topic>". */
+    /** The newest request per subject: "access", "guides", "ask", "search:<guide>", "insight:<topic>". */
     const inFlight = new Map<string, AbortController>()
+    /** What the next question may follow up on, and the turn that has to be on the screen for that. */
+    let last: { turnId: number; context: CoachContext } | null = null
 
     const set = (patch: Partial<HelpState>) => {
+        const { member } = state
         state = { ...state, ...patch }
+        if (state.member !== member) last = null
+        // A question that left the screen is not waited for, so its answer cannot arrive either.
+        if (!isAsking(state)) cut("ask")
         listeners.forEach((listener) => listener())
     }
+
+    /** For names that moved or are not confirmed any more. */
+    const forgetWords = (turns: Turn[]): Partial<HelpState> => ({
+        turns: withoutWords(turns),
+        cleared: state.cleared || state.turns.some(needsWords),
+        wordsEpoch: state.wordsEpoch + 1,
+    })
 
     const cut = (prefix: string) => {
         for (const [key, request] of inFlight) {
@@ -132,7 +195,7 @@ export function createHelpSession(accountId: string): HelpSession {
     const wipe = (access: HelpState["access"], accessError: TrainerErrorKind | null = null) => {
         clearTimeout(timer)
         cut("")
-        set({ ...EMPTY, access, accessError })
+        set({ ...EMPTY, access, accessError, wordsEpoch: state.wordsEpoch + 1 })
     }
 
     /** True when the whole screen had to close: the login ended, or belongs to someone else. */
@@ -149,16 +212,22 @@ export function createHelpSession(accountId: string): HelpSession {
         cut("insight:")
         // Before "ready" there is no member data, and the reason on screen has to stay.
         // An emptied answer says that the link has to be checked. It leaves with the next successful check.
-        if (state.access === "ready") set({ links: null, accessError, member: null, turns: withoutWords(withoutInsights(state.turns)) })
+        if (state.access === "ready") set({ links: null, accessError, member: null, ...forgetWords(withoutInsights(state.turns)) })
     }
 
     /**
      * Something was refused, so the link, a consent or the feature may have ended. The other answers leave the screen
-     * first and are asked for again once the link is confirmed. This cannot loop: refresh skips answers with an error.
+     * first. Those behind a button are asked for again once the link is confirmed, and this cannot loop: refresh skips
+     * answers with an error. What the assistant said does not come back, because only the trainer may ask it.
      */
     const reconfirm = () => {
         cut("insight:")
-        set({ turns: withoutInsights(state.turns) })
+        set({
+            turns: withoutInsights(state.turns)
+                .filter((turn) => !isDataAnswer(turn))
+                .map((turn) => (turn.reply.kind === "asking" ? { ...turn, reply: { kind: "stopped" } } : turn)),
+            cleared: state.cleared || state.turns.some(isDataAnswer),
+        })
         refresh()
     }
 
@@ -221,7 +290,7 @@ export function createHelpSession(accountId: string): HelpSession {
                     links,
                     member: kept,
                     ended: ended || state.ended,
-                    turns: namesMoved ? withoutWords(left) : left,
+                    ...(namesMoved ? forgetWords(left) : { turns: left }),
                 })
                 if (state.guides === null && state.guidesError === null && !inFlight.has("guides")) loadGuides()
                 for (const { reply } of state.turns) {
@@ -264,14 +333,14 @@ export function createHelpSession(accountId: string): HelpSession {
         }
     }
 
-    const addTurn = (turns: Turn[], question: string | null, reply: Reply): Turn[] =>
-        [...turns, { id: ++lastTurn, question, reply }].slice(-MAX_TURNS)
+    const addTurn = (turns: Turn[], question: string | null, reply: Reply, outbound: string | null = null): Turn[] =>
+        [...turns, { id: ++lastTurn, question, outbound, reply }].slice(-MAX_TURNS)
 
-    const showGuide = (guideId: string, question: string | null) => {
+    const showGuide = (guideId: string) => {
         const guide = state.guides?.find((item) => item.id === guideId)
         if (!guide) return
         const others = state.turns.filter((turn) => turn.reply.kind !== "guide" || turn.reply.guideId !== guideId)
-        set({ turns: addTurn(others, question, { kind: "guide", guideId, relatedIds: [], status: "loading", error: null }) })
+        set({ turns: addTurn(others, null, { kind: "guide", guideId, relatedIds: [], status: "loading", error: null }) })
         const update = (result: Partial<Extract<Reply, { kind: "guide" }>>) =>
             set({
                 turns: state.turns.map((turn) =>
@@ -305,8 +374,58 @@ export function createHelpSession(accountId: string): HelpSession {
         if (isSameLink(link, state.member)) return state.member
         cut("insight:")
         const member = { linkId: link.linkId, createdAt: link.createdAt }
-        set({ member, ended: false, turns: state.member ? withoutMember(state.turns) : state.turns })
+        set({ member, ended: false, cleared: false, turns: state.member ? withoutMember(state.turns) : state.turns })
         return member
+    }
+
+    /** What this device can offer when the assistant did not answer: guides and records behind buttons. */
+    const offer = (question: string, error: TrainerErrorKind | "unsent"): Reply => {
+        const reading = readQuestion(question, state.guides ?? [], availableTopics())
+        if (reading.type === "guide") return { kind: "offer", error, reason: "guide", topics: [], guideIds: [reading.guide.id] }
+        return { kind: "offer", error, reason: reading.reason, topics: reading.topics, guideIds: reading.guides.map((guide) => guide.id) }
+    }
+
+    /** Sends `text`, the question without names, about whoever is selected. `replaces`: the turn it was asked in before. */
+    const send = (question: string, text: string, replaces?: number) => {
+        const { member } = state
+        const scoped = member !== null
+        const context = last !== null && state.turns.some((turn) => turn.id === last?.turnId) ? last.context : null
+        const others = state.turns.filter((turn) => turn.id !== replaces)
+        const outbound = text.slice(0, MAX_QUESTION_LENGTH)
+        set({ turns: addTurn(others, question, { kind: "asking", scoped }, outbound), cleared: false })
+        const id = lastTurn
+        const settle = (reply: Reply) => set({ turns: state.turns.map((turn) => (turn.id === id ? { ...turn, reply } : turn)) })
+        run(
+            "ask",
+            (signal) => helpApi.ask(accountId, { question: outbound, linkId: member?.linkId ?? null, context }, signal),
+            (answer) => {
+                const next = contextOf(answer)
+                // Somebody was selected meanwhile: the next question is not a follow-up on this answer.
+                last = next && state.member === member ? { turnId: id, context: next } : null
+                settle({ kind: "coach", scoped, answer, at: kstClock().time })
+            },
+            (error) => {
+                if (closedBy(error)) return
+                settle(offer(question, error))
+                if (error === "forbidden" || error === "notFound") reconfirm()
+            },
+        )
+    }
+
+    /** A name in the question never picks a member. If it is not the selected one's, the trainer has to say who is meant. */
+    const submit = (question: string, replaces?: number) => {
+        const { links } = state
+        const others = state.turns.filter((turn) => turn.id !== replaces)
+        if (!links) return set({ turns: addTurn(others, question, offer(question, "unsent")) })
+        if (mayNameAnother(question, links, selectedLink())) return set({ turns: addTurn(others, question, { kind: "who" }), cleared: false })
+        send(question, withoutName(question, selectedLink()), replaces)
+    }
+
+    const selectedLink = () => state.links?.find((link) => isSameLink(link, state.member))
+    /** The turn of a question that can go out now, with its words. */
+    const askable = (turnId: number) => {
+        const turn = state.turns.find((item) => item.id === turnId)
+        return turn && turn.question !== null && !isAsking(state) ? { question: turn.question, outbound: turn.outbound } : null
     }
 
     return {
@@ -325,16 +444,34 @@ export function createHelpSession(accountId: string): HelpSession {
         },
         ask: (text) => {
             const question = text.trim().slice(0, MAX_QUESTION_LENGTH)
-            if (!question || !state.guides) return
-            const reading = readQuestion(question, state.guides, availableTopics())
-            if (reading.type === "guide") showGuide(reading.guide.id, question)
-            else {
-                const { reason, topics, guides } = reading
-                set({ turns: addTurn(state.turns, question, { kind: "offer", reason, topics, guideIds: guides.map((guide) => guide.id) }) })
-            }
+            if (question && state.access === "ready" && !isAsking(state)) submit(question)
         },
-        askGuide: (guideId) => showGuide(guideId, null),
+        retry: (turnId) => {
+            const turn = askable(turnId)
+            if (!turn) return
+            // Who is meant was settled when it was sent. Only a question that never went out still has to be checked.
+            if (turn.outbound !== null && state.links) send(turn.question, turn.outbound, turnId)
+            else submit(turn.question, turnId)
+        },
+        askAbout: (linkId, turnId) => {
+            const turn = askable(turnId)
+            const { links } = state
+            if (turn && links && select(linkId)) send(turn.question, withoutNames(turn.question, links), turnId)
+        },
+        askAnyway: (turnId) => {
+            const turn = askable(turnId)
+            if (turn && state.links) send(turn.question, withoutName(turn.question, selectedLink()), turnId)
+        },
+        askGuide: (guideId) => showGuide(guideId),
+        reloadGuides: () => {
+            if (state.access === "ready") loadGuides()
+        },
         pickMember: (linkId) => void select(linkId),
+        leaveMember: () => {
+            if (!state.member) return
+            cut("insight:")
+            set({ member: null, ended: false, cleared: false, turns: withoutMember(state.turns) })
+        },
         askMember: (topic, linkId, offerId) => {
             if (!availableTopics().includes(topic)) return
             const member = select(linkId)
@@ -346,7 +483,7 @@ export function createHelpSession(accountId: string): HelpSession {
         clear: () => {
             cut("search:")
             cut("insight:")
-            set({ turns: [], member: null, ended: false })
+            set({ turns: [], member: null, ended: false, cleared: false })
         },
     }
 }

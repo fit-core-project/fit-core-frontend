@@ -215,6 +215,18 @@ describe("an unsent question leaves the box", () => {
         expect(onPage()).not.toMatch(/하늘|며칠/)
     })
 
+    it("when an assistant answer stays on the screen, the list is missing and the tab is hidden", async () => {
+        server.insight = { answer: "회원 관리에서 승인해요.", topic: "GUIDE", period: "TODAY", mode: "GUIDE", sources: [], rows: [], suggestions: [] }
+        await mount(h(HelpClient))
+        await type("승인은 어디서 해?")
+        await press("질문하기")
+        expect(chat()).toContain("회원 관리에서 승인해요.")
+        await draftWithoutList()
+        await tab("hidden")
+        expect(chat()).toContain("회원 관리에서 승인해요.")
+        expect(onPage()).not.toMatch(/하늘|며칠/)
+    })
+
     it("when another account signs in, also if it has the same members", async () => {
         await draft()
         login(OTHER)
@@ -316,6 +328,8 @@ const READY: HelpState = {
     member: null,
     turns: [],
     ended: false,
+    cleared: false,
+    wordsEpoch: 0,
 }
 const sessionOf = (accountId: string): HelpSession => ({
     accountId,
@@ -324,8 +338,13 @@ const sessionOf = (accountId: string): HelpSession => ({
     start: () => () => {},
     recheck: () => {},
     ask: () => {},
+    retry: () => {},
+    askAbout: () => {},
+    askAnyway: () => {},
     askGuide: () => {},
+    reloadGuides: () => {},
     pickMember: () => {},
+    leaveMember: () => {},
     askMember: () => {},
     clear: () => {},
 })

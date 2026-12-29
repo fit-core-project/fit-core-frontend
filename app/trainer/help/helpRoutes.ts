@@ -23,7 +23,7 @@ export const GUIDE_SCREENS: ReadonlyMap<string, string> = new Map([
     ["/trainer", "트레이너 연결"],
     ["/trainer/members", "회원 관리"],
     ["/trainer/shares", "기록 공유"],
-    [HELP_PATH, "코치 도우미"],
+    [HELP_PATH, "코치 AI 비서"],
     ["/coaching", "코칭"],
     ["/privacy/trainer", "동의 관리"],
     ["/workout", "운동"],

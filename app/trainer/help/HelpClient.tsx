@@ -14,6 +14,7 @@ import { GuideLibrary } from "./GuideLibrary"
 import { HelpChat } from "./HelpChat"
 import { HELP_PATH } from "./helpRoutes"
 import { createHelpSession, type HelpSession, type HelpState } from "./helpSession"
+import { COACH_NAME } from "./helpText"
 
 export default function HelpClient() {
     const token = useAuthStore((s) => s.token)
@@ -27,7 +28,7 @@ export default function HelpClient() {
         <main className="page-width page-body">
             <div className="mb-5 flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
-                    <h1 className="page-title">코치 도우미</h1>
+                    <h1 className="page-title">{COACH_NAME}</h1>
                     <p className="mt-1 text-body-sm text-ink-2">등록된 안내와 볼 수 있도록 허용된 회원 기록에서만 답을 찾아요.</p>
                 </div>
                 <ButtonLink href={TRAINER_PATH} variant="ghost">

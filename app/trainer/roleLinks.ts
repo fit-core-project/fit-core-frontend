@@ -30,7 +30,7 @@ export function roleLinks({ role }: Pick<TrainerMe, "role">): RoleLink[] {
         { href: "/coaching", label: "코칭" },
     ]
     if (isPtCalendarEnabled()) links.push({ href: PT_CALENDAR_PATH, label: "PT 캘린더" })
-    if (trainer && isHelpEnabled()) links.push({ href: HELP_PATH, label: "코치 도우미" })
+    if (trainer && isHelpEnabled()) links.push({ href: HELP_PATH, label: "코치 AI 비서" })
     if (!trainer) links.push({ href: "/challenge", label: "주간 챌린지" })
     links.push({ href: "/privacy/trainer", label: "동의 관리" }, AI_USAGE)
     return links

@@ -150,3 +150,88 @@ export function parseInsight(data: unknown, topic: InsightTopic, today: string, 
             return { ...base, topic, available: true, deficitKcal: d.deficitKcal }
     }
 }
+
+/* ---------- POST /api/trainer/help/ask, coach assistant contract v1 ---------- */
+
+export const COACH_TOPICS = [
+    "GUIDE",
+    "UNKNOWN",
+    "PT_BALANCE",
+    "PT_UNSCHEDULED",
+    "INACTIVE",
+    "AGENDA",
+    "ATTENDANCE",
+    "WORKOUT_DATES",
+    "BENCH_TREND",
+    "PLATEAU",
+    "CALORIE_DEFICIT",
+    "PROTEIN_GOAL",
+    "BODY_TREND",
+] as const
+export type CoachTopic = (typeof COACH_TOPICS)[number]
+
+export const COACH_PERIODS = ["TODAY", "THIS_WEEK", "NEXT_WEEK", "THIS_MONTH", "LAST_MONTH", "LAST_14_DAYS", "LAST_3_MONTHS"] as const
+export type CoachPeriod = (typeof COACH_PERIODS)[number]
+
+const COACH_MODES = ["LOCAL", "AI", "GUIDE", "CLARIFY"] as const
+export type CoachMode = (typeof COACH_MODES)[number]
+
+/** All that a follow-up carries over from the last answer. Never any text. */
+export interface CoachContext {
+    topic: CoachTopic
+    period: CoachPeriod
+}
+
+export interface CoachAnswer {
+    text: string
+    topic: CoachTopic
+    /** null: the server named none that this screen knows, so none is shown and none is sent back. */
+    period: CoachPeriod | null
+    mode: CoachMode
+    sources: { title: string; path: string }[]
+    rows: { label: string; value: string }[]
+    suggestions: string[]
+}
+
+/** The server accepts 1 to 300 characters. */
+export const MAX_QUESTION_LENGTH = 300
+const MAX_SUGGESTIONS = 4
+
+const known = <T extends string>(value: unknown, allowed: readonly T[]): T | undefined => allowed.find((item) => item === value)
+
+/**
+ * The two texts of every entry. A value without its label could be read as another one, so that refuses the answer. The
+ * second text may be empty: a value the server does not have, or a source without a screen.
+ */
+function textPairs(value: unknown, field: string, first: string, second: string): [string, string][] {
+    if (value == null) return []
+    if (!Array.isArray(value)) throw new ContractError(field)
+    return value.map((item) => {
+        const entry = record(item, field)
+        const [a, b] = [entry[first], entry[second]]
+        if (!isText(a) || typeof b !== "string") throw new ContractError(field)
+        return [a.trim(), b.trim()]
+    })
+}
+
+export function parseCoachAnswer(data: unknown): CoachAnswer {
+    const d = record(data, "answer")
+    const topic = known(d.topic, COACH_TOPICS)
+    const mode = known(d.mode, COACH_MODES)
+    if (!isText(d.answer)) throw new ContractError("answer")
+    if (!topic) throw new ContractError("topic")
+    if (!mode) throw new ContractError("mode")
+    const suggestions = Array.isArray(d.suggestions) ? d.suggestions.filter(isText).map((text) => text.trim()) : []
+    return {
+        text: d.answer.trim(),
+        topic,
+        period: known(d.period, COACH_PERIODS) ?? null,
+        mode,
+        sources: textPairs(d.sources, "sources", "title", "path").map(([title, path]) => ({ title, path })),
+        rows: textPairs(d.rows, "rows", "label", "value").map(([label, value]) => ({ label, value })),
+        suggestions: [...new Set(suggestions)].filter((text) => text.length <= MAX_QUESTION_LENGTH).slice(0, MAX_SUGGESTIONS),
+    }
+}
+
+/** A question that has to be asked more clearly leaves nothing to follow up on. */
+export const contextOf = ({ mode, topic, period }: CoachAnswer): CoachContext | null => (mode === "CLARIFY" || period === null ? null : { topic, period })

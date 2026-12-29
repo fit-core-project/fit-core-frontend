@@ -1,0 +1,712 @@
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { ContractError, type TrainerLink } from "@/app/trainer/contract"
+import { HelpContent } from "@/app/trainer/help/HelpClient"
+import { MAX_QUESTION_LENGTH, parseCoachAnswer } from "@/app/trainer/help/helpContract"
+import { mayNameAnother, withoutName, withoutNames } from "@/app/trainer/help/helpNames"
+import { createHelpSession, type HelpSession, type HelpState, POLL_MS } from "@/app/trainer/help/helpSession"
+import { starters } from "@/app/trainer/help/helpText"
+import AxiosController from "@/lib/axios/AxiosController"
+
+/*
+ * The coach assistant against COACH-contract.md v1: what a question sends, what an answer may show, and when both leave
+ * the screen. Session and screen are the real ones, only the HTTP client is a stand-in. All data is synthetic.
+ */
+vi.mock("@/lib/axios/AxiosController", () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() } }))
+vi.mock("@/lib/api/routine/routineApiClient", () => ({ default: {} }))
+vi.mock("@/utils/demoMode", () => ({ isDemoMode: () => false }))
+vi.mock("next/link", async () => {
+    const react = await import("react")
+    return { default: ({ href, children }: { href: string; children?: React.ReactNode }) => react.createElement("a", { href }, children) }
+})
+
+const http = AxiosController as unknown as Record<"get" | "post" | "put" | "patch" | "delete", ReturnType<typeof vi.fn>>
+
+const ME = "me@example.invalid"
+const OTHER = "other@example.invalid"
+const ASK = "/api/trainer/help/ask"
+const link = (linkId: string, partnerAlias: string, createdAt = "2026-12-01T01:00:00.000Z"): TrainerLink => ({ linkId, partnerAlias, createdAt })
+const SKY = link("link-sky", "하늘")
+const SEA = link("link-sea", "바다", "2026-12-20T01:00:00.000Z")
+const GUIDE = {
+    id: "approve",
+    title: "회원 신청 승인하기",
+    role: "TRAINER",
+    version: "2026.12",
+    path: "/trainer/members",
+    conditions: "합성 조건",
+    steps: ["합성 단계"],
+    limitations: "합성 제한",
+    source: "/trainer/help#guide-approve",
+}
+
+const answer = (over: object = {}) => ({
+    answer: "남은 PT는 7회예요.",
+    topic: "PT_BALANCE",
+    period: "THIS_MONTH",
+    mode: "LOCAL",
+    sources: [{ title: "PT 캘린더", path: "/pt-calendar" }],
+    rows: [{ label: "남은 횟수", value: "7회" }],
+    suggestions: [],
+    ...over,
+})
+const GUIDE_ANSWER = answer({
+    answer: "회원 관리에서 승인해요.",
+    topic: "GUIDE",
+    period: "TODAY",
+    mode: "GUIDE",
+    sources: [{ title: GUIDE.title, path: GUIDE.source }],
+    rows: [],
+})
+const ROSTER = answer({ answer: "하늘 회원이 쉬고 있어요.", topic: "INACTIVE", period: "LAST_14_DAYS", rows: [{ label: "하늘", value: "15일째" }] })
+const CLARIFY = answer({ answer: "어느 회원인지 골라 주세요.", topic: "UNKNOWN", mode: "CLARIFY", sources: [], rows: [] })
+
+const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url")
+const httpError = (status: number) => Object.assign(new Error("http"), { response: { status, data: { message: "RAW-SERVER-TEXT" } } })
+
+function deferred() {
+    let resolve!: (value: unknown) => void
+    const promise = new Promise<unknown>((onResolve) => {
+        resolve = onResolve
+    })
+    return { promise, resolve }
+}
+
+/** A value, a promise of one, an error to throw, or an HTTP status to fail with. */
+let server: { me: unknown; links: unknown; ask: unknown; insight: unknown }
+let storage: Map<string, string>
+let page: EventTarget & { visibilityState: string }
+let stop: (() => void) | undefined
+let logs: { mock: { calls: unknown[][] } }[]
+const setItem = vi.fn()
+
+async function reply(value: unknown): Promise<unknown> {
+    const result = await value
+    if (typeof result === "number") throw httpError(result)
+    if (result instanceof Error) throw result
+    return result
+}
+const login = (sub: string | null) =>
+    void storage.set("auth-storage", JSON.stringify({ state: { token: sub && `${encode({ alg: "none" })}.${encode({ sub })}.sig` } }))
+const flush = () => vi.advanceTimersByTimeAsync(0)
+const poll = () => vi.advanceTimersByTimeAsync(POLL_MS)
+const turnTab = (visibilityState: "visible" | "hidden") => {
+    page.visibilityState = visibilityState
+    page.dispatchEvent(new Event("visibilitychange"))
+}
+
+beforeEach(() => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 29, 1, 0) }) // Tuesday, 10:00 in Korea
+    vi.resetAllMocks()
+    for (const flag of ["TRAINER", "TRAINER_PT", "TRAINER_HELP"]) vi.stubEnv(`NEXT_PUBLIC_${flag}_ENABLED`, "true")
+    vi.stubEnv("NEXT_PUBLIC_TRAINER_PT_SESSIONS_ENABLED", "")
+    storage = new Map()
+    const localStorage = { getItem: (key: string) => storage.get(key) ?? null, setItem }
+    page = Object.assign(new EventTarget(), { visibilityState: "visible" })
+    vi.stubGlobal("window", Object.assign(new EventTarget(), { localStorage, location: { hash: "" } }))
+    vi.stubGlobal("document", page)
+    login(ME)
+    server = { me: { role: "TRAINER", applicationStatus: "APPROVED" }, links: [SKY, SEA], ask: answer(), insight: 403 }
+    http.get.mockImplementation((url: string) => reply(url === "/api/trainer/me" ? server.me : url === "/api/trainer/links" ? server.links : [GUIDE]))
+    http.post.mockImplementation((url: string) => reply(url === ASK ? server.ask : server.insight))
+    logs = (["log", "info", "warn", "error"] as const).map((method) => vi.spyOn(console, method).mockImplementation(() => {}))
+})
+afterEach(() => {
+    stop?.()
+    stop = undefined
+    // In every test: nothing typed or answered is stored or logged, no name leaves, and nothing is written.
+    for (const log of logs) expect(log.mock.calls).toEqual([])
+    expect(setItem).not.toHaveBeenCalled()
+    for (const method of ["put", "patch", "delete"] as const) expect(http[method]).not.toHaveBeenCalled()
+    for (const [url, body] of [...http.get.mock.calls, ...http.post.mock.calls]) {
+        expect(JSON.stringify([url, body?.question ?? null])).not.toMatch(/하늘|바다|example\.invalid/)
+    }
+    vi.useRealTimers()
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+})
+
+async function open(links: TrainerLink[] = [SKY, SEA]): Promise<HelpSession> {
+    server.links = links
+    const session = createHelpSession(ME)
+    stop = session.start()
+    await flush()
+    expect(session.getState()).toMatchObject({ access: "ready", links })
+    return session
+}
+/** Opens the screen, picks a member and asks one question about them. */
+async function askedAbout(linkId: string | null, question = "PT 몇 회 남았어?"): Promise<HelpSession> {
+    const session = await open()
+    if (linkId) session.pickMember(linkId)
+    session.ask(question)
+    await flush()
+    return session
+}
+const sent = () => http.post.mock.calls.filter(([url]) => url === ASK).map(([, body]) => body)
+const kinds = (session: HelpSession) => session.getState().turns.map((turn) => turn.reply.kind)
+const html = (session: HelpSession) => renderToStaticMarkup(createElement(HelpContent, { state: session.getState(), session }))
+const chat = (session: HelpSession) => html(session).split('role="log"')[1].split("</ol></div>")[0]
+const hrefs = (markup: string) => [...markup.matchAll(/href="([^"]*)"/g)].map((match) => match[1])
+const lastId = (session: HelpSession) => session.getState().turns.at(-1)!.id
+
+describe("what a question sends", () => {
+    it("is one POST with the words, the current selection and nothing else", async () => {
+        await askedAbout(null, "  다음 주 일정이 없는 회원은?  ")
+        const [[url, body, config]] = http.post.mock.calls
+        expect([url, body]).toEqual([ASK, { question: "다음 주 일정이 없는 회원은?", linkId: null }])
+        // A model may be asked on the way, so the wait is that of an AI call.
+        expect(config).toEqual({ signal: expect.any(AbortSignal), timeout: 90_000 })
+        expect(http.post).toHaveBeenCalledTimes(1)
+    })
+
+    it("names the selected member by link id again every time, with the topic and period of the last answer", async () => {
+        const session = await askedAbout(SKY.linkId)
+        server.ask = answer({ topic: "ATTENDANCE", period: "LAST_MONTH" })
+        session.ask("지난달 출석은?")
+        await flush()
+        session.ask("그럼 이번 달은?")
+        await flush()
+        expect(sent()).toEqual([
+            { question: "PT 몇 회 남았어?", linkId: SKY.linkId },
+            { question: "지난달 출석은?", linkId: SKY.linkId, context: { topic: "PT_BALANCE", period: "THIS_MONTH" } },
+            { question: "그럼 이번 달은?", linkId: SKY.linkId, context: { topic: "ATTENDANCE", period: "LAST_MONTH" } },
+        ])
+    })
+
+    it.each<[string, object, (session: HelpSession) => void | Promise<unknown>]>([
+        ["a clarifying answer", CLARIFY, () => {}],
+        ["an answer without a known period", answer({ period: "LAST_YEAR" }), () => {}],
+        ["another member was picked", answer(), (session) => session.pickMember(SEA.linkId)],
+        ["the member was let go", answer(), (session) => session.leaveMember()],
+        ["the conversation was cleared", answer(), (session) => session.clear()],
+        ["the guide answer stayed but the member changed", GUIDE_ANSWER, (session) => session.pickMember(SEA.linkId)],
+        ["the member changed and changed back", GUIDE_ANSWER, (session) => [SEA, SKY].forEach(({ linkId }) => session.pickMember(linkId))],
+        [
+            "the tab was hidden in between",
+            answer(),
+            async (session) => {
+                turnTab("hidden")
+                turnTab("visible")
+                await flush()
+                session.pickMember(SKY.linkId)
+            },
+        ],
+        [
+            "the answer had to leave during a new check",
+            answer(),
+            async (session) => {
+                session.recheck()
+                await flush()
+            },
+        ],
+    ])("carries no context after %s", async (_name, first, between) => {
+        server.ask = first
+        const session = await askedAbout(SKY.linkId)
+        await between(session)
+        session.ask("그럼 지난달은?")
+        await flush()
+        expect(sent()).toHaveLength(2)
+        expect(sent()[1]).not.toHaveProperty("context")
+    })
+
+    it("does not follow up on an answer about nobody once a member was picked while it was on its way", async () => {
+        const late = deferred()
+        server.ask = late.promise
+        const session = await askedAbout(null)
+        session.pickMember(SKY.linkId)
+        late.resolve(ROSTER)
+        await flush()
+        expect(kinds(session)).toEqual(["coach"])
+        session.ask("지난달은?")
+        await flush()
+        expect(sent()[1]).toEqual({ question: "지난달은?", linkId: SKY.linkId })
+    })
+
+    it("never has more than the 300 characters the server takes, also when a stand-in is longer than the name", async () => {
+        server.links = [link("link-k", "K"), SEA]
+        const session = createHelpSession(ME)
+        stop = session.start()
+        await flush()
+        session.pickMember("link-k")
+        session.ask("K님 ".repeat(120))
+        await flush()
+        expect(sent()[0].question.length).toBeLessThanOrEqual(MAX_QUESTION_LENGTH)
+        expect(sent()[0].question).not.toContain("K")
+    })
+
+    it("goes out only once at a time, and an empty one never", async () => {
+        const late = deferred()
+        server.ask = late.promise
+        const session = await askedAbout(null)
+        session.ask("하나 더")
+        session.ask("   ")
+        await flush()
+        expect(sent()).toHaveLength(1)
+        expect(chat(session)).toContain("답을 찾고 있어요")
+        expect(html(session)).toMatch(/<button[^>]*disabled=""[^>]*>(<svg.*?<\/svg>)?질문하기/)
+        late.resolve(answer())
+        await flush()
+        session.ask("하나 더")
+        await flush()
+        expect(sent()).toHaveLength(2)
+    })
+})
+
+describe("names in a question", () => {
+    it.each<[string, string, string]>([
+        ["하늘 이번 달 운동 며칠 했어?", "하늘", "회원 이번 달 운동 며칠 했어?"],
+        ["하늘님은 PT 몇 회 남았어?", "하늘", "회원님은 PT 몇 회 남았어?"],
+        ["김하늘 회원 출석", "하늘", "회원 회원 출석"],
+        ["하늘이 출석, 하늘 PT", "김하늘", "회원이 출석, 회원 PT"],
+        // Typed on macOS, where Hangul arrives in parts.
+        ["하늘 출석".normalize("NFD"), "하늘", "회원 출석"],
+        ["회원 1 출석이랑 회원 10명 출석", "회원 1", "회원 출석이랑 회원 10명 출석"],
+        ["SKY의 PT, skyline", "sky", "회원의 PT, skyline"],
+        ["수 PT 수업은 몇 개야", "수", "회원 PT 수업은 몇 개야"],
+        ["a+b (님) 출석", "a+b", "회원 (님) 출석"],
+    ])("%s with %s becomes %s", (text, alias, expected) => {
+        const member = link("a", alias)
+        expect(withoutNames(text, [member])).toBe(expected)
+        expect(withoutName(text, member)).toBe(expected)
+        // Clear while that member is selected. Otherwise the trainer has to say who is meant.
+        expect(mayNameAnother(text, [member], member)).toBe(false)
+        expect(mayNameAnother(text, [member], undefined)).toBe(true)
+        expect(mayNameAnother(text, [member, SEA], SEA)).toBe(true)
+    })
+
+    it.each<[string, string]>([
+        ["수업 몇 개 남았어?", "수"],
+        ["회원 10명", "회원 1"],
+        ["이름 없는 사용자 출석", "이름 없는 사용자"],
+        ["PT 몇 회 남았어?", " "],
+        ["회원 신청은 어디에서 승인해?", "회원"],
+        ["운동 기록이 없는 회원은 누구야?", "김회원"],
+    ])("%s does not name %s", (text, alias) => {
+        const member = link("a", alias)
+        for (const selected of [member, undefined]) expect(mayNameAnother(text, [member], selected)).toBe(false)
+        expect(withoutName(text, member)).toBe(text)
+        expect(withoutNames(text, [member])).toBe(text)
+    })
+
+    it.each<[string, string, string]>([
+        ["이번달하늘 출석", "하늘", "이번달회원 출석"],
+        ["이번달하늘 출석", "김하늘", "이번달회원 출석"],
+        ["체질량지수 변화", "지수", "체질량회원 변화"],
+    ])("%s may name %s inside a word: it asks, also while that one is selected", (text, alias, picked) => {
+        const member = link("a", alias)
+        for (const selected of [member, undefined]) expect(mayNameAnother(text, [member], selected)).toBe(true)
+        expect(mayNameAnother(text, [member, SEA], SEA)).toBe(true)
+        // Only the trainer can tell a name from a word, so it depends on the button that is pressed.
+        expect(withoutNames(text, [member])).toBe(picked)
+        expect(withoutName(text, member)).toBe(text)
+    })
+
+    it("takes the longer of two names that start the same", () => {
+        const [sky, star] = [link("a", "하늘"), link("b", "하늘별")]
+        expect(withoutNames("하늘별 출석", [sky, star])).toBe("회원 출석")
+        expect(mayNameAnother("하늘별 출석", [sky, star], star)).toBe(false)
+        expect(mayNameAnother("하늘별 출석", [sky, star], sky)).toBe(true)
+        expect(mayNameAnother("하늘 출석", [sky, star], star)).toBe(true)
+    })
+
+    it("never asks who is meant by a first question of this screen because a member is called 김회원", async () => {
+        const session = await open([link("a", "김회원")])
+        for (const text of starters(false)) {
+            session.ask(text)
+            await flush()
+        }
+        expect(sent().map(({ question }) => question)).toEqual(starters(false))
+    })
+
+    it("lets the trainer say that it was no name, and then sends the words as they are about the same selection", async () => {
+        const JISU = link("link-jisu", "지수")
+        const session = await open([JISU, SEA])
+        session.ask("체질량지수는 어디에서 봐?")
+        await flush()
+        expect([kinds(session), sent()]).toEqual([["who"], []])
+        expect(chat(session)).toContain("회원 이름이 아니에요")
+        session.askAnyway(lastId(session))
+        await flush()
+        expect(sent()).toEqual([{ question: "체질량지수는 어디에서 봐?", linkId: null }])
+        expect(kinds(session)).toEqual(["coach"])
+
+        session.pickMember(SEA.linkId)
+        // The selected member's own name still goes, whatever was said about the other word.
+        session.ask("바다 체질량지수 변화는?")
+        session.askAnyway(lastId(session))
+        await flush()
+        expect(sent()[1]).toEqual({ question: "회원 체질량지수 변화는?", linkId: SEA.linkId })
+    })
+
+    it("does not ask again who was meant when that question is retried", async () => {
+        const session = await open([link("link-jisu", "지수"), SEA])
+        server.ask = 503
+        session.ask("체질량지수는 어디에서 봐?")
+        session.askAnyway(lastId(session))
+        await flush()
+        expect(kinds(session)).toEqual(["offer"])
+        server.ask = answer()
+        session.retry(lastId(session))
+        await flush()
+        expect(sent()).toEqual([sent()[0], sent()[0]])
+        expect(kinds(session)).toEqual(["coach"])
+    })
+
+    it("asks instead of answering about the selected member when another name is written onto a word", async () => {
+        const session = await askedAbout(SEA.linkId, "이번달하늘 출석은?")
+        expect([kinds(session), sent()]).toEqual([["who"], []])
+        session.askAbout(SKY.linkId, lastId(session))
+        await flush()
+        expect(sent()).toEqual([{ question: "이번달회원 출석은?", linkId: SKY.linkId }])
+    })
+
+    it("asks who is meant instead of taking the name, and sends the question about the one who was picked", async () => {
+        const session = await askedAbout(null, "하늘 PT 몇 회 남았어?")
+        expect([kinds(session), sent()]).toEqual([["who"], []])
+        session.askAbout(SEA.linkId, lastId(session))
+        await flush()
+        expect(sent()).toEqual([{ question: "회원 PT 몇 회 남았어?", linkId: SEA.linkId }])
+        expect(session.getState()).toMatchObject({ member: { linkId: SEA.linkId }, turns: [{ question: "하늘 PT 몇 회 남았어?", reply: { kind: "coach", scoped: true } }] })
+    })
+
+    it("does not answer about the selected member when the question names another one", async () => {
+        const session = await askedAbout(SEA.linkId, "하늘 PT 몇 회 남았어?")
+        expect([kinds(session), sent()]).toEqual([["who"], []])
+    })
+
+    it("sends a question that names the selected member without the name", async () => {
+        await askedAbout(SKY.linkId, "하늘 PT 몇 회 남았어?")
+        expect(sent()).toEqual([{ question: "회원 PT 몇 회 남았어?", linkId: SKY.linkId }])
+    })
+
+    it("sends nothing while there is no confirmed list to find names with", async () => {
+        const session = await open()
+        server.links = 503
+        await poll()
+        session.ask("하늘 PT 몇 회 남았어?")
+        await flush()
+        expect(sent()).toEqual([])
+        expect(chat(session)).toContain("질문을 보내지 않았어요")
+    })
+})
+
+describe("what an answer may be", () => {
+    it.each<[string, unknown]>([
+        ["no object", "남은 PT는 7회예요."],
+        ["no text", answer({ answer: " " })],
+        ["a topic outside the contract", answer({ topic: "INJURY" })],
+        ["a mode outside the contract", answer({ mode: "GUESS" })],
+        ["a value without its label", answer({ rows: [{ value: "7회" }] })],
+        ["an empty label", answer({ rows: [{ label: " ", value: "7회" }] })],
+        ["a value that is no text", answer({ rows: [{ label: "남은 횟수", value: 7 }] })],
+        ["a source without a path", answer({ sources: [{ title: "PT 캘린더" }] })],
+        ["rows that are no list", answer({ rows: { label: "남은 횟수", value: "7회" } })],
+    ])("refuses %s", (_name, data) => {
+        expect(() => parseCoachAnswer(data)).toThrow(ContractError)
+    })
+
+    it("reads missing lists as empty, drops unknown fields and keeps a few usable suggestions", () => {
+        const parsed = parseCoachAnswer({ ...answer({ sources: null, rows: undefined }), memberName: "SECRET", suggestions: ["가", " 가 ", "", 3, "나", "다", "라", "마", "바".repeat(301)] })
+        expect(parsed).toMatchObject({ sources: [], rows: [], suggestions: ["가", "나", "다", "라"] })
+        expect(JSON.stringify(parsed)).not.toContain("SECRET")
+    })
+})
+
+describe("what an answer shows", () => {
+    it("says whom it is about, what was looked up and when, the figures and the screen to check them on", async () => {
+        const session = await askedAbout(SKY.linkId)
+        const text = chat(session)
+        for (const part of ["남은 PT는 7회예요.", "기록 조회", "PT 잔여 횟수", "10:00 조회", "하늘 · ", "출처: PT 캘린더"]) expect(text).toContain(part)
+        expect(text).toMatch(/남은 횟수<\/dt><dd[^>]*>7회/)
+        expect(hrefs(text)).toEqual(["/pt-calendar"])
+        // A remaining count is not one of this month.
+        expect(text).not.toContain("이번 달")
+    })
+
+    it("links a guide to its original on this page and to its screen", async () => {
+        server.ask = GUIDE_ANSWER
+        const text = chat(await askedAbout(null, "회원 승인은 어디서 해?"))
+        expect(hrefs(text)).toEqual([GUIDE.source, GUIDE.path])
+        expect(text).toContain("버전 2026.12")
+        expect(text).toContain("기능 안내")
+    })
+
+    it("shows the server's text as text and links only to screens of this app", async () => {
+        server.ask = answer({
+            answer: '<img src=x onerror="alert(1)"> https://evil.example [링크](javascript:alert(1))',
+            rows: [{ label: "<b>굵게</b>", value: "<script>1</script>" }],
+            sources: [
+                { title: "밖", path: "https://evil.example" },
+                { title: "스크립트", path: "javascript:alert(1)" },
+                { title: "프로토콜", path: "//evil.example/trainer" },
+                { title: "운영", path: "/admin/accounts" },
+                { title: "없는 안내", path: "/trainer/help#guide-removed" },
+                { title: "쿼리", path: "/trainer/members?next=//evil.example" },
+                { title: "여기", path: "/trainer/help" },
+                { title: "기록 공유", path: "/trainer/shares" },
+            ],
+        })
+        const text = chat(await askedAbout(SKY.linkId))
+        expect(hrefs(text)).toEqual(["/trainer/shares"])
+        expect(text).not.toMatch(/<img|<b>|<script/)
+        expect(text).toContain("&lt;img")
+        expect(text).toContain("출처: 밖")
+    })
+
+    it("shows an empty value as missing and a source without an address as text, instead of refusing the answer", async () => {
+        server.ask = answer({ rows: [{ label: "남은 횟수", value: "" }], sources: [{ title: "PT 원장", path: "" }] })
+        const text = chat(await askedAbout(SKY.linkId))
+        expect(text).toMatch(/남은 횟수<\/dt><dd[^>]*>값 없음/)
+        expect(text).toContain("출처: PT 원장")
+        expect(hrefs(text)).toEqual([])
+    })
+
+    it.each(["INACTIVE", "PT_UNSCHEDULED"])("puts no member's name on a list of all members (%s), also while one is selected", async (topic) => {
+        server.ask = answer({ answer: "두 명이에요.", topic, rows: [] })
+        expect(chat(await askedAbout(SKY.linkId, "누가 비어 있어?"))).not.toContain("하늘")
+        stop?.()
+        // The agenda is the selected member's, so that one says whose it is.
+        server.ask = answer({ answer: "한 건이에요.", topic: "AGENDA", rows: [] })
+        expect(chat(await askedAbout(SKY.linkId, "오늘 일정은?"))).toContain("하늘 · ")
+    })
+
+    it("admits that figures came without a source", async () => {
+        server.ask = answer({ sources: [] })
+        expect(chat(await askedAbout(SKY.linkId))).toContain("근거가 함께 오지 않았어요")
+    })
+
+    it("tells a lookup that a model chose from one it did not", async () => {
+        server.ask = answer({ mode: "AI" })
+        expect(chat(await askedAbout(SKY.linkId))).toContain("AI가 고른 기록 조회")
+        stop?.()
+        server.ask = answer()
+        expect(chat(await askedAbout(SKY.linkId))).not.toContain("AI가 고른")
+    })
+
+    it("offers the members under a clarifying answer and asks the same question about the one picked", async () => {
+        server.ask = CLARIFY
+        const session = await askedAbout(null, "PT 몇 회 남았어?")
+        expect(chat(session)).toContain("같은 질문을 그 회원으로 다시 물어봐요")
+        expect(chat(session)).not.toContain("근거가 함께 오지 않았어요")
+        server.ask = answer()
+        session.askAbout(SKY.linkId, lastId(session))
+        await flush()
+        expect(sent()[1]).toEqual({ question: "PT 몇 회 남았어?", linkId: SKY.linkId })
+        expect(kinds(session)).toEqual(["coach"])
+        expect(chat(session)).not.toContain("그 회원으로 다시 물어봐요")
+    })
+
+    it("does not ask for a member under an answer about all of them", async () => {
+        server.ask = ROSTER
+        expect(chat(await askedAbout(null))).not.toContain("그 회원으로 다시 물어봐요")
+    })
+
+    it("offers the next questions only under the newest answer", async () => {
+        server.ask = answer({ suggestions: ["지난달 출석은 어때?"] })
+        const session = await askedAbout(SKY.linkId)
+        expect(chat(session)).toContain("지난달 출석은 어때?")
+        server.ask = answer({ suggestions: ["다음 주 일정은?"] })
+        session.ask("이번 달은?")
+        await flush()
+        expect(chat(session)).toContain("다음 주 일정은?")
+        expect(chat(session)).not.toContain("지난달 출석은 어때?")
+    })
+
+    it("says how many rows it leaves out at first", async () => {
+        server.ask = answer({ rows: Array.from({ length: 20 }, (_, index) => ({ label: `합성 ${index + 1}번`, value: "기록" })) })
+        const text = chat(await askedAbout(SKY.linkId))
+        expect(text).toContain("합성 8번")
+        expect(text).not.toContain("합성 9번")
+        expect(text).toContain("나머지 12개 보기")
+    })
+
+    it("suggests first questions that fit the selection, and none about PT while PT is off", async () => {
+        const session = await open()
+        for (const text of starters(false)) expect(html(session)).toContain(text)
+        session.pickMember(SKY.linkId)
+        for (const text of starters(true)) expect(html(session)).toContain(text)
+        vi.stubEnv("NEXT_PUBLIC_TRAINER_PT_ENABLED", "")
+        expect([...starters(false), ...starters(true)].join()).not.toMatch(/PT|출석/)
+    })
+})
+
+/** Everything a state holds that could be about a member or what was typed about one. */
+const traces = (state: HelpState) => JSON.stringify([state.turns, state.member]).match(/link-|7회|남았어|하늘|15일/g)
+
+const ENDINGS: [string, Partial<HelpState>, (session: HelpSession) => unknown][] = [
+    ["the link ended", { member: null, ended: true }, () => ((server.links = [SEA]), poll())],
+    ["the link began again under the same id", { member: null, ended: true }, () => ((server.links = [{ ...SKY, createdAt: "2026-12-29T00:30:00.000Z" }, SEA]), poll())],
+    ["the member was renamed", { member: null, ended: false, cleared: true }, () => ((server.links = [{ ...SKY, partnerAlias: "새벽" }, SEA]), poll())],
+    ["another member left", { ended: false, cleared: true }, () => ((server.links = [SKY]), poll())],
+    ["the check failed", { links: null, member: null, cleared: true }, () => ((server.links = 503), poll())],
+    ["the tab was hidden", { links: null, member: null, cleared: true }, () => turnTab("hidden")],
+    ["another member was picked", { member: { linkId: SEA.linkId, createdAt: SEA.createdAt }, cleared: false }, (session) => session.pickMember(SEA.linkId)],
+    ["the member was let go", { member: null, cleared: false }, (session) => session.leaveMember()],
+    ["the conversation was cleared", { member: null, cleared: false }, (session) => session.clear()],
+    ["the trainer role ended", { access: "denied" }, () => ((server.me = { role: "MEMBER", applicationStatus: "REVOKED" }), poll())],
+    [
+        "another account signed in",
+        { access: "failed", accessError: "session" },
+        () => {
+            login(OTHER)
+            window.dispatchEvent(Object.assign(new Event("storage"), { key: "auth-storage" }))
+        },
+    ],
+    ["the page went into the back/forward cache", { access: "checking" }, () => window.dispatchEvent(new Event("pagehide"))],
+]
+
+describe("an answer about a member leaves the screen", () => {
+    it.each(ENDINGS)("when %s", async (_name, expected, end) => {
+        const session = await askedAbout(SKY.linkId)
+        expect(traces(session.getState())).not.toBeNull()
+        await end(session)
+        expect(session.getState()).toMatchObject({ ...expected, turns: [] })
+        // The one who is still selected may keep an id, but no words and no figures.
+        if (!session.getState().member) expect(traces(session.getState())).toBeNull()
+        await poll()
+        await poll()
+        expect(kinds(session)).toEqual([])
+        expect(sent()).toHaveLength(1)
+    })
+
+    it.each(ENDINGS)("and does not arrive late when %s", async (_name, _expected, end) => {
+        const late = deferred()
+        server.ask = late.promise
+        const session = await askedAbout(SKY.linkId)
+        expect(kinds(session)).toEqual(["asking"])
+        await end(session)
+        expect(http.post.mock.calls[0][2].signal.aborted).toBe(true)
+        late.resolve(answer())
+        await flush()
+        await poll()
+        expect(kinds(session)).toEqual([])
+        expect(sent()).toHaveLength(1)
+    })
+
+    it("but a guide answer stays, without the words of the question and without a member's name on it", async () => {
+        server.ask = GUIDE_ANSWER
+        const session = await askedAbout(SKY.linkId, "하늘 승인은 어디서 해?")
+        session.pickMember(SEA.linkId)
+        expect(session.getState().turns).toMatchObject([{ question: null, reply: { kind: "coach" } }])
+        expect(chat(session)).toContain("회원 관리에서 승인해요.")
+        expect(chat(session)).not.toMatch(/하늘|바다/)
+    })
+
+    it("also when it was about all members and any one of them left", async () => {
+        server.ask = ROSTER
+        const session = await askedAbout(null)
+        await poll()
+        expect(kinds(session)).toEqual(["coach"])
+        server.links = [SEA]
+        await poll()
+        expect(session.getState()).toMatchObject({ turns: [], ended: false, cleared: true })
+        expect(html(session)).toContain("대화 일부를 지웠어요")
+        expect(html(session)).not.toContain("하늘")
+    })
+
+    it("and an answer about all members stays while one of them is picked", async () => {
+        server.ask = ROSTER
+        const session = await askedAbout(null)
+        session.pickMember(SKY.linkId)
+        expect(kinds(session)).toEqual(["coach"])
+    })
+})
+
+describe("nothing is asked twice by itself", () => {
+    it("through checks, focus and an unchanged list, and the answer stays", async () => {
+        const session = await askedAbout(SKY.linkId)
+        for (let round = 0; round < 5; round++) await poll()
+        window.dispatchEvent(new Event("focus"))
+        await flush()
+        expect(kinds(session)).toEqual(["coach"])
+        expect(sent()).toHaveLength(1)
+    })
+
+    it.each<[string, unknown, string]>([
+        ["400", 400, "짧게 바꿔서"],
+        ["429", 429, "요청이 너무 많아요"],
+        ["500", 500, "연결하지 못했어요"],
+        ["a timeout", Object.assign(new Error("timeout"), { code: "ECONNABORTED" }), "연결하지 못했어요"],
+        ["an answer outside the contract", { answer: 7 }, "응답을 확인하지 못했어요"],
+    ])("after %s: it says so, waits, and one press sends the same question again", async (_name, failure, message) => {
+        server.ask = failure
+        const session = await askedAbout(SKY.linkId)
+        expect(chat(session)).toContain(message)
+        expect(chat(session)).toContain("다시 물어보기")
+        expect(html(session)).not.toContain("RAW-SERVER-TEXT")
+        await poll()
+        await poll()
+        expect(sent()).toHaveLength(1)
+
+        server.ask = answer()
+        session.retry(lastId(session))
+        await flush()
+        expect(sent()).toEqual([sent()[0], sent()[0]])
+        expect(session.getState().turns).toMatchObject([{ question: "PT 몇 회 남았어?", reply: { kind: "coach" } }])
+        expect(chat(session)).not.toContain(message)
+    })
+
+    it.each([403, 404])("after %d: the link is checked at once, other answers leave, and nothing is sent again", async (status) => {
+        const session = await askedAbout(SKY.linkId)
+        const checks = http.get.mock.calls.length
+        server.ask = status
+        session.ask("지난달 출석은?")
+        await flush()
+        expect(http.get.mock.calls.length).toBeGreaterThan(checks)
+        expect(kinds(session)).toEqual(["offer"])
+        expect(chat(session)).toContain("지금은 답을 받을 수 없어요")
+        expect(html(session)).not.toMatch(/7회|RAW-SERVER-TEXT/)
+        await poll()
+        await poll()
+        expect(sent()).toHaveLength(2)
+    })
+
+    it("after 400 without a member: it also says that one may be needed", async () => {
+        server.ask = 400
+        expect(chat(await askedAbout(null))).toContain("회원을 먼저 골라 주세요")
+        stop?.()
+        expect(chat(await askedAbout(SKY.linkId))).not.toContain("회원을 먼저 골라 주세요")
+    })
+
+    it("keeps the answers when only the guides are loaded again", async () => {
+        const session = await askedAbout(SKY.linkId)
+        const checks = http.get.mock.calls.length
+        session.reloadGuides()
+        await flush()
+        expect(http.get.mock.calls.slice(checks).map(([url]) => url)).toEqual(["/api/trainer/help/guides"])
+        expect(kinds(session)).toEqual(["coach"])
+        expect(sent()).toHaveLength(1)
+    })
+
+    it("closes the screen when the login ended", async () => {
+        server.ask = 401
+        const session = await askedAbout(SKY.linkId)
+        expect(session.getState()).toMatchObject({ access: "failed", accessError: "unauthorized", links: null, turns: [] })
+    })
+
+    it("gives a question up when another refusal calls the link into doubt, and lets the trainer ask again", async () => {
+        const late = deferred()
+        server.ask = late.promise
+        const session = await askedAbout(SKY.linkId)
+        session.askMember("ENERGY_DEFICIT", SKY.linkId)
+        await flush()
+        late.resolve(answer())
+        await flush()
+        expect(kinds(session)).toEqual(["stopped", "insight"])
+        expect(chat(session)).toContain("답변을 멈췄어요")
+        expect(sent()).toHaveLength(1)
+        server.ask = answer()
+        session.retry(session.getState().turns[0].id)
+        await flush()
+        expect(kinds(session)).toEqual(["insight", "coach"])
+        expect(sent()).toHaveLength(2)
+    })
+
+    it("still offers the guides of this device while the assistant is out", async () => {
+        server.ask = 503
+        const session = await askedAbout(null, "회원 신청 승인 방법")
+        expect(session.getState().turns[0].reply).toMatchObject({ kind: "offer", error: "unavailable", reason: "guide", guideIds: ["approve"] })
+        expect(chat(session)).toContain(GUIDE.title)
+    })
+})

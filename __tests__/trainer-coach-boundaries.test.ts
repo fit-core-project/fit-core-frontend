@@ -137,6 +137,7 @@ let server: {
     links: unknown
     sessions: Record<string, unknown>
     insights: Record<string, Partial<Record<InsightTopic, unknown>>>
+    ask: unknown
 }
 let storage: Map<string, string>
 let logs: { mock: { calls: unknown[][] } }[]
@@ -153,7 +154,10 @@ async function reply(value: unknown): Promise<unknown> {
 const INSIGHTS = /^\/api\/trainer\/help\/links\/([^/]+)\/insights$/
 const SUMMARY = /^\/api\/trainer\/pt\/links\/([^/]+)\/sessions\/summary$/
 
-const asked = (linkId?: string) => http.post.mock.calls.filter(([url]) => linkId === undefined || INSIGHTS.exec(url)?.[1] === linkId).map(([, body]) => body.topic)
+const ASK_URL = "/api/trainer/help/ask"
+const asked = (linkId?: string) =>
+    http.post.mock.calls.filter(([url]) => INSIGHTS.test(url) && (linkId === undefined || INSIGHTS.exec(url)?.[1] === linkId)).map(([, body]) => body.topic)
+const questions = () => http.post.mock.calls.filter(([url]) => url === ASK_URL).map(([, body]) => body)
 const summaryReads = (linkId?: string) =>
     http.get.mock.calls.flatMap(([url]) => SUMMARY.exec(url)?.[1] ?? []).filter((id) => linkId === undefined || id === linkId)
 
@@ -165,27 +169,31 @@ beforeEach(() => {
     login(ME)
     auth.token = tokenFor(ME)
     page.visibilityState = "visible"
-    server = { links: [link(LINK)], sessions: { [LINK]: summary(10), [TWIN]: summary(8) }, insights: { [LINK]: {}, [TWIN]: {} } }
+    server = { links: [link(LINK)], sessions: { [LINK]: summary(10), [TWIN]: summary(8) }, insights: { [LINK]: {}, [TWIN]: {} }, ask: 503 }
     http.get.mockImplementation((url: string) => {
         if (url === "/api/trainer/me") return reply({ role: "TRAINER", applicationStatus: "APPROVED" })
         if (url === "/api/trainer/links") return reply(server.links)
         if (url === "/api/trainer/help/guides") return reply([])
         return reply(server.sessions[SUMMARY.exec(url)?.[1] ?? ""])
     })
-    http.post.mockImplementation((url: string, { topic }: { topic: InsightTopic }) => reply(server.insights[INSIGHTS.exec(url)?.[1] ?? ""]?.[topic]))
+    http.post.mockImplementation((url: string, { topic }: { topic: InsightTopic }) =>
+        reply(url === ASK_URL ? server.ask : server.insights[INSIGHTS.exec(url)?.[1] ?? ""]?.[topic]),
+    )
     logs = (["log", "info", "warn", "error"] as const).map((method) => vi.spyOn(console, method).mockImplementation(() => {}))
 })
 afterEach(async () => {
     await unmount()
     for (const log of logs) expect(log.mock.calls).toEqual([])
-    // In every test: the helper only reads, a question is one topic code, and no name, account or typed word travels.
+    // In every test: the helper only reads, a button sends one topic code, typed words go only to the assistant, and no
+    // name or account travels at all.
     for (const method of ["put", "patch", "delete"] as const) expect(http[method]).not.toHaveBeenCalled()
     for (const [url, body] of http.post.mock.calls) {
-        expect(url).toMatch(INSIGHTS)
-        expect(Object.keys(body)).toEqual(["topic"])
+        if (url !== ASK_URL) expect(url).toMatch(INSIGHTS)
+        expect(Object.keys(body)).toEqual(url === ASK_URL ? ["question", "linkId"] : ["topic"])
     }
     for (const [url, body] of [...http.get.mock.calls, ...http.post.mock.calls]) {
-        expect(JSON.stringify([url, body?.topic ?? null])).not.toMatch(/튼튼|새벽|며칠|example\.invalid/)
+        expect(JSON.stringify([url, body?.topic ?? null, body?.question ?? null])).not.toMatch(/튼튼|새벽|example\.invalid/)
+        if (url !== ASK_URL) expect(JSON.stringify([url, body?.topic ?? null])).not.toContain("며칠")
     }
     expect([...storage.keys()]).toEqual(["auth-storage"])
     vi.useRealTimers()
@@ -202,22 +210,33 @@ async function ask(...topics: InsightTopic[]) {
 describe("members with the same name", () => {
     it("reads nobody until the trainer picks one, also when the question names them", async () => {
         server.links = [link(LINK), link(TWIN, "튼튼", "2026-12-20T03:00:00Z")]
-        server.insights[TWIN].WORKOUT_DATES = insight("WORKOUT_DATES", { evidenceDays: 1, dates: ["2026-12-21"] })
+        server.ask = {
+            answer: "이번 달에 공유된 운동한 날은 1일이에요.",
+            topic: "WORKOUT_DATES",
+            period: "THIS_MONTH",
+            mode: "LOCAL",
+            sources: [{ title: "공유된 완료 운동", path: "/trainer/shares" }],
+            rows: [{ label: "12월 21일", value: "완료" }],
+            suggestions: [],
+        }
         await mount(h(HelpClient))
         expect(new Set(people().map(nameOf)).size).toBe(2)
         await type("질문", "튼튼 이번 달 운동 며칠 했어?")
         await press("질문하기")
         expect(pressed()).toEqual([])
         expect(button(ASK.WORKOUT_DATES).disabled).toBe(true)
-        expect([asked(), summaryReads()]).toEqual([[], []])
+        expect([questions(), asked(), summaryReads()]).toEqual([[], [], []])
 
         const offered = people(chat())
         const chosen = nameOf(offered[1])
         await click(offered[1])
-        expect([asked(LINK), asked(TWIN), summaryReads()]).toEqual([[], ["WORKOUT_DATES"], [TWIN]])
+        expect([questions(), asked(), summaryReads()]).toEqual([[{ question: "회원 이번 달 운동 며칠 했어?", linkId: TWIN }], [], [TWIN]])
         expect(pressed()).toEqual([chosen])
-        expect(chat().textContent).toContain(`${chosen} · ${ASK.WORKOUT_DATES}`)
-        expect(chat().textContent).toContain("12월 21일 (월)")
+        // The answer says whom it is about, and the question on the screen is still the one that was typed.
+        expect(chat().textContent).toContain(chosen)
+        expect(chat().textContent).toContain("튼튼 이번 달 운동 며칠 했어?")
+        expect(chat().textContent).toContain("이번 달에 공유된 운동한 날은 1일이에요.")
+        expect(hrefs()).toContain("/trainer/shares")
     })
 
     it("keeps the label of two people connected in the same second when the server lists them the other way round", async () => {

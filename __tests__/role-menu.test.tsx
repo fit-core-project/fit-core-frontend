@@ -6,6 +6,7 @@ import Settings from "@/app/my/settings/Settings"
 import Profile from "@/app/my/profile/Profile"
 import trainerApi from "@/app/trainer/api"
 import type { TrainerMe } from "@/app/trainer/contract"
+import { screenName } from "@/app/trainer/help/helpRoutes"
 import { buildDemoProfile } from "./fixtures/demoProfile"
 
 const auth = vi.hoisted(() => ({ token: null as string | null, isLoading: false, user: null as { role: string } | null }))
@@ -79,6 +80,13 @@ describe("role menu", () => {
     it("names the entries in Korean", () => {
         const markup = html(<RoleMenu />)
         for (const label of ["내 메뉴", "회원 신청", "PT 캘린더"]) expect(markup).toContain(label)
+        expect(markup).not.toContain("코치 AI 비서")
+    })
+
+    it("offers a trainer the assistant by the name its own screen has", () => {
+        answer({ role: "TRAINER", applicationStatus: "APPROVED" })
+        expect(html(<RoleMenu />)).toMatch(/<a href="\/trainer\/help">코치 AI 비서/)
+        expect(screenName("/trainer/help")).toBe("코치 AI 비서")
     })
 
     it("follows each feature flag", () => {

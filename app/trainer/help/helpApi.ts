@@ -1,19 +1,40 @@
 /**
- * /api/trainer/help/** client. What a trainer types never reaches this file: a search takes a loaded guide and
- * sends that guide's own title, and a member question takes one topic code. Nothing here logs, caches or stores.
+ * /api/trainer/help/** client. Only `ask` sends typed words: in the body, never in an address, and once per press. A
+ * search takes a loaded guide and sends that guide's own title, and a member question takes one topic code. Nothing here
+ * logs, caches or stores.
  */
 import { kstClock } from "@/app/pt-calendar/calendar"
 import AxiosController from "@/lib/axios/AxiosController"
+import { aiRequestConfig } from "@/lib/axios/requestPolicy"
 import { isDemoMode } from "@/utils/demoMode"
 import { parseLinks, parseMe, type TrainerLink, type TrainerMe } from "../contract"
 import { runForAccount } from "../session"
-import { type Guide, type GuideList, type Insight, type InsightTopic, parseGuides, parseInsight, parseSearch } from "./helpContract"
+import {
+    type CoachAnswer,
+    type CoachContext,
+    type Guide,
+    type GuideList,
+    type Insight,
+    type InsightTopic,
+    parseCoachAnswer,
+    parseGuides,
+    parseInsight,
+    parseSearch,
+} from "./helpContract"
 import { isHelpEnabled } from "./helpRoutes"
 
 const BASE = "/api/trainer/help"
 
 /** An answer can cross midnight, and a device clock can be a little off. After this, another week or month is a wrong answer. */
 const MIDNIGHT_GRACE_MS = 5 * 60_000
+
+export interface CoachQuestion {
+    /** Without the names of linked members, see helpNames.ts. */
+    question: string
+    /** The member who is selected right now. The server checks the link again for every question. */
+    linkId: string | null
+    context: CoachContext | null
+}
 
 /** Nothing leaves the browser when the feature is off or in demo mode. */
 async function run<T>(accountId: string, request: () => Promise<T>): Promise<T> {
@@ -41,6 +62,13 @@ const helpApi = {
             const now = Date.now()
             const around = [now - MIDNIGHT_GRACE_MS, now + MIDNIGHT_GRACE_MS].map((time) => kstClock(time).date)
             return parseInsight(data, topic, kstClock(now).date, around)
+        }),
+
+    /** Has no `requestId`: with one, the shared client would send the question again by itself after renewing a login. */
+    ask: (accountId: string, { question, linkId, context }: CoachQuestion, signal?: AbortSignal): Promise<CoachAnswer> =>
+        run(accountId, async () => {
+            const body = { question, linkId, ...(context && { context }) }
+            return parseCoachAnswer(await AxiosController.post<unknown>(`${BASE}/ask`, body, aiRequestConfig({ signal })))
         }),
 }
 

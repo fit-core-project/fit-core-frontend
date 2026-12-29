@@ -182,6 +182,7 @@ let server: {
     guides: () => unknown
     search: (body: { question: string }) => unknown
     insight: (body: { topic: InsightTopic }, url: string) => unknown
+    ask: () => unknown
 }
 
 beforeEach(() => {
@@ -209,6 +210,10 @@ beforeEach(() => {
         guides: () => GUIDES,
         search: ({ question }) => ({ results: GUIDES.filter((item) => item.title === question) }),
         insight: ({ topic }) => insight(topic, topic === "PT_NEXT_WEEK" ? { confirmed: 0, pending: 0 } : topic === "ENERGY_DEFICIT" ? { deficitKcal: 0, evidenceDays: 1 } : {}),
+        // The assistant itself is covered by trainer-coach-assistant.test.ts.
+        ask: () => {
+            throw httpError(503)
+        },
     }
     http.get.mockImplementation(async (url: string) => {
         if (url === "/api/trainer/me") return server.me()
@@ -218,6 +223,7 @@ beforeEach(() => {
     })
     http.post.mockImplementation(async (url: string, body: never) => {
         if (url === "/api/trainer/help/search") return server.search(body)
+        if (url === "/api/trainer/help/ask") return server.ask()
         if (/^\/api\/trainer\/help\/links\/[^/]+\/insights$/.test(url)) return server.insight(body, url)
         throw new Error(`unexpected POST ${url}`)
     })
@@ -268,6 +274,7 @@ describe("flags and entry", () => {
             helpApi.guides(TRAINER),
             helpApi.search(TRAINER, parseGuides(GUIDES).guides[0]),
             helpApi.insight(TRAINER, SKY.linkId, "WORKOUT_DATES"),
+            helpApi.ask(TRAINER, { question: "질문", linkId: null, context: null }),
         ]
         const refused = async () => {
             for (const result of await Promise.allSettled(all())) expect(result.status).toBe("rejected")
@@ -503,8 +510,8 @@ describe("guide answers", () => {
     })
 })
 
-describe("typed questions stay on the device", () => {
-    it("maps them locally and sends no typed word, stores nothing and logs nothing", async () => {
+describe("typed questions", () => {
+    it("are sent only as the body of one question each, without a member's name, and are never stored or logged", async () => {
         const logs = (["log", "warn", "error", "info", "debug"] as const).map((level) => vi.spyOn(console, level))
         const session = await open()
         for (const typed of [
@@ -520,9 +527,14 @@ describe("typed questions stay on the device", () => {
         session.askMember("WORKOUT_DATES", SKY.linkId)
         await flush()
 
-        const sent = JSON.stringify([...http.get.mock.calls, ...http.post.mock.calls].map(([url, body]) => [url, body]))
-        expect(sent).not.toMatch(/하늘|010|비밀|며칠|잡아줘/)
-        const allowed = /^\/api\/trainer\/(me|links|help\/(guides|search|links\/link-sky\/insights))$/
+        // The questions that name a member wait for the trainer to say who is meant.
+        expect(calls("post", "/ask").map(([, body]) => body)).toEqual([
+            { question: "회원 신청 승인하기", linkId: null },
+            { question: "비밀 문장", linkId: null },
+        ])
+        const others = [...http.get.mock.calls, ...http.post.mock.calls].filter(([url]) => !url.endsWith("/ask"))
+        expect(JSON.stringify(others.map(([url, body]) => [url, body]))).not.toMatch(/하늘|010|비밀|며칠|잡아줘/)
+        const allowed = /^\/api\/trainer\/(me|links|help\/(ask|guides|search|links\/link-sky\/insights))$/
         for (const [url] of [...http.get.mock.calls, ...http.post.mock.calls]) expect(url).toMatch(allowed)
         expect(http.put).not.toHaveBeenCalled()
         expect(http.delete).not.toHaveBeenCalled()
@@ -590,8 +602,9 @@ describe("typed questions stay on the device", () => {
 
     it("does not present a loosely related guide as the way to do what was refused", async () => {
         const session = await open()
-        session.ask("하늘 회원 연결 해제해줘")
-        expect(answers(session)[0]).toMatchObject({ kind: "offer", reason: "action", guideIds: ["approve"] })
+        session.ask("회원 연결 해제해줘")
+        await flush()
+        expect(answers(session)[0]).toMatchObject({ kind: "offer", error: "unavailable", reason: "action", guideIds: ["approve"] })
         expect(markup(session)).not.toContain("직접 하는 방법")
         expect(markup(session)).toContain("혹시 이 안내인가요?")
     })
@@ -608,14 +621,21 @@ describe("choosing a member", () => {
         session.pickMember(SEA.linkId)
         session.ask("하늘 이번 달 운동 며칠 했어?")
         await flush()
-        expect(calls("post", "insights")).toHaveLength(0)
+        expect(http.post).not.toHaveBeenCalled()
+        expect(answers(session)).toEqual([{ kind: "who" }])
+        expect(markup(session)).toContain("누구에 대한 질문인지 골라 주세요")
+
+        // The same without a name: while the assistant is out, the buttons on this device ask who is meant as well.
+        session.clear()
+        session.ask("이번 달 운동 며칠 했어?")
+        await flush()
         expect(answers(session)).toEqual([expect.objectContaining({ kind: "offer", reason: "member", topics: ["WORKOUT_DATES"] })])
 
         const [{ id }] = session.getState().turns
         session.askMember("WORKOUT_DATES", SKY.linkId, id)
         await flush()
         expect(calls("post", "insights").map(([url]) => url)).toEqual(["/api/trainer/help/links/link-sky/insights"])
-        expect(JSON.stringify(session.getState().turns)).not.toContain("하늘 이번 달")
+        expect(JSON.stringify(session.getState().turns)).not.toContain("이번 달 운동")
     })
 
     it("tells members with the same name apart", () => {
@@ -804,8 +824,9 @@ describe("stale member answers", () => {
         server.links = () => [SEA]
         show("visible")
         await flush()
-        expect(session.getState().ended).toBe(false)
-        expect(session.getState().turns).toHaveLength(1)
+        // Without its words the question cannot be asked any more, so it goes as a whole, and the screen says so.
+        expect(session.getState()).toMatchObject({ ended: false, cleared: true, turns: [] })
+        expect(markup(session)).toContain("대화 일부를 지웠어요")
         expect(markup(session)).not.toContain("하늘")
     })
 

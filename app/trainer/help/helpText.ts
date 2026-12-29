@@ -3,9 +3,9 @@ import { dateLabel } from "@/app/coaching/coachingLogic"
 import type { TrainerLink } from "../contract"
 import { type TrainerErrorKind, trainerErrorMessage } from "../errors"
 import { formatKstDateTime } from "../format"
-import { type Guide, type Insight, type InsightTopic, rangeDays } from "./helpContract"
+import { type CoachAnswer, type CoachMode, type CoachPeriod, type CoachTopic, type Guide, type Insight, type InsightTopic, rangeDays } from "./helpContract"
 import type { OfferReason } from "./helpQuestion"
-import { screenName } from "./helpRoutes"
+import { HELP_PATH, isPtEnabled, screenName } from "./helpRoutes"
 
 export const TOPIC_LABEL: Record<InsightTopic, string> = {
     WORKOUT_DATES: "이번 달 공유된 운동한 날",
@@ -17,7 +17,114 @@ const NO_GUESS = "추측해서 답하지 않을게요."
 
 export const MISSING_GUIDE_TEXT = `이 안내의 근거를 지금 확인하지 못했어요. ${NO_GUESS}`
 
-export const OFFER_TEXT: Record<OfferReason, string> = {
+/* ---------- assistant ---------- */
+
+export const COACH_NAME = "코치 AI 비서"
+
+export const WHO_TEXT = "질문에 회원 이름이 있는 것 같아요. 별명은 겹칠 수 있어서 이름만으로 회원을 고르지 않아요. 누구에 대한 질문인지 골라 주세요."
+export const STOPPED_TEXT = "연결을 다시 확인하느라 답변을 멈췄어요."
+export const CLEARED_TEXT = "연결을 다시 확인하는 동안 회원 기록이 있을 수 있는 대화를 지웠어요. 필요한 내용은 다시 물어봐 주세요."
+export const NO_SOURCE_TEXT = "이 답변에는 근거가 함께 오지 않았어요. 해당 화면에서 직접 확인해 주세요."
+
+/** 403 and 404 have several causes, and the server does not say which. Without a member, 400 may mean that one is needed. */
+export function coachErrorText(error: TrainerErrorKind | "unsent", hasMember: boolean): string {
+    switch (error) {
+        case "unsent":
+            return "회원 목록을 확인하지 못해 질문을 보내지 않았어요. 목록을 다시 확인한 뒤 물어봐 주세요."
+        case "forbidden":
+        case "notFound":
+            return "지금은 답을 받을 수 없어요. 연결, 동의, 공유나 이용 권한이 바뀌었을 수 있어요."
+        case "badRequest":
+            return hasMember
+                ? "이 질문은 처리하지 못했어요. 짧게 바꿔서 다시 물어봐 주세요."
+                : "이 질문은 처리하지 못했어요. 한 회원의 기록을 묻는 질문이면 회원을 먼저 골라 주세요. 아니면 짧게 바꿔서 다시 물어봐 주세요."
+        default:
+            return trainerErrorMessage("load", error)
+    }
+}
+
+/** "AI" means that a model chose which record to look up. The figures come from the records either way. */
+export const MODE_LABEL: Record<CoachMode, string> = {
+    LOCAL: "기록 조회",
+    AI: "AI가 고른 기록 조회",
+    GUIDE: "기능 안내",
+    CLARIFY: "추가 확인",
+}
+
+const COACH_TOPIC_LABEL: Record<Exclude<CoachTopic, "GUIDE" | "UNKNOWN">, string> = {
+    PT_BALANCE: "PT 잔여 횟수",
+    PT_UNSCHEDULED: "PT 일정이 없는 회원",
+    INACTIVE: "운동 기록이 뜸한 회원",
+    AGENDA: "PT 일정",
+    ATTENDANCE: "출석",
+    WORKOUT_DATES: "운동한 날",
+    BENCH_TREND: "벤치프레스 추이",
+    PLATEAU: "기록 정체 여부",
+    CALORIE_DEFICIT: "칼로리 적자",
+    PROTEIN_GOAL: "단백질 목표",
+    BODY_TREND: "체성분 변화",
+}
+
+const PERIOD_LABEL: Record<CoachPeriod, string> = {
+    TODAY: "오늘",
+    THIS_WEEK: "이번 주",
+    NEXT_WEEK: "다음 주",
+    THIS_MONTH: "이번 달",
+    LAST_MONTH: "지난달",
+    LAST_14_DAYS: "최근 14일",
+    LAST_3_MONTHS: "최근 3개월",
+}
+
+/** What was looked up, and for when. A remaining count has no period. null: nothing was looked up. */
+export function coachBasis({ topic, period }: Pick<CoachAnswer, "topic" | "period">): string | null {
+    if (topic === "GUIDE" || topic === "UNKNOWN") return null
+    const label = COACH_TOPIC_LABEL[topic]
+    return period === null || topic === "PT_BALANCE" ? label : `${label} · ${PERIOD_LABEL[period]}`
+}
+
+/** Lists of all members, also when one is selected. Under that one's name it would look like a list about them. */
+export const isRoster = (topic: CoachTopic): boolean => topic === "PT_UNSCHEDULED" || topic === "INACTIVE"
+
+const WITHOUT_MEMBER: ReadonlySet<CoachTopic> = new Set<CoachTopic>(["GUIDE", "PT_UNSCHEDULED", "INACTIVE", "AGENDA"])
+
+/** The question was sent without a member and may need one. Then the answer comes with the list to pick from. */
+export const mayNeedMember = ({ mode, topic }: Pick<CoachAnswer, "mode" | "topic">): boolean =>
+    !WITHOUT_MEMBER.has(topic) && (mode === "CLARIFY" || topic !== "UNKNOWN")
+
+/** Where an answer comes from. A guide or a screen of this app becomes a link. Any other address stays plain text. */
+export function coachSources(sources: CoachAnswer["sources"], guides: readonly Guide[]): { cited: { title: string; guide: Guide | null }[]; screens: string[] } {
+    const guideAt = (path: string) => guides.find((guide) => guide.source === path) ?? null
+    const cited = sources.map(({ title, path }) => ({ title, guide: guideAt(path) }))
+    const paths = sources.map(({ path }) => guideAt(path)?.path ?? path)
+    return {
+        cited: cited.filter((item, index) => cited.findIndex((other) => other.title === item.title && other.guide === item.guide) === index),
+        // This very screen is no place to go to.
+        screens: [...new Set(paths)].filter((path) => path !== HELP_PATH && screenName(path) !== null),
+    }
+}
+
+/** First questions, all of them about topics the server knows. */
+export function starters(aboutMember: boolean): string[] {
+    const pt = isPtEnabled()
+    return aboutMember
+        ? [
+              ...(pt ? ["PT 횟수가 얼마나 남았어?", "이번 달 출석은 어때?"] : []),
+              "이번 달에 운동한 날은 언제야?",
+              "최근 3개월 벤치프레스 추이는 어때?",
+              "이번 주 칼로리 적자는 얼마야?",
+              "이번 주 단백질 목표는 채웠어?",
+          ]
+        : [
+              ...(pt ? ["오늘 PT 일정 알려 줘", "다음 주 PT 일정이 없는 회원은 누구야?"] : []),
+              "최근 14일 동안 운동 기록이 없는 회원은 누구야?",
+              "회원 신청은 어디에서 승인해?",
+          ]
+}
+
+/* ---------- what this device offers without the assistant ---------- */
+
+export const OFFER_TEXT: Record<Exclude<OfferReason, "none"> | "guide", string> = {
+    guide: "그동안 이 안내에서 방법을 볼 수 있어요.",
     member: "아래에 적힌 내용만 확인해요. 누구의 기록인지 직접 골라 주세요. 입력한 이름으로는 회원을 고르지 않아요.",
     choose: "여러 뜻으로 읽을 수 있어요. 궁금한 내용을 골라 주세요.",
     partial: `질문에 꼭 맞는 안내는 찾지 못했어요. ${NO_GUESS} 비슷한 안내만 보여 드려요.`,
@@ -27,7 +134,6 @@ export const OFFER_TEXT: Record<OfferReason, string> = {
     goal: "목표와의 차이는 에너지 적자가 아니어서 답할 수 없어요. 섭취량과 총소모 추정치로 계산한 적자만 볼 수 있어요.",
     hypothetical: "가정한 상황은 계산하지 않아요. 공유된 실제 기록만 볼 수 있어요.",
     ptOff: "PT 일정 기능이 꺼져 있어 확인할 수 없어요.",
-    none: `등록된 안내에서 근거를 찾지 못했어요. ${NO_GUESS}`,
 }
 
 /** 403 and 404 have several causes, and the server does not say which. */

@@ -117,10 +117,9 @@ describe("typed words after a name moved to another member", () => {
         await vi.advanceTimersByTimeAsync(POLL_MS)
         // The buttons below the question call the other member "하늘" now, so the question would point at them.
         expect(session.getState().links).toEqual(SWAPPED)
-        expect(typed(session)).toEqual([null])
-        // Nobody's link ended, and the choice itself is still open.
-        expect(session.getState()).toMatchObject({ ended: false, turns: [{ reply: { kind: "offer", reason: "member" } }] })
-        expect(insightsAsked()).toEqual([])
+        // Nobody's link ended, but without its words there is no question left to choose a member for.
+        expect(session.getState()).toMatchObject({ ended: false, cleared: true, turns: [] })
+        expect(http.post).not.toHaveBeenCalled()
     })
 
     it("leave with the names when the tab is hidden, and do not return next to the new ones", async () => {
@@ -131,7 +130,7 @@ describe("typed words after a name moved to another member", () => {
         server.links = () => SWAPPED
         await tab("visible")
         expect(session.getState().links).toEqual(SWAPPED)
-        expect(typed(session)).toEqual([null])
+        expect(typed(session)).toEqual([])
     })
 
     it("leave with the names when the check fails, also those typed before the names came back", async () => {
@@ -144,12 +143,15 @@ describe("typed words after a name moved to another member", () => {
         expect(session.getState()).toMatchObject({ links: null, accessError: "unavailable" })
         expect(JSON.stringify(session.getState())).not.toContain("하늘")
 
+        // Without a list the names in it cannot be recognized, so the question is not sent at all.
         session.ask(QUESTION)
+        expect(session.getState().turns).toMatchObject([{ question: QUESTION, reply: { kind: "offer", error: "unsent" } }])
         server.links = () => SWAPPED
         session.recheck()
         await flush()
         expect(session.getState().links).toEqual(SWAPPED)
-        expect(typed(session)).toEqual([null, null])
+        expect(typed(session)).toEqual([null])
+        expect(http.post).not.toHaveBeenCalled()
     })
 
     it("stay while every member keeps their name, in any order and also when someone joins", async () => {

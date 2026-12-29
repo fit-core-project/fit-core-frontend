@@ -134,7 +134,7 @@ async function open(): Promise<HelpSession> {
 }
 
 /** Whose records were asked for, in order. */
-const asked = () => http.post.mock.calls.map(([url]) => String(url).split("/")[5])
+const asked = () => http.post.mock.calls.map(([url]) => String(url)).filter((url) => url.endsWith("/insights")).map((url) => url.split("/")[5])
 const insights = ({ turns }: HelpState) => turns.flatMap(({ reply }) => (reply.kind === "insight" ? [reply] : []))
 const amounts = (session: HelpSession) => insights(session.getState()).map(({ insight }) => (insight?.available && insight.topic === "ENERGY_DEFICIT" ? insight.deficitKcal : null))
 const typed = (session: HelpSession) => session.getState().turns.flatMap(({ question }) => question ?? [])
@@ -308,7 +308,12 @@ describe("what a picked member leaves behind", () => {
     })
 
     it("is not an answer to the question that stays open: the next click alone decides who is meant", async () => {
-        const session = await withAnswer()
+        const session = await open()
+        // Without a name it is sent. This server does not answer, so what stays is the offer of this device.
+        session.ask("이번 주 에너지 적자는 얼마야?")
+        await flush()
+        session.askMember("ENERGY_DEFICIT", "link-a")
+        await flush()
         turnTab("hidden")
         turnTab("visible")
         await flush()
