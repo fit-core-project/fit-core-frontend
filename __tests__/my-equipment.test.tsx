@@ -231,6 +231,15 @@ describe("the list", () => {
 })
 
 describe("registering", () => {
+    it.each([["한 손 기준", "PER_HAND_KG"], ["보조 중량", "ASSIST_KG"]])("keeps the entered numbers for %s", async (label, unit) => {
+        await open()
+        await press("첫 장비 등록하기")
+        await fillNew()
+        await press(label)
+        await press("장비 등록하기")
+        expect(bodiesOf(CREATE)).toEqual([{ ...NEW_BODY, unit }])
+    })
+
     it("sends exactly what was entered, once, and not shared", async () => {
         await open()
         await press("첫 장비 등록하기")

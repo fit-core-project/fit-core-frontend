@@ -10,6 +10,7 @@ import { useAccountResource } from "@/app/trainer/useAccountResource"
 import { Button, ButtonLink, EmptyState, Notice, Section, Sheet, Skeleton, Surface, Tag, TextField, ToggleChip } from "@/components/ui"
 import { useLoginKey, useSignedIn } from "@/hooks/useLogin"
 import { useSettingsStore } from "@/store/settingsStore"
+import { LOAD_UNIT_LABEL } from "@/utils/loadUnit"
 import equipmentApi from "./equipmentApi"
 import { EquipmentForm } from "./EquipmentForm"
 import { type Equipment, type EquipmentFields, gymNamesOf, groupByExercise, NAME_MAX_LENGTH, toOwnCopy, weightsSummary, type WeightUnit } from "./equipmentModel"
@@ -335,6 +336,7 @@ function EquipmentHome({ accountId }: { accountId: string }) {
                             <SharedFact label="헬스장">{gymOf(target)}</SharedFact>
                             <SharedFact label="장비">{nameOf(target)}</SharedFact>
                             <SharedFact label="운동">{exerciseName(target.exerciseId)}</SharedFact>
+                            <SharedFact label="중량 기준">{loadUnitOf(target)}</SharedFact>
                             <SharedFact label="중량">{weightsSummary(target, weightUnit)}</SharedFact>
                         </dl>
                         <ul className="list-disc space-y-1 pl-5 text-ink-2">
@@ -391,6 +393,7 @@ function EquipmentHome({ accountId }: { accountId: string }) {
 
 const nameOf = (item: Equipment) => item.alias || "별명 없는 장비"
 const gymOf = (item: Equipment) => item.gymName || "헬스장 이름 없음"
+const loadUnitOf = (item: Equipment) => LOAD_UNIT_LABEL[item.unit ?? "KG"]
 /** Registering while one gym is shown is about that gym. Everything else is still empty. */
 const startIn = (gymName: string): EquipmentFields => ({ gymName, alias: "", exerciseId: "", unitKg: null, weightsKg: [] })
 /** A copy is for another gym. Where a member trains is also nothing for a trainer's own list to take over unasked. */
@@ -419,6 +422,7 @@ function EquipmentCard({
             <div className="flex min-w-0 flex-col gap-1">
                 <h3 className="text-body font-bold text-ink [overflow-wrap:anywhere]">{name}</h3>
                 <p className="text-body-sm text-ink-2 [overflow-wrap:anywhere]">{gymOf(item)}</p>
+                <p className="text-body-sm text-ink">중량 기준: {loadUnitOf(item)}</p>
                 <p className="text-body-sm tabular-nums text-ink">{weightsSummary(item, unit)}</p>
                 {item.sharedWithTrainer && (
                     <Tag className="mt-1 self-start">

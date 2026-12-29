@@ -1,4 +1,5 @@
 import type { ExerciseCatalogItem } from "@/services/mockDataFactory"
+import type { LoadUnit } from "@/types/routine"
 import { muscleLabel } from "@/utils/displayLabels"
 import { displayToKg, validateNumericRange } from "@/utils/numericValidation"
 
@@ -10,6 +11,8 @@ export interface Equipment {
     gymName: string
     alias: string
     exerciseId: string
+    /** What `unitKg` and `weightsKg` count. Rows from before there was a choice have none, which means KG. */
+    unit?: LoadUnit
     /** The smallest step the weight can change by. Null when the server has none. */
     unitKg: number | null
     /** Ascending, without duplicates. */
@@ -161,9 +164,9 @@ export function withSaved(items: readonly Equipment[], saved: Equipment): Equipm
 
 /* ---------- writes ---------- */
 
-/** The body of a write: the contract's fields and nothing else the object may carry. */
-export function toWrite({ gymName, alias, exerciseId, unitKg, weightsKg, selected, sharedWithTrainer }: EquipmentWrite): EquipmentWrite {
-    return { gymName, alias, exerciseId, unitKg, weightsKg, ...(selected === undefined ? {} : { selected }), sharedWithTrainer }
+/** The body of a write: the contract's fields and nothing else the object may carry. Left out, `unit` would become KG. */
+export function toWrite({ gymName, alias, exerciseId, unit, unitKg, weightsKg, selected, sharedWithTrainer }: EquipmentWrite): EquipmentWrite {
+    return { gymName, alias, exerciseId, ...(unit ? { unit } : {}), unitKg, weightsKg, ...(selected === undefined ? {} : { selected }), sharedWithTrainer }
 }
 
 /**
@@ -178,10 +181,11 @@ export function toUpdate(current: Equipment, changes: Partial<EquipmentFields & 
  * A copy that belongs to whoever saves it. Only what describes the equipment is taken over: never the id, whether it is in
  * use, or that the original is shared.
  */
-export const toOwnCopy = ({ gymName, alias, exerciseId, unitKg, weightsKg }: Equipment): EquipmentWrite => ({
+export const toOwnCopy = ({ gymName, alias, exerciseId, unit, unitKg, weightsKg }: Equipment): EquipmentWrite => ({
     gymName,
     alias,
     exerciseId,
+    ...(unit ? { unit } : {}),
     unitKg,
     weightsKg: [...weightsKg],
     selected: false,

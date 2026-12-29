@@ -5,7 +5,9 @@ import { Check, ChevronRight, Plus, X } from "lucide-react"
 import type { AccountResource } from "@/app/trainer/useAccountResource"
 import { Button, EmptyState, Notice, Sheet, Skeleton, TextField, ToggleChip } from "@/components/ui"
 import { useSettingsStore } from "@/store/settingsStore"
+import type { LoadUnit } from "@/types/routine"
 import { equipmentLabel, muscleLabel } from "@/utils/displayLabels"
+import { LOAD_UNIT_LABEL, LOAD_UNITS } from "@/utils/loadUnit"
 import {
     EMPTY_INPUT,
     type EquipmentFields,
@@ -24,6 +26,11 @@ import {
 
 const UNITS = ["kg", "lbs"] as const
 const EMPTY_RANGE = { from: "", to: "", gap: "" }
+const LOAD_UNIT_HINT: Record<LoadUnit, string> = {
+    KG: "바벨이나 머신처럼 드는 중량을 그대로 적어요.",
+    ASSIST_KG: "보조 풀업 머신처럼 몸을 받쳐 주는 중량이에요. 숫자가 클수록 쉬워요.",
+    PER_HAND_KG: "덤벨처럼 한 손에 드는 중량이에요. 양손을 더하지 말고 적어 주세요.",
+}
 
 interface Props {
     title: string
@@ -49,6 +56,7 @@ export function EquipmentForm({ title, description, initial, isNew, exercises, e
     const [gymName, setGymName] = useState(initial?.gymName ?? "")
     const [alias, setAlias] = useState(initial?.alias ?? "")
     const [exerciseId, setExerciseId] = useState(initial?.exerciseId ?? "")
+    const [loadUnit, setLoadUnit] = useState<LoadUnit>(initial?.unit ?? "KG")
     const [weightsKg, setWeightsKg] = useState<number[]>(initial?.weightsKg ?? [])
     const [step, setStep] = useState(() => (initial ? knownWeight(initial.unitKg, weightUnit) : EMPTY_INPUT))
     const [range, setRange] = useState(EMPTY_RANGE)
@@ -124,7 +132,7 @@ export function EquipmentForm({ title, description, initial, isNew, exercises, e
     const save = () => {
         setAttempted(true)
         if (missing.length > 0 || step.kg === null) return
-        onSave({ gymName: gymName.trim(), alias: alias.trim(), exerciseId, unitKg: step.kg, weightsKg }, selected)
+        onSave({ gymName: gymName.trim(), alias: alias.trim(), exerciseId, ...(loadUnit !== "KG" || initial?.unit ? { unit: loadUnit } : {}), unitKg: step.kg, weightsKg }, selected)
     }
 
     const close = () => {
@@ -257,6 +265,25 @@ export function EquipmentForm({ title, description, initial, isNew, exercises, e
                     hint="같은 운동 장비가 여러 대일 때 구분할 수 있게 적어 주세요."
                     error={shown("alias")}
                 />
+
+                <div className="flex flex-col gap-2">
+                    <p id="equipment-load-unit" className="text-body-sm font-bold text-ink">
+                        중량 기준
+                    </p>
+                    <div role="group" aria-labelledby="equipment-load-unit" className="flex flex-wrap gap-2">
+                        {LOAD_UNITS.map((option) => (
+                            <ToggleChip key={option} pressed={loadUnit === option} onClick={() => edit(setLoadUnit)(option)}>
+                                {LOAD_UNIT_LABEL[option]}
+                            </ToggleChip>
+                        ))}
+                    </div>
+                    <p className="text-caption text-ink-2">{LOAD_UNIT_HINT[loadUnit]}</p>
+                    {loadUnit !== (initial?.unit ?? "KG") && (weightsKg.length > 0 || step.kg !== null) && (
+                        <p role="status" className="text-caption text-ink-2">
+                            기준을 바꿔도 적어 둔 중량은 바꿔 계산하지 않아요. 숫자가 맞는지 확인해 주세요.
+                        </p>
+                    )}
+                </div>
 
                 <fieldset className="flex min-w-0 flex-col gap-3">
                     <legend className="mb-1 text-body-sm font-bold text-ink">

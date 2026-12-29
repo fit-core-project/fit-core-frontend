@@ -6,6 +6,7 @@ import AxiosController from "@/lib/axios/AxiosController"
 import { ContractError } from "@/app/trainer/contract"
 import { runForAccount } from "@/app/trainer/session"
 import { getExerciseCatalog } from "@/services/exerciseService"
+import { isLoadUnit } from "@/utils/loadUnit"
 import { type Equipment, type EquipmentWrite, type Exercise, mergeWeights, toExercises, toWrite } from "./equipmentModel"
 
 export const EQUIPMENT_API = "/api/weight/equipment"
@@ -26,11 +27,15 @@ export function parseEquipment(data: unknown): Equipment {
     if (typeof d.sharedWithTrainer !== "boolean") throw new ContractError("sharedWithTrainer")
     if (!Array.isArray(d.weightsKg) || !d.weightsKg.every(isWeight)) throw new ContractError("weightsKg")
     if (d.unitKg !== null && d.unitKg !== undefined && !isWeight(d.unitKg)) throw new ContractError("unitKg")
+    const unit = d.unit ?? undefined
+    // Taken for KG, the next save of the row would make it so.
+    if (unit !== undefined && !isLoadUnit(unit)) throw new ContractError("unit")
     return {
         id: id(d.id, "id"),
         gymName: label(d.gymName),
         alias: label(d.alias),
         exerciseId: id(d.exerciseId, "exerciseId"),
+        ...(unit ? { unit } : {}),
         unitKg: d.unitKg || null,
         weightsKg: mergeWeights(d.weightsKg),
         selected: d.selected === true,
