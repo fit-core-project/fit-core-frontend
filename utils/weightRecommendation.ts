@@ -4,6 +4,7 @@
  */
 import type { RoutineBlock, RoutineDraft, SetPrescription, WeightConfidence, WeightRecentSet, WeightRecommendation } from "@/types/routine"
 import { getKstToday } from "@/utils/date"
+import { isLoadUnit } from "@/utils/loadUnit"
 import { readReasons } from "@/utils/weightReasons"
 import { MAX_WEIGHT_KG } from "@/utils/workoutSets"
 
@@ -51,6 +52,8 @@ export function parseWeightRecommendation(data: unknown, exerciseId: string, rec
     if (data.exerciseId !== exerciseId) throw new WeightContractError("exerciseId")
     const weightKg = data.weightKg ?? null
     if (weightKg !== null && !isLoad(weightKg)) throw new WeightContractError("weightKg")
+    const unit = data.unit ?? undefined
+    if (unit !== undefined && !isLoadUnit(unit)) throw new WeightContractError("unit")
     const recommendationId = typeof data.recommendationId === "string" && data.recommendationId.trim() !== "" ? data.recommendationId : null
     // Without a number there is nothing to report back. The shared demo account gets such answers without an id.
     if (recommendationId === null && weightKg !== null) throw new WeightContractError("recommendationId")
@@ -61,6 +64,7 @@ export function parseWeightRecommendation(data: unknown, exerciseId: string, rec
         recommendationId,
         exerciseId,
         weightKg,
+        ...(unit ? { unit } : {}),
         confidence,
         reasons: readReasons(data.reasons, { hasWeight: weightKg !== null, blocked }),
         exploration: flag(data.exploration, "exploration"),

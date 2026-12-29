@@ -121,6 +121,7 @@ export function painStopFor(
 /* ---------- what is sent ---------- */
 
 interface PreviousSet {
+    unit?: WeightRecommendation["unit"]
     weightKg?: number
     reps: number
     rir?: number
@@ -173,6 +174,7 @@ export function buildRecommendRequest(input: {
     checkedSets: ReadonlySet<string>
     actuals: Record<string, ActualSet>
     condition: ConditionAnswers | null
+    hints?: WeightProgress["hints"]
 }): RecommendRequest {
     const { block, blockIndex, setIndex, checkedSets, actuals, condition } = input
     const set = block.prescription[setIndex]
@@ -180,9 +182,12 @@ export function buildRecommendRequest(input: {
         if (!checkedSets.has(setKey(blockIndex, index))) return []
         const actual = actualFor(actuals, block, blockIndex, index)
         const weightKg = normalizeWeightKg(actual.weightKg)
+        const hint = input.hints?.[setKey(blockIndex, index)]?.recommendation
+        const unit = (hint?.exerciseId === block.exerciseId ? hint : generatedToday(block, index))?.unit
         return [
             {
                 ...(weightKg !== null ? { weightKg } : {}),
+                ...(unit && weightKg !== null ? { unit } : {}),
                 reps: clampReps(actual.reps),
                 ...(actual.rir !== undefined ? { rir: actual.rir } : {}),
                 ...doneSet(block, index, actual),
@@ -272,7 +277,7 @@ export function weightViewFor(input: {
     if (stop) return { kind: "pain", stop }
     if (!takesSuggestion(block, setIndex)) return { kind: "none" }
 
-    const request = buildRecommendRequest({ block, blockIndex, setIndex, checkedSets, actuals, condition: progress.condition })
+    const request = buildRecommendRequest({ block, blockIndex, setIndex, checkedSets, actuals, condition: progress.condition, hints: progress.hints })
     const signature = JSON.stringify(request)
     // Condition answers make the one from the generation outdated.
     const generated = (index: number) => (progress.condition ? null : generatedToday(block, index))

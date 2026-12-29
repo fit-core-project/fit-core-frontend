@@ -1,6 +1,7 @@
 import { kgToDisplay } from "@/app/routine/draft/draftEditing"
 import { Button, Notice, Tag } from "@/components/ui"
 import type { RoutineBlock, WeightConfidence, WeightRecommendation } from "@/types/routine"
+import { withLoadUnit } from "@/utils/loadUnit"
 import { CONFIDENCE_LABEL } from "@/utils/weightRecommendation"
 import type { WeightUnit } from "@/utils/workoutSets"
 import { WeightDetails } from "./WeightDetails"
@@ -50,13 +51,17 @@ export function DraftWeightNote({ block, unit, expanded, onApply }: DraftWeightN
         )
     }
 
-    const loads = found.flatMap(([index, { weightKg }]) => (weightKg === null ? [] : [{ index, weightKg }]))
+    const loads = found.flatMap(([index, { weightKg, unit: counts = "KG" }]) => (weightKg === null ? [] : [{ index, weightKg, counts }]))
     if (loads.length === 0) {
         return <p className="text-body-sm text-ink-2">추천할 중량이 없어요. {all[0].reasons[0] ?? "운동을 시작하면 세트마다 다시 확인해요."}</p>
     }
 
-    const shown = loads.map(({ weightKg }) => kgToDisplay(weightKg, unit))
-    const [low, high] = [Math.min(...shown), Math.max(...shown)]
+    // Numbers that count different things have no range between them.
+    const ranges = [...new Set(loads.map(({ counts }) => counts))].map((counts) => {
+        const shown = loads.filter((load) => load.counts === counts).map(({ weightKg }) => kgToDisplay(weightKg, unit))
+        const [low, high] = [Math.min(...shown), Math.max(...shown)]
+        return withLoadUnit(`${low === high ? low : `${low}–${high}`}${unit}`, counts)
+    })
     const applied = loads.every(({ index, weightKg }) => isSameLoad(block.prescription[index].targetWeightKg, weightKg))
     const confidence = LEAST_SURE.find((level) => all.some((item) => item.confidence === level))!
 
@@ -65,10 +70,7 @@ export function DraftWeightNote({ block, unit, expanded, onApply }: DraftWeightN
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <p className="text-body-sm text-ink-2 tabular-nums">
                     추천 중량{" "}
-                    <span className="text-body font-bold text-ink">
-                        {low === high ? low : `${low}–${high}`}
-                        {unit}
-                    </span>
+                    <span className="text-body font-bold text-ink">{ranges.join(" · ")}</span>
                 </p>
                 <p className="flex gap-1">
                     {all.some((item) => item.exploration) && <Tag>탐색</Tag>}

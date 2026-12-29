@@ -16,6 +16,9 @@ export type StatusReasonCode =
 
 export type WeightConfidence = "HIGH" | "MEDIUM" | "LOW"
 
+/** What a kg number of the weight API counts: the load, the help of an assisted machine, or the load in one hand. */
+export type LoadUnit = "KG" | "ASSIST_KG" | "PER_HAND_KG"
+
 export interface WeightRecentSet {
     date: string
     weightKg: number | null
@@ -30,6 +33,8 @@ export interface WeightRecommendation {
     exerciseId: string
     /** Null: the server has no number to give. */
     weightKg: number | null
+    /** Without one it is a plain load. `weightKg` is never converted. */
+    unit?: LoadUnit
     confidence: WeightConfidence
     /** Sentences for the member, already translated from the server's codes. */
     reasons: string[]

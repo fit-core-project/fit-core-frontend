@@ -127,6 +127,14 @@ describe("reading a suggestion", () => {
 })
 
 describe("what is sent", () => {
+    it.each(["ASSIST_KG", "PER_HAND_KG", "KG"])("keeps a completed set in %s without converting it", (unit) => {
+        const actuals = { "0-1": { weightKg: 20, reps: 8 } }
+        const hints = { "0-1": { recommendation: recommendation({ unit }) } }
+        const sent = request({ setIndex: 2, checkedSets: new Set(["0-1"]), actuals, hints })
+        expect(sent.previousSets).toEqual([{ unit, weightKg: 20, reps: 8, setType: "WORKING" }])
+    })
+
+
     it("is training data only, without anything that is just planned", () => {
         const actuals = { "0-0": { weightKg: 40, reps: 10 }, "0-1": { weightKg: 60, reps: 7, rir: 0, isFailure: true, formIssue: true, pain: true } }
         expect(request()).toEqual({ exerciseId: "bench", exerciseName: "벤치프레스", setIndex: 2, targetReps: 8, targetRir: 2 })

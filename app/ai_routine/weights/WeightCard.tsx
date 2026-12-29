@@ -3,6 +3,7 @@
 import { useId, useRef, useState } from "react"
 import { ChevronDown } from "lucide-react"
 import { Button, cx, Notice, Skeleton, Tag, ToggleChip } from "@/components/ui"
+import { withLoadUnit } from "@/utils/loadUnit"
 import { CONFIDENCE_LABEL } from "@/utils/weightRecommendation"
 import { formatWeight, type WeightUnit } from "@/utils/workoutSets"
 import type { useWeightRecommendation } from "./useWeightRecommendation"
@@ -163,7 +164,7 @@ function OpenHint({ hint, weights, unit }: HintProps) {
         )
     }
 
-    const load = formatWeight(weightKg, unit)
+    const load = withLoadUnit(formatWeight(weightKg, unit), hint.recommendation.unit)
     return (
         <>
             <div role="status" className="flex flex-col gap-1">
@@ -193,7 +194,7 @@ function OpenHint({ hint, weights, unit }: HintProps) {
 }
 
 function DecidedHint({ hint, weights, unit }: HintProps) {
-    const load = formatWeight(hint.recommendation.weightKg, unit)
+    const load = withLoadUnit(formatWeight(hint.recommendation.weightKg, unit), hint.recommendation.unit)
     const changed = hint.decision === "ACCEPTED" && !isSameLoad(weights.currentKg, hint.recommendation.weightKg)
     return (
         <section aria-label="중량 추천" className="rounded-panel border border-hairline px-4 py-1">
