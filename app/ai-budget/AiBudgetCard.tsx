@@ -6,16 +6,17 @@ import { formatKstDateTime } from "@/app/trainer/format"
 import { Notice, Section, Surface } from "@/components/ui"
 import { AI_BUDGET_PATH, loadMemberBudget } from "./budgetApi"
 import { BudgetClosed, BudgetRefresh } from "./BudgetClosed"
-import type { BudgetFeature, MemberBudget } from "./contract"
+import type { BudgetFeature, FeatureLimit, MemberBudget } from "./contract"
 import { dayLabel, FEATURE_LABEL, isSupported, LOCK_COPY, MANUAL_GUIDE, memberLock, remainingLabel } from "./memberBudget"
 import { useBudget, type BudgetView } from "./useBudget"
 
-/** The signed-in account's remaining AI requests for today, whatever its role. Renders nothing while the feature flag is off. */
+/** The signed-in account's AI requests for today, whatever its role. Renders nothing while the feature flag is off. */
 export function AiBudgetCard() {
     const { view, reload } = useBudget(loadMemberBudget)
     if (!isTrainerEnabled()) return null
+    const unlimited = view.status === "ready" && view.budget.unlimited
     return (
-        <Section title="오늘 남은 AI 횟수" action={<BudgetRefresh view={view} onRefresh={reload} />}>
+        <Section title={unlimited ? "오늘 쓴 AI 횟수" : "오늘 남은 AI 횟수"} action={<BudgetRefresh view={view} onRefresh={reload} />}>
             <MemberBudgetView view={view} />
         </Section>
     )
@@ -40,29 +41,35 @@ export function MemberBudgetView({ view }: { view: BudgetView<MemberBudget> }) {
 
 function FeatureCounts({ budget, checkedAt }: { budget: MemberBudget; checkedAt: number }) {
     const lock = memberLock(budget)
+    const usage = ({ limit, used }: FeatureLimit) => (budget.unlimited ? `오늘 ${used}회 사용` : `하루 ${limit}회 중 ${used}회 사용`)
     return (
         <>
             {lock && <Notice title={LOCK_COPY[lock].title}>{LOCK_COPY[lock].body}</Notice>}
             {budget.limits.length > 0 && (
                 <Surface padded={false}>
                     <ul className="divide-y divide-hairline">
-                        {budget.limits.map(({ feature, limit, used }) => (
-                            <li key={feature} className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5">
+                        {budget.limits.map((item) => (
+                            <li key={item.feature} className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5">
                                 <div className="min-w-0">
-                                    <p className="text-body font-bold text-ink">{FEATURE_LABEL[feature]}</p>
+                                    <p className="text-body font-bold text-ink">{FEATURE_LABEL[item.feature]}</p>
                                     <p className="text-body-sm tabular-nums text-ink-2">
-                                        {isSupported(feature) ? `하루 ${limit}회 중 ${used}회 사용` : MANUAL_GUIDE[feature].text}
+                                        {isSupported(item.feature) ? usage(item) : MANUAL_GUIDE[item.feature].text}
                                     </p>
                                 </div>
-                                <p className="shrink-0 text-right text-body-sm font-bold tabular-nums text-ink">{remainingLabel(budget, feature)}</p>
+                                <p className="shrink-0 text-right text-body-sm font-bold tabular-nums text-ink">
+                                    {remainingLabel(budget, item.feature)}
+                                </p>
                             </li>
                         ))}
                     </ul>
                 </Surface>
             )}
             <p className="text-body-sm text-ink-2">
-                {dayLabel(budget.dayKst)} 기준이고, 한국 시간 자정에 새로 시작해요. 횟수는 AI에 보낸 요청 수예요. 횟수가 남아 있어도 전체 AI 예산이
-                다 되면 AI가 멈출 수 있어요. 남은 예산이 얼마인지는 이 화면에서 알 수 없어요.
+                {dayLabel(budget.dayKst)} 기준이고, 한국 시간 자정에 새로 시작해요. 횟수는 AI에 보낸 요청 수예요.{" "}
+                {budget.unlimited
+                    ? "이 계정에는 하루 횟수 제한이 없지만, 서비스 전체 이용 한도에 도달하거나 선불 공용 예산이 다 되면 AI가 멈출 수 있어요."
+                    : "횟수가 남아 있어도 전체 AI 예산이 다 되면 AI가 멈출 수 있어요."}{" "}
+                남은 예산이 얼마인지는 이 화면에서 알 수 없어요.
             </p>
             <p className="text-caption tabular-nums text-ink-2">{formatKstDateTime(new Date(checkedAt).toISOString())}에 서버에서 확인한 횟수예요.</p>
         </>

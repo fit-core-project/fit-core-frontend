@@ -651,8 +651,8 @@ describe("AI", () => {
         await enter("회원 1", "식단")
         expect(aiCalls()).toEqual([])
         expect(server.calls()).not.toContain(READINESS)
-        expect(text()).toContain("소유자 계정의 실제 횟수예요")
-        expect(text()).toContain("9회 남음")
+        for (const part of ["회원 1의 오늘 남은 AI 횟수", "회원 1의 실제 횟수예요", "역할마다 따로 세고", "실제 선불 공용 예산", "9회 남음"]) expect(text()).toContain(part)
+        expect(panel().textContent).not.toMatch(/소유자|무제한/)
 
         const answer = deferred<Reply>()
         server.on("POST /api/ai/parse-diet", () => answer.promise)
@@ -670,6 +670,22 @@ describe("AI", () => {
         expect(aiCalls().map(({ persona, body }) => [persona, body])).toEqual([["MEMBER_1", { text: "점심에 제육볶음" }]])
         for (const part of ["제육볶음", "520kcal", "AI 대신 기본 분석을 썼어요", "오늘은 다 썼어요"]) expect(text()).toContain(part)
         expect(find("AI로 분석").disabled).toBe(true)
+    })
+
+    it("keeps the counts of the roles apart", async () => {
+        const diet = (used: number) => ({ body: budget({ limits: [{ feature: "DIET", limit: 10, used, remaining: 10 - used }] }) })
+        server.on("GET /api/trainer/ai-budget/me", ({ persona }) => diet(persona === "MEMBER_1" ? 10 : 3))
+        await open()
+        await enter("회원 1", "식단")
+        await type("먹은 음식", "바나나")
+        expect(panel().textContent).toContain("오늘은 다 썼어요")
+        expect(find("AI로 분석").disabled).toBe(true)
+
+        await press("회원 2")
+        await settle()
+        await type("먹은 음식", "바나나")
+        for (const part of ["회원 2의 실제 횟수예요", "7회 남음"]) expect(panel().textContent).toContain(part)
+        expect(find("AI로 분석").disabled).toBe(false)
     })
 
     // The rest about saving is in sandbox-meal-save.test.tsx.
@@ -726,6 +742,8 @@ describe("AI", () => {
     it.each<[string, Reply]>([
         ["stopped", { body: budget({ blockReason: "BUDGET_STOP" }) }],
         ["unreadable", { body: { limits: [] } }],
+        ["the unlimited owner's", { body: budget({ unlimited: true, quotaScope: "MASTER" }) }],
+        ["another account's", { body: budget({ quotaScope: "ACCOUNT" }) }],
         ["unavailable", { status: 503 }],
     ])("stays locked while the allowance is %s, and the rest of the role still works", async (_name, reply) => {
         server.on("GET /api/trainer/ai-budget/me", reply)
@@ -739,7 +757,7 @@ describe("AI", () => {
     })
 
     it.each([
-        [429, "AI_RATE_LIMIT", "오늘 이용할 수 있는 AI 횟수를 모두 썼어요."],
+        [429, "AI_RATE_LIMIT", "지금은 AI 이용 한도에 도달해 요청할 수 없어요."],
         [503, "AI_PAID_UNAVAILABLE", "지금은 AI를 이용할 수 없어요."],
     ])("explains a %d refusal and offers no way into the real account", async (status, code, message) => {
         server.on("POST /api/ai/parse-diet", { status, body: { code } })

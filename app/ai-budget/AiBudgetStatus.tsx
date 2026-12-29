@@ -25,7 +25,7 @@ export function useAiBudget(): AiBudget {
     return { view, reload, canUse: (...features) => view.status === "ready" && canUse(view.budget, features) }
 }
 
-/** One line of remaining counts, or why AI is locked and how to record by hand. */
+/** One line of remaining counts, or that there is no limit, or why AI is locked and how to record by hand. */
 export function AiBudgetStatus({ budget, features }: { budget: Pick<AiBudget, "view" | "reload">; features: readonly BudgetFeature[] }) {
     const { view, reload } = budget
 
@@ -61,20 +61,23 @@ export function AiBudgetStatus({ budget, features }: { budget: Pick<AiBudget, "v
         )
     }
 
+    const { unlimited } = view.budget
     const used = exhausted(view.budget, features)
     // Voice needs both the primary feature and the speech allowance.
     const left = used.includes(features[0]) ? [] : view.budget.limits.filter((item) => features.includes(item.feature) && !used.includes(item.feature))
     return (
         <>
             {used.length > 0 && (
-                <Notice title={`오늘은 더 쓸 수 없어요: ${featureNames(used)}`}>
-                    <p>한국 시간 자정이 지나면 횟수가 새로 시작돼요.</p>
+                <Notice title={`${unlimited ? "지금은" : "오늘은 더"} 쓸 수 없어요: ${featureNames(used)}`}>
+                    {!unlimited && <p>한국 시간 자정이 지나면 횟수가 새로 시작돼요.</p>}
                     <ManualRecording features={used.includes(features[0]) ? [features[0]] : used} />
                 </Notice>
             )}
             {left.length > 0 && (
                 <p role="status" className="text-caption tabular-nums text-ink-2">
-                    오늘 남은 횟수: {left.map((item) => `${FEATURE_LABEL[item.feature]} ${item.remaining}회`).join(" · ")}
+                    {unlimited
+                        ? `하루 횟수 무제한: ${featureNames(left.map((item) => item.feature))}. 서비스 전체 한도와 예산은 적용돼요.`
+                        : `오늘 남은 횟수: ${left.map((item) => `${FEATURE_LABEL[item.feature]} ${item.remaining}회`).join(" · ")}`}
                 </p>
             )}
         </>

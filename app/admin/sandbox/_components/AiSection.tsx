@@ -10,7 +10,7 @@ import { aiBlock, blockCopy, isAiNotReady } from "@/lib/axios/paidAccess"
 import { aiErrorMessage } from "@/utils/aiRequestError"
 import { defaultMealTypeByKstHour, type MealType } from "@/utils/quicklogDraft"
 import { reviewMeals } from "../_lib/mealReview"
-import { personaRole, type DietAnswer, type DietItem } from "../_lib/sandboxContract"
+import { PERSONA_LABEL, personaRole, type DietAnswer, type DietItem } from "../_lib/sandboxContract"
 import type { PersonaSession } from "../_lib/sandboxSession"
 import { createPtApi } from "../pt/api"
 import { MealRecords, useMealBook } from "./MealRecords"
@@ -19,9 +19,9 @@ const describe = ({ kcal, proteinG }: DietItem): string =>
     [kcal === null ? "열량 정보 없음" : `${Math.round(kcal)}kcal`, ...(proteinG === null ? [] : [`단백질 ${Math.round(proteinG)}g`])].join(" · ")
 
 /**
- * The AI allowance, which is the owner's own for every persona, and one real AI request. Nothing is sent before the button
- * is pressed. A new `visit` reads the counts again, because the routine tab uses them too. A trainer only sees the
- * result. A member can save it as their own meal in a second step (MealRecords.tsx).
+ * The persona's own AI allowance and one real AI request. Nothing is sent before the button is pressed. A new `visit` reads
+ * the counts again, because the routine tab uses them too. A trainer only sees the result. A member can save it as their own
+ * meal in a second step (MealRecords.tsx).
  */
 export function AiSection({ session, visit }: { session: PersonaSession; visit: number }) {
     const budget = useAccountResource(session.id, session.getBudget)
@@ -37,6 +37,7 @@ export function AiSection({ session, visit }: { session: PersonaSession; visit: 
     const [busy, setBusy] = useState(false)
     const pending = useRef<AbortController | null>(null)
 
+    const label = PERSONA_LABEL[session.persona]
     const member = personaRole(session.persona) === "MEMBER"
     const api = useMemo(() => createPtApi(session), [session])
     // A stored analysis leaves the screen, so it cannot be saved a second time.
@@ -74,7 +75,7 @@ export function AiSection({ session, visit }: { session: PersonaSession; visit: 
 
     return (
         <div className="page-stack">
-            <Section title="오늘 남은 AI 횟수" action={<RefreshButton resource={budget} label="AI 횟수" />}>
+            <Section title={`${label}의 오늘 남은 AI 횟수`} action={<RefreshButton resource={budget} label="AI 횟수" />}>
                 <ResourceView resource={budget} errorTitle="AI 횟수를 확인하지 못했어요">
                     {(data) => {
                         if (budget.error) return null
@@ -98,7 +99,8 @@ export function AiSection({ session, visit }: { session: PersonaSession; visit: 
                                     </ul>
                                 </Surface>
                                 <p className="text-body-sm text-ink-2">
-                                    {dayLabel(data.dayKst)} 기준, 소유자 계정의 실제 횟수예요. 세 역할이 함께 쓰고, 역할을 바꾸거나 초기화해도 늘지 않아요.
+                                    {dayLabel(data.dayKst)} 기준, {label}의 실제 횟수예요. 하루 횟수는 역할마다 따로 세고, 초기화해도 늘지 않아요. 실제 선불 공용
+                                    예산은 모두 함께 써요.
                                 </p>
                             </>
                         )
@@ -119,7 +121,7 @@ export function AiSection({ session, visit }: { session: PersonaSession; visit: 
                             onChange={(event) => setText(event.target.value)}
                         />
                         <p className="text-body-sm text-ink">
-                            누르면 실제 AI에 보내고, 소유자 계정의 횟수와 AI 예산을 써요.{" "}
+                            누르면 실제 AI에 보내고, {label}의 하루 횟수와 실제 선불 공용 예산을 써요.{" "}
                             {member ? "분석만으로는 저장되지 않아요. 결과를 확인한 뒤 직접 저장해요." : "이 화면에서는 결과를 저장하지 않아요."}
                         </p>
                         {book.unsure && <p className="text-body-sm text-ink">앞서 보낸 식단이 저장됐는지 아래에서 확인하면 다시 분석할 수 있어요.</p>}

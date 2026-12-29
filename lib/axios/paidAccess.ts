@@ -26,7 +26,8 @@ type ReportedBlock = Exclude<AiBlock, "approvalRequired">
 
 export const blockCopy = {
     approvalRequired: "지금은 AI를 이용할 수 없어요.",
-    dailyLimit: "오늘 이용할 수 있는 AI 횟수를 모두 썼어요.",
+    // The global limits answer with the same code, so this must not say that the account used up its own counts.
+    dailyLimit: "지금은 AI 이용 한도에 도달해 요청할 수 없어요.",
     paidUnavailable: "지금은 AI를 이용할 수 없어요.",
 } satisfies Record<AiBlock, string>
 
@@ -53,11 +54,14 @@ export function aiBlock(error: unknown): ReportedBlock | undefined {
     }
 }
 
-/** Only a fresh positive answer allows a payload to leave the browser. The server still enforces and reserves. */
-export function requireAllowance(path: string, data: unknown) {
+/**
+ * Only a fresh positive answer allows a payload to leave the browser. The server still enforces and reserves. The sandbox
+ * passes its own `parse`, which accepts nothing but the counts of a persona.
+ */
+export function requireAllowance(path: string, data: unknown, parse: (data: unknown) => MemberBudget = parseMemberBudget) {
     let budget: MemberBudget
     try {
-        budget = parseMemberBudget(data)
+        budget = parse(data)
     } catch {
         throw new AiAccessError("paidUnavailable")
     }

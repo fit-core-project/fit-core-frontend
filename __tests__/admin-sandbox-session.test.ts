@@ -418,6 +418,9 @@ describe("AI", () => {
         ["switched off", { enabled: false }, "paidUnavailable"],
         ["about another day", { dayKst: "2020-01-01" }, "paidUnavailable"],
         ["unreadable", { limits: null }, "paidUnavailable"],
+        ["the unlimited owner's", { unlimited: true, quotaScope: "MASTER" }, "paidUnavailable"],
+        ["another account's", { quotaScope: "ACCOUNT" }, "paidUnavailable"],
+        ["of an unknown scope", { unlimited: undefined, quotaScope: undefined }, "paidUnavailable"],
     ])("sends no text while the allowance is %s", async (_name, patch, reason) => {
         server.on("GET /api/trainer/ai-budget/me", { body: budget(patch) })
         const failure = await parse().catch((cause: unknown) => cause)

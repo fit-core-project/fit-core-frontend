@@ -2,9 +2,9 @@ import type { SandboxRequest } from "@/app/admin/sandbox/_lib/sandboxTransport"
 import { SandboxRequestError } from "@/app/admin/sandbox/_lib/sandboxTransport"
 import finalizeGolden from "@/docs/ops/golden-examples/finalize.response.golden.json"
 import generateGolden from "@/docs/ops/golden-examples/generate.response.success.golden.json"
-import { memberAnswer } from "./ai-budget-fixtures"
+import { sandboxAnswer } from "./ai-budget-fixtures"
 
-/** 2026-12-29 12:00 in Korea: the day memberAnswer() counts for. */
+/** 2026-12-29 12:00 in Korea: the day sandboxAnswer() counts for. */
 export const NOON = Date.parse("2026-12-29T03:00:00Z")
 export const TODAY = "2026-12-29"
 
@@ -60,7 +60,7 @@ export function fakeServer() {
     const requests: (SandboxRequest & { endpoint: Endpoint })[] = []
     const answers: Record<Endpoint, (request: SandboxRequest) => unknown> = {
         me: ({ persona }) => ({ role: persona === "TRAINER" ? "TRAINER" : "MEMBER", owner: false }),
-        budget: () => memberAnswer(),
+        budget: () => sandboxAnswer(),
         generate: () => generated(),
         finalize: () => ({ routineFinalId: FINAL_ID, routineDraftId: DRAFT_ID }),
         finals: () => page([final("old-1"), final("old-2")]),

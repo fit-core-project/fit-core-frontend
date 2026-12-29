@@ -1,4 +1,4 @@
-import { parseMemberBudget, type MemberBudget } from "@/app/ai-budget/contract"
+import type { MemberBudget } from "@/app/ai-budget/contract"
 import { ContractError } from "@/app/trainer/contract"
 import type { Capacity, Membership, ParticipationCode } from "@/app/trainer/members/membersApi"
 import { runForAccount, SessionChangedError } from "@/app/trainer/session"
@@ -14,6 +14,7 @@ import {
     parseDietAnswer,
     parseMembership,
     parseMemberships,
+    parsePersonaBudget,
     parseState,
     PATHS,
     type DietAnswer,
@@ -80,6 +81,7 @@ export interface PersonaSession {
      * the server answered as this persona, reads included, and is never sent twice.
      */
     call: <T>(method: Method, path: string, parse: (data: unknown) => T, options?: CallOptions) => Promise<T>
+    /** The daily counts of this persona alone. */
     getBudget: () => Promise<MemberBudget>
     parseDiet: (text: string, signal: AbortSignal) => Promise<DietAnswer>
     revokeLink: (linkId: string) => Promise<void>
@@ -195,8 +197,8 @@ export function openPersonaSession({ owner, persona, onClosed, onWrite, send = s
         close: () => ended.abort(),
         confirm,
         call,
-        getBudget: () => read(PATHS.budget, parseMemberBudget),
-        /** Call only from a button press: it reaches the real AI and counts for the owner. */
+        getBudget: () => read(PATHS.budget, parsePersonaBudget),
+        /** Call only from a button press: it reaches the real AI, counts for this persona and costs real money. */
         parseDiet: (text, signal) => call("POST", PATHS.parseDiet, parseDietAnswer, { body: { text }, signal, ai: true }),
         revokeLink: (linkId) => call("DELETE", PATHS.link(linkId), nothing),
         listMembers: () => read(PATHS.members, parseMemberships),

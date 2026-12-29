@@ -3,7 +3,7 @@ import { decodeSession, runForAccount } from "@/app/trainer/session"
 import { AI_READINESS_PATH, AI_READINESS_TIMEOUT_MS, readinessFromError, readReadiness } from "@/lib/axios/aiReadiness"
 import { AiAccessError, readinessFeature, requireAllowance } from "@/lib/axios/paidAccess"
 import { isAiRequestUrl, isCanceledError } from "@/lib/axios/requestPolicy"
-import { PATHS } from "./sandboxContract"
+import { parsePersonaBudget, PATHS } from "./sandboxContract"
 import { SandboxRequestError, sendSandboxRequest, type SandboxRequest, type SandboxSend } from "./sandboxTransport"
 
 /** Carries the server's own code too, so every screen names it the same whether the check or the request was refused. */
@@ -20,7 +20,7 @@ const isUnanswered = (cause: unknown): boolean =>
     (cause instanceof SandboxRequestError && !isCanceledError(cause) && (cause.response?.status ?? 500) >= 500)
 
 /**
- * Two fresh answers, in this order: the feature is ready, and the allowance is not used up. Neither is ever reused.
+ * Two fresh answers, in this order: the feature is ready, and the persona's allowance is not used up. Neither is ever reused.
  * Unlike AxiosController, a server without the readiness endpoint gets no paid request: here the owner pays for a test.
  */
 async function requirePaidAccess({ path, token, persona, signal }: SandboxRequest): Promise<void> {
@@ -46,7 +46,7 @@ async function requirePaidAccess({ path, token, persona, signal }: SandboxReques
     ).catch((cause: unknown) => {
         throw isUnanswered(cause) ? new AiAccessError("paidUnavailable") : cause
     })
-    requireAllowance(path, budget)
+    requireAllowance(path, budget, parsePersonaBudget)
 }
 
 /**

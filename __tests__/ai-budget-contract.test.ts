@@ -3,7 +3,7 @@ import { formatUsd, percentLevel, summarize } from "@/app/admin/ai-budget/adminB
 import { parseAdminBudget, parseMemberBudget } from "@/app/ai-budget/contract"
 import { canUse, dayLabel, exhausted, memberLock, remainingLabel } from "@/app/ai-budget/memberBudget"
 import { ContractError } from "@/app/trainer/contract"
-import { adminAnswer, memberAnswer, NOW, pool, prepaidAnswer, reservedAnswer } from "./ai-budget-fixtures"
+import { adminAnswer, masterAnswer, memberAnswer, NOW, pool, prepaidAnswer, reservedAnswer, sandboxAnswer } from "./ai-budget-fixtures"
 
 describe("GET /api/trainer/ai-budget/me", () => {
     it("keeps only the contract's fields, in a fixed order", () => {
@@ -86,6 +86,78 @@ describe("member rules", () => {
         expect(remainingLabel(budget(), "WORKOUT")).toBe("오늘은 다 썼어요")
         expect(remainingLabel(budget(), "IMAGE")).toBe("아직 쓸 수 없어요")
         expect(dayLabel("2026-01-05")).toBe("1월 5일")
+    })
+})
+
+describe("whose counts they are", () => {
+    const PAID = ["ROUTINE", "DIET", "WORKOUT", "SUPPLEMENT"] as const
+    const master = (patch: object = {}) => parseMemberBudget(masterAnswer(patch))
+    const row = (used: number, remaining: number) => ({ limits: [{ feature: "ROUTINE", limit: 5, used, remaining }] })
+
+    it("reads the contract's example, where 5 used of 5 leave 5", () => {
+        expect(master(row(5, 5))).toMatchObject({ unlimited: true, quotaScope: "MASTER", limits: [{ limit: 5, used: 5, remaining: 5 }] })
+        for (const answer of [memberAnswer(row(5, 5)), sandboxAnswer(row(5, 5)), memberAnswer({ ...row(5, 5), unlimited: false, quotaScope: "ACCOUNT" })]) {
+            expect(() => parseMemberBudget(answer)).toThrow("remaining")
+        }
+    })
+
+    it.each([0, 5])("opens every paid feature for the unlimited owner with remaining %i", (remaining) => {
+        const budget = master({ limits: masterAnswer().limits.map((item) => ({ ...item, used: item.limit + 1, remaining })) })
+        for (const feature of PAID) {
+            expect(canUse(budget, [feature])).toBe(true)
+            expect(remainingLabel(budget, feature)).toBe("무제한")
+        }
+        expect(canUse(budget, ["DIET", "WORKOUT"])).toBe(true)
+        expect(exhausted(budget, PAID)).toEqual([])
+    })
+
+    it.each([{ enabled: false }, { blockReason: "AI_RATE_LIMIT" }, { blockReason: "BUDGET_STOP" }, { blockReason: "SOMETHING_NEW" }])(
+        "still locks the unlimited owner for %j",
+        (patch) => {
+            for (const feature of PAID) {
+                expect(canUse(master(patch), [feature])).toBe(false)
+                expect(remainingLabel(master(patch), feature)).toBe("잠김")
+            }
+        },
+    )
+
+    it("keeps what is unsupported or not listed closed for the unlimited owner", () => {
+        expect(canUse(master(), ["IMAGE"])).toBe(false)
+        expect(remainingLabel(master(), "IMAGE")).toBe("아직 쓸 수 없어요")
+        expect(canUse(master(), [])).toBe(false)
+        expect(canUse(master(row(0, 5)), ["DIET"])).toBe(false)
+    })
+
+    it.each<[string, object]>([
+        ["an ordinary account", { unlimited: false, quotaScope: "ACCOUNT" }],
+        ["a persona", { unlimited: false, quotaScope: "SANDBOX" }],
+        ["the owner without the exemption", { unlimited: false, quotaScope: "MASTER" }],
+        ["an ordinary account called unlimited", { unlimited: true, quotaScope: "ACCOUNT" }],
+        ["a persona called unlimited", { unlimited: true, quotaScope: "SANDBOX" }],
+        ["an older server", {}],
+    ])("applies the standard counts to %s", (_, patch) => {
+        const budget = parseMemberBudget(memberAnswer(patch))
+        expect(budget.unlimited).toBe(false)
+        expect([canUse(budget, ["DIET"]), canUse(budget, ["WORKOUT"])]).toEqual([true, false])
+        expect([remainingLabel(budget, "DIET"), remainingLabel(budget, "WORKOUT")]).toEqual(["9회 남음", "오늘은 다 썼어요"])
+    })
+
+    it.each<[string, object]>([
+        ["a text boolean", { unlimited: "true" }],
+        ["a number", { unlimited: 1 }],
+        ["null", { unlimited: null }],
+        ["no boolean", { unlimited: undefined }],
+        ["an unknown scope", { quotaScope: "OWNER" }],
+        ["a scope in small letters", { quotaScope: "master" }],
+        ["an empty scope", { quotaScope: null }],
+        ["no scope", { quotaScope: undefined }],
+        ["a negative count", row(-1, 5)],
+        ["a fraction", row(5, 1.5)],
+        ["a count as text", { limits: [{ feature: "ROUTINE", limit: 5, used: "5", remaining: 5 }] }],
+        ["an unknown feature", { limits: [{ feature: "VIDEO", limit: 5, used: 5, remaining: 5 }] }],
+        ["the same feature twice", { limits: [...row(5, 5).limits, ...row(5, 5).limits] }],
+    ])("rejects the owner's answer with %s", (_, patch) => {
+        expect(() => parseMemberBudget(masterAnswer(patch))).toThrow(ContractError)
     })
 })
 

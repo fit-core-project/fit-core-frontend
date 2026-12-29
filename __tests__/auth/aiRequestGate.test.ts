@@ -31,8 +31,12 @@ const allowance = (patch: object = {}) => ({
     ...patch,
 })
 
+const spent = (remaining: number) => ({ limits: [{ feature: "ROUTINE", limit: 5, used: 5, remaining }] })
+const master = (patch: object = {}) => allowance({ unlimited: true, quotaScope: "MASTER", ...spent(5), ...patch })
+
 const sent: string[] = []
 let answer: () => unknown
+let ready: string[]
 
 const generate = () => AxiosController.post(ROUTINE, { note: "PRIVATE" })
 const refusal = () => generate().then(() => "sent", aiBlock)
@@ -45,11 +49,12 @@ beforeEach(() => {
     storage.clear()
     sent.length = 0
     answer = allowance
+    ready = ["ROUTINE"]
     login(token({}))
     AxiosController.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
         sent.push(`${config.method} ${config.url}`)
         const data = config.url === BUDGET ? answer()
-            : config.url === AI_READINESS_PATH ? { paidReady: true, readyFeatures: ["ROUTINE"] } : "ok"
+            : config.url === AI_READINESS_PATH ? { paidReady: ready.length > 0, readyFeatures: ready } : "ok"
         return { data, status: 200, statusText: "", headers: {}, config }
     }
 })
@@ -72,6 +77,29 @@ describe("AI request gate", () => {
         answer = () => allowance({ approved: false })
         expect(await refusal()).toBe("sent")
         expect(sent).toEqual(allowed)
+    })
+
+    it.each([0, 5])("sends for the unlimited owner after 5 of 5, with remaining %i, and still asks for readiness", async (remaining) => {
+        answer = () => master(spent(remaining))
+        expect(await refusal()).toBe("sent")
+        expect(sent).toEqual(allowed)
+
+        sent.length = 0
+        ready = []
+        expect(await refusal()).toBe("paidUnavailable")
+        expect(sent).toEqual(allowed.slice(0, 2))
+    })
+
+    it.each<[string, unknown, string]>([
+        ["the global limit", master({ blockReason: "AI_RATE_LIMIT" }), "dailyLimit"],
+        ["a stopped budget", master({ blockReason: "BUDGET_STOP" }), "paidUnavailable"],
+        ["AI switched off", master({ enabled: false }), "paidUnavailable"],
+        ["an unlimited answer for another scope", allowance({ unlimited: true, quotaScope: "ACCOUNT", ...spent(0) }), "dailyLimit"],
+    ])("keeps the owner's payload on the device for %s", async (_, data, reason) => {
+        answer = () => data
+        login(token({ auth: "ROLE_ADMIN" }))
+        expect(await refusal()).toBe(reason)
+        expect(sent).toEqual([`get ${BUDGET}`])
     })
 
     it.each<[string, unknown, string]>([

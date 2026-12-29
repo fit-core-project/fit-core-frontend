@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { Persona } from "@/app/admin/sandbox/_lib/sandboxContract"
 import { openPersonaSession, type PersonaSession } from "@/app/admin/sandbox/_lib/sandboxSession"
 import failedGolden from "@/docs/ops/golden-examples/generate.response.failed.empty-candidate.golden.json"
-import { memberAnswer } from "./ai-budget-fixtures"
+import { sandboxAnswer } from "./ai-budget-fixtures"
 import { dispatch, fakePage, walk, type FakeElement } from "./sandbox-routines-dom"
 import { DRAFT_ID, fakeServer, final, FINAL_ID, generated, lost, NOON, OWNER, ownerStorage, page as listPage, refused, type FakeServer } from "./sandbox-routines-fixtures"
 
@@ -116,11 +116,13 @@ describe("before anything is pressed", () => {
         ["TRAINER", "트레이너"],
         ["MEMBER_1", "회원 1"],
         ["MEMBER_2", "회원 2"],
-    ])("only reads as %s, and says who pays", async (persona, label) => {
+    ])("only reads as %s, and says whose count and which budget it uses", async (persona, label) => {
         await open(persona)
         expect(new Set(server.requests.map((request) => request.method))).toEqual(new Set(["GET"]))
         expect(new Set(server.requests.map((request) => request.persona))).toEqual(new Set([persona]))
-        for (const line of ["비용은 소유자에게 실제로 청구돼요", "소유자의 횟수를 쓰고", `${label}의 저장한 루틴`, "3회 남음", "12월 29일 기준"]) expect(text()).toContain(line)
+        const lines = [`${label}의 하루 횟수를 쓰고`, "실제 선불 공용 예산에서 나가요", "역할마다 따로 세요", `${label}의 저장한 루틴`, "3회 남음", "12월 29일 기준"]
+        for (const line of lines) expect(text()).toContain(line)
+        expect(text()).not.toMatch(/소유자|무제한/)
         expect(savedRows()).toEqual(["저장된 old-12026년 12월 20일 · 운동 1개", "저장된 old-22026년 12월 20일 · 운동 1개"])
     })
 
@@ -131,7 +133,7 @@ describe("before anything is pressed", () => {
         expect(button(GENERATE).disabled).toBe(true)
         expect(text()).toContain("오늘 남은 AI 횟수를 확인하지 못했어요")
 
-        server.answers.budget = () => memberAnswer()
+        server.answers.budget = () => sandboxAnswer()
         await press("오늘 남은 AI 횟수 새로고침")
         expect(button(GENERATE).disabled).toBe(false)
         await press("밀기")
@@ -144,7 +146,7 @@ describe("before anything is pressed", () => {
         ["AI is paused", { blockReason: "BUDGET_STOP" }, "지금은 AI를 쓸 수 없어요"],
         ["the day's limit is reached", { blockReason: "AI_RATE_LIMIT" }, "오늘의 AI 한도에 도달했어요"],
     ])("stays locked when %s", async (_, patch, copy) => {
-        server.answers.budget = () => memberAnswer(patch)
+        server.answers.budget = () => sandboxAnswer(patch)
         await open()
         await press("밀기")
         expect(button(GENERATE).disabled).toBe(true)
@@ -203,7 +205,7 @@ describe("generating", () => {
 
     it("sends nothing paid when the allowance ran out after the screen was opened", async () => {
         await open()
-        server.answers.budget = () => memberAnswer({ blockReason: "AI_RATE_LIMIT" })
+        server.answers.budget = () => sandboxAnswer({ blockReason: "AI_RATE_LIMIT" })
         await make()
         expect(server.count("generate")).toBe(0)
         expect(text()).toContain("오늘의 AI 한도에 도달했어요")

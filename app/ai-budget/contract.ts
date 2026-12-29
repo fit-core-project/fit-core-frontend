@@ -8,10 +8,13 @@ import { ContractError, utcInstant } from "@/app/trainer/contract"
 export const FEATURES = ["ROUTINE", "DIET", "WORKOUT", "SUPPLEMENT", "IMAGE"] as const
 const POOLS = ["MEMBER", "TRAINER"] as const
 const STATES = ["OFF", "OK", "WARN", "LIMIT", "STOP"] as const
+const SCOPES = ["MASTER", "SANDBOX", "ACCOUNT"] as const
 
 export type BudgetFeature = (typeof FEATURES)[number]
 export type BudgetPool = (typeof POOLS)[number]
 export type BudgetState = (typeof STATES)[number]
+/** Whose counts these are: the verified owner's, one sandbox persona's, or those of any other account. */
+export type QuotaScope = (typeof SCOPES)[number]
 
 /** Daily caps fixed by the contract. A higher limit from the server is a contract violation, not a bonus. */
 const DAILY_CAP: Record<BudgetFeature, number> = { ROUTINE: 5, DIET: 10, WORKOUT: 15, SUPPLEMENT: 10, IMAGE: 3 }
@@ -30,8 +33,16 @@ export interface MemberBudget {
     enabled: boolean
     /** Korean calendar day the counts belong to, yyyy-MM-dd. */
     dayKst: string
+    /** For an unlimited account only `used` means something: show neither `limit` nor `remaining`. */
     limits: FeatureLimit[]
     blockReason: string | null
+    /**
+     * No personal daily counts apply. True only when the server said so for MASTER, never derived from a role or a token.
+     * `enabled` and `blockReason` still lock: the global limits and the shared budget hold for this account too.
+     */
+    unlimited: boolean
+    /** Null when an older server did not send it. */
+    quotaScope: QuotaScope | null
 }
 
 /** USD amounts stay decimal strings; a float would shift cents. */
@@ -132,9 +143,21 @@ const usd = (value: unknown, field: string): string => {
     return text.startsWith("-") ? fail(field) : text
 }
 
-function parseLimit(value: unknown): FeatureLimit {
+/** Older servers send neither field, which means the standard counts. Once one is sent, both have to be right. */
+function parseQuota(d: Fields): Pick<MemberBudget, "unlimited" | "quotaScope"> {
+    if (d.unlimited === undefined && d.quotaScope === undefined) return { unlimited: false, quotaScope: null }
+    const quotaScope = oneOf(d.quotaScope, SCOPES, "quotaScope")
+    return { unlimited: flag(d.unlimited, "unlimited") && quotaScope === "MASTER", quotaScope }
+}
+
+function parseLimit(value: unknown, unlimited: boolean): FeatureLimit {
     const d = record(value, "limits[]")
     const feature = oneOf(d.feature, FEATURES, "feature")
+    if (unlimited) {
+        // 5 used of 5 with 5 remaining is a valid answer here, so the numbers are not held against each other.
+        const any = (key: "limit" | "used" | "remaining") => count(d[key], Number.MAX_SAFE_INTEGER, key)
+        return { feature, limit: any("limit"), used: any("used"), remaining: any("remaining") }
+    }
     const limit = count(d.limit, DAILY_CAP[feature], "limit")
     const used = count(d.used, Number.MAX_SAFE_INTEGER, "used")
     // Less than limit - used is possible (another cap applies); more would promise requests that do not exist.
@@ -144,13 +167,15 @@ function parseLimit(value: unknown): FeatureLimit {
 /** A feature missing from `limits` is not an error here: it simply stays locked. */
 export function parseMemberBudget(data: unknown): MemberBudget {
     const d = record(data, "me")
-    const limits = distinct(list(d.limits, "limits").map(parseLimit), (item) => item.feature, "limits")
+    const quota = parseQuota(d)
+    const limits = distinct(list(d.limits, "limits").map((item) => parseLimit(item, quota.unlimited)), (item) => item.feature, "limits")
     return {
         approved: flag(d.approved, "approved"),
         enabled: flag(d.enabled, "enabled"),
         dayKst: day(d.dayKst, "dayKst"),
         limits: FEATURES.flatMap((feature) => limits.filter((item) => item.feature === feature)),
         blockReason: blockReason(d.blockReason),
+        ...quota,
     }
 }
 

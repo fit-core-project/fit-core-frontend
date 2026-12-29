@@ -6,6 +6,7 @@
  * - An applied header is echoed on the response (checked in sandboxTransport.ts). The echo comes after a write has
  *   happened, so before a write GET /api/trainer/me has to answer as the persona too (see isPersonaAnswer).
  */
+import { parseMemberBudget, type MemberBudget } from "@/app/ai-budget/contract"
 import { ContractError, NEUTRAL_ALIAS, utcInstant } from "@/app/trainer/contract"
 import type { Capacity, Membership, MembershipStatus, ParticipationCode } from "@/app/trainer/members/membersApi"
 import type { ParseDietItem } from "@/utils/quicklogDraft"
@@ -96,6 +97,16 @@ export function isPersonaAnswer(data: unknown, persona: Persona): boolean {
     if (typeof data !== "object" || data === null) return false
     const { role, owner } = data as Record<string, unknown>
     return role === personaRole(persona) && owner === false
+}
+
+/**
+ * A persona has its own standard daily counts. Any other answer, the owner's unlimited one included, is not about the
+ * persona and unlocks nothing.
+ */
+export function parsePersonaBudget(data: unknown): MemberBudget {
+    const budget = parseMemberBudget(data)
+    if (budget.quotaScope !== "SANDBOX") throw new ContractError("sandbox quotaScope")
+    return budget
 }
 
 export interface SandboxState {

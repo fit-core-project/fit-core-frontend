@@ -54,6 +54,42 @@ describe("AI access before a payload leaves the device", () => {
         expect(() => requireAllowance(routine, { ...allowance(), ...patch })).toThrow(AiAccessError)
     })
 
+    describe("for the unlimited owner", () => {
+        const PATHS = [
+            [routine, "ROUTINE"], ["/api/ai/generate-routine", "ROUTINE"], ["/api/ai/parse-diet", "DIET"],
+            ["/api/ai/parse-log", "WORKOUT"], ["/api/ai/stt", "WORKOUT"], ["/api/ai/supplement-chat", "SUPPLEMENT"],
+        ]
+        const spent = (feature: string, remaining: number) => ({ limits: [{ feature, limit: 5, used: 5, remaining }] })
+        const master = { unlimited: true, quotaScope: "MASTER" }
+
+        it.each(PATHS)("does not count requests for %s", (url, feature) => {
+            for (const remaining of [0, 5]) {
+                expect(() => requireAllowance(url, { ...allowance(), ...master, ...spent(feature, remaining) })).not.toThrow()
+            }
+        })
+
+        it.each([
+            [{ blockReason: "AI_RATE_LIMIT" }, "dailyLimit"],
+            [{ blockReason: "BUDGET_STOP" }, "paidUnavailable"],
+            [{ enabled: false }, "paidUnavailable"],
+            [{ dayKst: "2000-01-01" }, "paidUnavailable"],
+            [{ limits: [] }, "paidUnavailable"],
+            [{ unlimited: "true" }, "paidUnavailable"],
+            [{ quotaScope: undefined }, "paidUnavailable"],
+        ])("keeps every other block: %j", (patch, reason) => {
+            expect(refusal({ ...master, ...spent("ROUTINE", 5), ...patch })).toBe(reason)
+        })
+
+        it.each(["ACCOUNT", "SANDBOX"])("does not extend to %s", (quotaScope) => {
+            for (const unlimited of [true, false]) expect(refusal({ unlimited, quotaScope, ...spent("ROUTINE", 0) })).toBe("dailyLimit")
+        })
+    })
+
+    it("does not blame the account's own counts for a limit that may be the whole service's", () => {
+        const late = aiErrorMessage({ response: { status: 429, data: { code: "AI_RATE_LIMIT" } } }, "chat")
+        expect(late).toBe("지금은 AI 이용 한도에 도달해 요청할 수 없어요.")
+    })
+
     it.each(["AI_APPROVAL_REQUIRED", "AI_RATE_LIMIT", "AI_PAID_UNAVAILABLE"])("handles a late %s without retrying", (code) => {
         const error = { response: { data: { code, message: "PRIVATE" } } }
         const kind = classifyGenerateError(error)

@@ -19,6 +19,24 @@ export const memberAnswer = (patch: object = {}) => ({
     ...patch,
 })
 
+/** The verified owner after more requests than the standard limits. `remaining` equals `limit`, as in CONTRACT.md. */
+export const masterAnswer = (patch: object = {}) =>
+    memberAnswer({
+        limits: [
+            { feature: "ROUTINE", limit: 5, used: 6, remaining: 5 },
+            { feature: "DIET", limit: 10, used: 10, remaining: 10 },
+            { feature: "WORKOUT", limit: 15, used: 15, remaining: 15 },
+            { feature: "SUPPLEMENT", limit: 10, used: 0, remaining: 10 },
+            { feature: "IMAGE", limit: 3, used: 0, remaining: 3 },
+        ],
+        unlimited: true,
+        quotaScope: "MASTER",
+        ...patch,
+    })
+
+/** One sandbox persona, with its own standard counts. */
+export const sandboxAnswer = (patch: object = {}) => memberAnswer({ unlimited: false, quotaScope: "SANDBOX", ...patch })
+
 export const pool = (name: string, patch: object = {}) => ({
     pool: name,
     limitUsd: name === "MEMBER" ? "60.00" : "10.00",

@@ -2,7 +2,7 @@ import { vi } from "vitest"
 import finalizeGolden from "@/docs/ops/golden-examples/finalize.response.golden.json"
 import generateGolden from "@/docs/ops/golden-examples/generate.response.success.golden.json"
 import { getKstToday } from "@/utils/date"
-import { memberAnswer } from "./ai-budget-fixtures"
+import { sandboxAnswer } from "./ai-budget-fixtures"
 
 /** A backend that follows "Owner role sandbox: backend contract", behind a stubbed fetch. All data is synthetic. */
 
@@ -44,7 +44,8 @@ export const membership = (applicationId: string, status: string, partnerAlias: 
     createdAt: "2026-12-29T03:00:00Z",
 })
 
-export const budget = (patch: object = {}) => memberAnswer({ dayKst: getKstToday(), ...patch })
+/** What a persona is told about its own counts. */
+export const budget = (patch: object = {}) => sandboxAnswer({ dayKst: getKstToday(), ...patch })
 
 export const READINESS = "GET /api/v1/ai/readiness"
 export const readiness = (...readyFeatures: string[]) => ({ paidReady: readyFeatures.length > 0, readyFeatures })

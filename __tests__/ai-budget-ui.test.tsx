@@ -13,7 +13,7 @@ import AiBudgetPage from "@/app/ai-budget/page"
 import { resolveView, type BudgetView } from "@/app/ai-budget/useBudget"
 import type { AiReadiness } from "@/lib/axios/aiReadiness"
 import AxiosController from "@/lib/axios/AxiosController"
-import { adminAnswer, memberAnswer, NOW, pool, prepaidAnswer, reservedAnswer } from "./ai-budget-fixtures"
+import { adminAnswer, masterAnswer, memberAnswer, NOW, pool, prepaidAnswer, reservedAnswer } from "./ai-budget-fixtures"
 
 const auth = vi.hoisted(() => ({ token: null as string | null, isLoading: false }))
 
@@ -124,6 +124,20 @@ describe("paid screens", () => {
         for (const markup of [unconnected, refused]) expect(markup).not.toMatch(/승인|트레이너|회원|\/trainer/)
     })
 
+    it.each([0, 5])("tell the unlimited owner so instead of a count, with remaining %i", (remaining) => {
+        const limits = masterAnswer().limits.map((item) => ({ ...item, remaining }))
+        const markup = status(ready(parseMemberBudget(masterAnswer({ limits }))), ["DIET", "WORKOUT"])
+        expect(markup).toContain("하루 횟수 무제한: 식단 분석, 운동 추출·음성 입력. 서비스 전체 한도와 예산은 적용돼요.")
+        expect(markup).not.toMatch(/\d+회|쓸 수 없어요|자정/)
+    })
+
+    it("show the unlimited owner the global limit, without speaking of counts left", () => {
+        const markup = status(ready(parseMemberBudget(masterAnswer({ blockReason: "AI_RATE_LIMIT" }))))
+        expect(markup).toContain("오늘의 AI 한도에 도달했어요")
+        expect(markup).toContain("서비스 전체 이용 한도에 도달하면")
+        expect(markup).not.toMatch(/무제한|\d+회/)
+    })
+
     it("offer a retry after a failure", () => {
         const failed = status({ status: "failed", error: "unavailable" })
         expect(failed).toContain('role="alert"')
@@ -202,6 +216,20 @@ describe("own allowance", () => {
         const markup = view()
         for (const text of ["3회 남음", "하루 5회 중 2회 사용", "오늘은 다 썼어요", "12월 29일 기준", "한국 시간 자정"]) expect(markup).toContain(text)
         expect(markup).not.toMatch(/\$|USD|결제/)
+    })
+
+    it("shows the unlimited owner what was used, never a limit or a rest", () => {
+        const owner = (patch: object = {}) => html(<MemberBudgetView view={ready(parseMemberBudget(masterAnswer(patch)))} />)
+        const markup = owner()
+        expect(markup.split("무제한").length - 1).toBe(4)
+        for (const text of ["오늘 6회 사용", "아직 쓸 수 없어요", "이 계정에는 하루 횟수 제한이 없지만", "서비스 전체 이용 한도", "선불 공용 예산"]) {
+            expect(markup).toContain(text)
+        }
+        expect(markup).not.toMatch(/회 중|회 남음|다 썼어요|횟수가 남아/)
+        const limited = owner({ blockReason: "AI_RATE_LIMIT" })
+        expect(limited).toContain("오늘의 AI 한도에 도달했어요")
+        expect(limited).toContain("잠김")
+        expect(limited).not.toContain("무제한")
     })
 
     it("says when the server gave the counts, and that the budget left is not known here", () => {

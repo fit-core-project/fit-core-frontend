@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { AiBudgetCard } from "@/app/ai-budget/AiBudgetCard"
 import RoutineGenerator from "@/app/ai_routine/generator/page"
 import QuickLogPage from "@/app/ai_quicklog/page"
 import SupplementChatPage from "@/app/ai_supplement/page"
@@ -66,6 +67,64 @@ afterEach(async () => {
     vi.unstubAllEnvs()
     vi.restoreAllMocks()
     vi.clearAllMocks()
+})
+
+describe("the unlimited owner after the standard daily limits", () => {
+    const { limits, ...rest } = allowance()
+    /** Everything used once more than an ordinary account may. */
+    const master = (patch: object = {}) => ({
+        ...rest,
+        limits: limits.map((row) => ({ ...row, used: row.limit + 1, remaining: 0 })),
+        unlimited: true,
+        quotaScope: "MASTER",
+        ...patch,
+    })
+
+    it("analyses food again and again, also by voice", async () => {
+        server[BUDGET] = () => master()
+        server["post /api/ai/parse-diet"] = () => ({ items: [{ food_name: "제육볶음", meal_type: "lunch", source: "ai" }] })
+        await mount(<QuickLogPage />)
+        expect(text()).toContain("하루 횟수 무제한: 식단 분석, 운동 추출·음성 입력")
+        expect(text()).not.toMatch(/오늘은 더 쓸 수 없어요|\d+회/)
+        for (const times of [1, 2]) {
+            await type("quicklog-input", "점심에 제육볶음")
+            await press("분석 보내기")
+            expect(countOf("post /api/ai/parse-diet")).toBe(times)
+        }
+    })
+
+    it("opens the supplement chat and the routine generator", async () => {
+        server[BUDGET] = () => master()
+        await mount(<SupplementChatPage />)
+        expect(text()).toContain("하루 횟수 무제한: 운동 추출·음성 입력, 영양제 상담")
+        expect(text()).toContain("지금 쓸 수 있어요: 영양제 상담")
+        await unmount()
+        await mount(<RoutineGenerator />)
+        expect(text()).toContain("하루 횟수 무제한: AI 루틴 만들기")
+        expect(text()).toContain("지금 쓸 수 있어요: AI 루틴 만들기")
+    })
+
+    it("sees what was used on the usage card, and an ordinary account what is left", async () => {
+        server[BUDGET] = () => master()
+        await mount(<AiBudgetCard />)
+        for (const part of ["오늘 쓴 AI 횟수", "오늘 11회 사용", "무제한"]) expect(text()).toContain(part)
+        expect(text()).not.toContain("오늘 남은 AI 횟수")
+        await unmount()
+
+        server[BUDGET] = () => ({ ...allowance(4), unlimited: false, quotaScope: "ACCOUNT" })
+        await mount(<AiBudgetCard />)
+        for (const part of ["오늘 남은 AI 횟수", "하루 10회 중 4회 사용", "6회 남음"]) expect(text()).toContain(part)
+        expect(text()).not.toContain("무제한")
+    })
+
+    it("is stopped by the limit of the whole service, before anything is sent", async () => {
+        server[BUDGET] = () => master({ blockReason: "AI_RATE_LIMIT" })
+        await mount(<QuickLogPage />)
+        expect(text()).toContain("오늘의 AI 한도에 도달했어요")
+        expect(text()).not.toContain("무제한")
+        expect(button("분석 보내기").disabled).toBe(true)
+        expect(countOf(READINESS)).toBe(0)
+    })
 })
 
 describe("food analysis", () => {

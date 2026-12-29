@@ -124,7 +124,7 @@ function Routines({ session, persona }: SandboxRoutinesProps) {
                     {(data) => <Allowance budget={data} />}
                 </ResourceView>
                 <Notice title="실제 AI를 불러요">
-                    테스트 역할로 만들어도 비용은 소유자에게 실제로 청구돼요. 하루 횟수도 소유자의 횟수를 쓰고, 역할을 바꿔도 늘지 않아요.
+                    {PERSONA_LABEL[persona]}의 하루 횟수를 쓰고, 비용은 실제 선불 공용 예산에서 나가요. 하루 횟수는 역할마다 따로 세요.
                 </Notice>
                 {!hasTargets && <p className="text-body-sm text-ink-2">운동할 부위를 하나 이상 고르세요.</p>}
                 {draft && savedId === null && <p className="text-body-sm text-ink-2">새로 만들면 아직 저장하지 않은 아래 루틴은 사라져요.</p>}

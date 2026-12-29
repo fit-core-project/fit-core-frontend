@@ -17,7 +17,7 @@ import { ContractError } from "@/app/trainer/contract"
 import failedGolden from "@/docs/ops/golden-examples/generate.response.failed.empty-candidate.golden.json"
 import fallbackGolden from "@/docs/ops/golden-examples/generate.response.fallback.golden.json"
 import finalizeGolden from "@/docs/ops/golden-examples/finalize.response.golden.json"
-import { memberAnswer } from "./ai-budget-fixtures"
+import { masterAnswer, memberAnswer, sandboxAnswer } from "./ai-budget-fixtures"
 import { DRAFT_ID, fakeServer, final, FINAL_ID, generated, lost, NOON, OWNER, ownerStorage, page, refused, TODAY, type FakeServer } from "./sandbox-routines-fixtures"
 
 /* The real session and the real screen code. Only `send`, the last step before the network, is replaced. */
@@ -74,11 +74,13 @@ describe("generating", () => {
     })
 
     it.each<[string, () => unknown]>([
-        ["no routine left", () => memberAnswer({ limits: [{ feature: "ROUTINE", limit: 5, used: 5, remaining: 0 }] })],
-        ["AI is paused", () => memberAnswer({ blockReason: "BUDGET_STOP" })],
-        ["AI is off", () => memberAnswer({ enabled: false })],
-        ["the counts are of another day", () => memberAnswer({ dayKst: "2026-12-28" })],
+        ["no routine left", () => sandboxAnswer({ limits: [{ feature: "ROUTINE", limit: 5, used: 5, remaining: 0 }] })],
+        ["AI is paused", () => sandboxAnswer({ blockReason: "BUDGET_STOP" })],
+        ["AI is off", () => sandboxAnswer({ enabled: false })],
+        ["the counts are of another day", () => sandboxAnswer({ dayKst: "2026-12-28" })],
         ["the counts are unreadable", () => ({})],
+        ["the counts are the unlimited owner's", () => masterAnswer()],
+        ["the server does not say whose counts they are", () => memberAnswer()],
         ["the check fails", () => lost()],
     ])("sends no paid request when %s", async (_, answer) => {
         server.answers.budget = answer
@@ -96,12 +98,12 @@ describe("generating", () => {
 
     it("sends nothing paid after the owner stopped waiting, and drops an answer that still comes", async () => {
         const early = new AbortController()
-        server.answers.budget = () => (early.abort(), memberAnswer())
+        server.answers.budget = () => (early.abort(), sandboxAnswer())
         await expect(generate(open(), early.signal)).rejects.toThrow()
         expect(server.count("generate")).toBe(0)
 
         const late = new AbortController()
-        server.answers.budget = () => memberAnswer()
+        server.answers.budget = () => sandboxAnswer()
         server.answers.generate = () => (late.abort(), generated())
         await expect(generate(open(), late.signal)).rejects.toThrow()
     })
@@ -110,7 +112,7 @@ describe("generating", () => {
         const session = open()
         server.answers.budget = (sentRequest) => {
             server.answers.me = () => ({ role: "ADMIN", owner: true })
-            return memberAnswer({ approved: sentRequest.persona !== null })
+            return sandboxAnswer({ approved: sentRequest.persona !== null })
         }
         await expect(generate(session)).rejects.toThrow("[Sandbox] closed")
         expect(closed).toEqual(["notSandboxed"])

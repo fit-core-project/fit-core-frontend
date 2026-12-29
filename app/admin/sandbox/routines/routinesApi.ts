@@ -2,7 +2,7 @@
  * The routine endpoints as one persona. Everything goes through `session.call`. The app's own routine client is not used on
  * purpose: it sends as the real account and writes to the real account's storage.
  */
-import { parseMemberBudget, type MemberBudget } from "@/app/ai-budget/contract"
+import type { MemberBudget } from "@/app/ai-budget/contract"
 import { ContractError } from "@/app/trainer/contract"
 import type { FinalizePayload } from "@/lib/api/routine/routineApiClient"
 import { requireAllowance } from "@/lib/axios/paidAccess"
@@ -12,7 +12,7 @@ import { splitLabel, splitTitle } from "@/utils/displayLabels"
 import type { RoutineGenerateRequest } from "@/utils/requestAssembler"
 import { guardGenerateResponse } from "@/utils/responseGuard"
 import { normalizeRoutineResponse } from "@/utils/routineAdapter"
-import { PATHS } from "../_lib/sandboxContract"
+import { parsePersonaBudget, PATHS } from "../_lib/sandboxContract"
 import type { PersonaSession } from "../_lib/sandboxSession"
 import { isRoutineId, ROUTINE_PATHS } from "./allow"
 
@@ -116,7 +116,7 @@ function parsePage(data: unknown): SavedRoutines {
     return { items: list(d.content, "content").map(parseSaved), hasMore: d.last === false }
 }
 
-export const loadBudget = (session: Session): Promise<MemberBudget> => session.call("GET", PATHS.budget, parseMemberBudget)
+export const loadBudget = (session: Session): Promise<MemberBudget> => session.call("GET", PATHS.budget, parsePersonaBudget)
 
 /** Reads the first `pages` pages again each time, so nothing on screen is older than the last answer. */
 export async function loadSaved(session: Session, pages: number): Promise<SavedRoutines> {
@@ -139,8 +139,8 @@ export const loadSavedOne = (session: Session, finalId: string): Promise<SavedRo
     })
 
 /**
- * Call only from a button press: it reaches the real AI and the owner pays. The allowance is asked for right before (every
- * persona gets the owner's own counts), and a refusal there means nothing was sent. `onSend` marks the point after which the request may have been counted.
+ * Call only from a button press: it reaches the real AI and costs real money. The persona's own allowance is asked for right
+ * before, and a refusal there means nothing was sent. `onSend` marks the point after which the request may have been counted.
  */
 export async function generateDraft(
     session: Session,
@@ -148,7 +148,7 @@ export async function generateDraft(
     signal: AbortSignal,
     onSend: () => void,
 ): Promise<RoutineDraft> {
-    requireAllowance(ROUTINE_PATHS.generate, await session.call("GET", PATHS.budget, (data) => data, { signal }))
+    requireAllowance(ROUTINE_PATHS.generate, await session.call("GET", PATHS.budget, (data) => data, { signal }), parsePersonaBudget)
     signal.throwIfAborted()
     onSend()
     const draft = await session.call("POST", ROUTINE_PATHS.generate, parseDraft, { body: request, signal, ai: true })
