@@ -5,15 +5,14 @@ import { usePathname } from "next/navigation"
 import { cx } from "@/components/ui"
 
 const SECTIONS = [
-    { href: "/admin/accounts", label: "계정" },
-    { href: "/admin/accounts/applications", label: "트레이너 신청" },
+    { href: "/admin/accounts", label: "계정과 역할" },
     { href: "/admin/accounts/audit", label: "관리 이력" },
 ]
 
 export default function AdminNav() {
     const pathname = usePathname()
     return (
-        <nav aria-label="계정 관리" className="mb-6 grid grid-cols-3 rounded-panel bg-surface p-1.5">
+        <nav aria-label="계정 관리" className="mb-6 grid grid-cols-2 rounded-panel bg-surface p-1.5">
             {SECTIONS.map(({ href, label }) => {
                 const isCurrent = pathname === href
                 return (

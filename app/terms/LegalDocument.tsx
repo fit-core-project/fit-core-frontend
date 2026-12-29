@@ -1,7 +1,6 @@
 import Link from "next/link"
 import type { ReactNode } from "react"
-
-export const LEGAL_EFFECTIVE_DATE = "2026년 11월 16일"
+import { LEGAL_EFFECTIVE_DATE } from "./version"
 
 export function LegalSection({ title, children }: { title: string; children: ReactNode }) {
     return (
@@ -31,7 +30,7 @@ export function LegalDocument({ title, summary, children }: { title: string; sum
                     설정으로 가기 (문의하기)
                 </Link>
                 <Link href="/login" className="inline-flex min-h-11 items-center font-bold text-ink underline underline-offset-2">
-                    로그인 화면으로 가기
+                    회원가입·로그인 화면으로 가기
                 </Link>
             </footer>
         </article>

@@ -14,7 +14,7 @@ export default function TrainerPrivacyPage() {
                 <header className="flex flex-col gap-2">
                     <h1 className="page-title">트레이너 기능 개인정보 동의</h1>
                     <p className="text-body text-ink-2">
-                        하나씩 따로 고를 수 있고, 처음에는 모두 꺼져 있어요. 동의하지 않아도 운동과 식단을 직접 기록할 수 있어요. AI 이용에는 별도로 회원 승인과 남은 횟수가 필요해요.
+                        하나씩 따로 고를 수 있고, 처음에는 모두 꺼져 있어요. 동의하지 않아도 운동과 식단을 직접 기록할 수 있어요. AI 기능은 트레이너와 연결하지 않아도 로그인하면 정해진 한도 안에서 쓸 수 있어요.
                     </p>
                     <p className="text-body-sm text-ink-2">
                         여기서 동의해도 기록이 바로 공유되지는 않아요. 누구에게 무엇을 보여 줄지는 공유할 때 항목마다 따로 물어봐요.

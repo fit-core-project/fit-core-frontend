@@ -6,8 +6,9 @@
  * login session. They survive token expiry, logout and re-login of the same account, and are
  * cleared when a different account logs in or the owner withdraws.
  *
- * Ownership is a single device-level marker (`fitcore_account_owner` = normalized JWT `sub`),
- * written on login and backfilled from a persisted token. Logout never clears it.
+ * Ownership is a single device-level marker (`fitcore_account_owner` = JWT `uid`), written on login and
+ * backfilled from a persisted token. Logout never clears it. Until 2026-12-29 it was the JWT `sub` (email),
+ * which a deleted and rejoined account can share.
  *
  * - The failed-save backup also embeds its owner (`ownerSub`) when it is written. A backup without one
  *   (written before this existed) is offered only after the user confirms it is theirs.
@@ -97,10 +98,28 @@ function parseRecord(raw: string | null): Record<string, unknown> | null {
     }
 }
 
-/** JWT subject (email) normalized the same way as the onboarding flag key. */
+/** An account id normalized the same way as the onboarding flag key. */
 export function normalizeAccountId(accountId: string | null | undefined): string | null {
     const trimmed = accountId?.trim().toLowerCase()
     return trimmed ? trimmed : null
+}
+
+let signedIn: { login: string; id: string } | null = null
+
+/**
+ * The workout screens name the signed-in account by its login (JWT `sub`). This says which `uid` that is, so what they
+ * read and write below is kept under the `uid`. Stays after logout: a save that failed on a 401 is stored later.
+ */
+export function bindAccountLogin(login: string | null | undefined, accountId: string | null | undefined): void {
+    const name = normalizeAccountId(login)
+    const id = normalizeAccountId(accountId)
+    signedIn = name && id ? { login: name, id } : null
+}
+
+/** For ids given by a caller only. A stored owner is compared as it is: an old email there proves nothing. */
+function givenAccountId(accountId: string | null | undefined): string | null {
+    const given = normalizeAccountId(accountId)
+    return signedIn && given === signedIn.login ? signedIn.id : given
 }
 
 export function readAccountOwner(storage: KeyStorage | null = defaultStorage()): string | null {
@@ -121,6 +140,22 @@ export function writeAccountOwner(accountId: string | null | undefined, storage:
 export function backfillAccountOwner(accountId: string | null | undefined, storage: KeyStorage | null = defaultStorage()): void {
     if (!storage || readAccountOwner(storage) !== null) return
     writeAccountOwner(accountId, storage)
+}
+
+/**
+ * A session from before the marker was the `uid`: the marker is still this login's email. The workout goes to the `uid`
+ * as unconfirmed, because an earlier account may have had the same email. Only for a persisted session, not for a login.
+ */
+export function adoptLoginNamedOwner(
+    login: string | null | undefined,
+    accountId: string | null | undefined,
+    storage: KeyStorage | null = defaultStorage(),
+): void {
+    const id = normalizeAccountId(accountId)
+    const name = normalizeAccountId(login)
+    if (!storage || !id || !name || readAccountOwner(storage) !== name) return
+    writeAccountOwner(id, storage)
+    markWorkoutUnconfirmed(id, storage)
 }
 
 /** Identity of the stored in-progress workout (routine + final id). Null when there is none. */
@@ -149,7 +184,7 @@ export type WorkoutOwnership = "own" | "unconfirmed" | "other"
  *   asks "내 기록이 맞나요?" before offering it. The mark is tied to that workout, so a new one is "own".
  */
 export function workoutOwnershipFor(accountId: string | null | undefined, storage: KeyStorage | null = defaultStorage()): WorkoutOwnership {
-    const id = normalizeAccountId(accountId)
+    const id = givenAccountId(accountId)
     if (!id || !storage) return "other"
     const owner = readAccountOwner(storage)
     if (owner === null) return "unconfirmed"
@@ -161,7 +196,7 @@ export function workoutOwnershipFor(accountId: string | null | undefined, storag
 
 /** The user confirmed the in-progress workout is theirs. */
 export function confirmWorkoutOwnership(accountId: string | null | undefined, storage: KeyStorage | null = defaultStorage()): void {
-    const id = normalizeAccountId(accountId)
+    const id = givenAccountId(accountId)
     if (!id || !storage) return
     if (readAccountOwner(storage) === null) writeAccountOwner(id, storage)
     safeRemove(storage, UNCONFIRMED_WORKOUT_KEY)
@@ -321,7 +356,7 @@ export function readFailedSaveOffer(
     accountId: string | null | undefined,
     storage: KeyStorage | null = defaultStorage(),
 ): FailedSaveOffer | null {
-    const id = normalizeAccountId(accountId)
+    const id = givenAccountId(accountId)
     if (!id || !storage) return null
     const raw = safeGet(storage, FAILED_SAVE_KEY)
     const entry = parseFailedSave(raw)
@@ -341,19 +376,19 @@ export function readFailedSaveFor(
     return readFailedSaveOffer(accountId, storage)?.entry ?? null
 }
 
-/** Writes the failed-save backup with its owner (`ownerSub` = JWT `sub` of the account that did the workout). */
+/** Writes the failed-save backup with its owner (`ownerSub`, an older name, = JWT `uid` of the account that did the workout). */
 export function writeOwnedFailedSave(
     entry: FailedWorkoutSave,
     ownerId: string | null | undefined,
     storage: KeyStorage | null = defaultStorage(),
 ): void {
     if (!storage) return
-    safeSet(storage, FAILED_SAVE_KEY, JSON.stringify({ ...entry, ownerSub: normalizeAccountId(ownerId) }))
+    safeSet(storage, FAILED_SAVE_KEY, JSON.stringify({ ...entry, ownerSub: givenAccountId(ownerId) }))
 }
 
 /** The user confirmed a legacy backup is theirs: stamps their owner into it so it is not asked again. */
 export function confirmFailedSaveOwnership(accountId: string | null | undefined, storage: KeyStorage | null = defaultStorage()): void {
-    const id = normalizeAccountId(accountId)
+    const id = givenAccountId(accountId)
     if (!id || !storage) return
     const raw = safeGet(storage, FAILED_SAVE_KEY)
     const entry = parseFailedSave(raw)

@@ -30,6 +30,10 @@ export default function PrivacyPage() {
                         <strong>탈퇴 기록</strong>: 탈퇴한 시각과 탈퇴할 때의 접속 IP
                     </li>
                 </ul>
+                <p>
+                    가입에는 계정 정보와 닉네임, 운동 목표·경력·장비가 필요해요. 성별, 생년월일, 체중, 통증 부위처럼 (선택)이라고 적힌 정보는
+                    입력하지 않아도 가입할 수 있어요.
+                </p>
             </LegalSection>
 
             <LegalSection title="2. 쓰는 목적">
@@ -45,11 +49,23 @@ export default function PrivacyPage() {
                 <p>
                     루틴 생성, 식단 분석, 영양제 상담을 위해 필요한 정보(통증 부위, 근육통, 장비, 목표, 입력한 문장 등)를 Fit Core AI 서버로
                     보내고, 이 서버는 답을 만들기 위해 외부 AI 모델 제공 업체의 API에 내용을 전달할 수 있어요.
-                    전달한 정보는 답을 만드는 데에만 써요.
+                    전달한 정보는 답을 만드는 데에만 써요. AI 품질 개선 참여에 따로 동의한 경우에는 그때 안내한 범위에서도 써요.
                 </p>
             </LegalSection>
 
-            <LegalSection title="4. 보관 기간">
+            <LegalSection title="4. 동의와 선택">
+                <ul>
+                    <li>
+                        <strong>필수</strong>: 가입할 때 개인정보 수집·이용 동의를 직접 받아요. 동의하지 않을 수 있지만, 그러면 가입할 수 없어요.
+                    </li>
+                    <li>
+                        <strong>선택</strong>: AI 품질 개선 참여와 트레이너 공유는 꺼진 채로 시작해요. 원할 때 각각 따로 동의하고 언제든 철회할
+                        수 있어요. 동의하지 않아도 운동과 식단 기록은 그대로 쓸 수 있어요.
+                    </li>
+                </ul>
+            </LegalSection>
+
+            <LegalSection title="5. 보관 기간">
                 <ul>
                     <li>탈퇴하기 전까지 보관해요.</li>
                     <li>
@@ -77,21 +93,22 @@ export default function PrivacyPage() {
                 </ul>
             </LegalSection>
 
-            <LegalSection title="5. 지우는 방법">
+            <LegalSection title="6. 지우는 방법">
                 <p>
-                    설정 &gt; <strong>회원 탈퇴</strong>에서 직접 탈퇴할 수 있어요. 탈퇴로 지워지는 범위와 시점은 위 4번과 같아요. 프로필은
+                    설정 &gt; <strong>회원 탈퇴</strong>에서 직접 탈퇴할 수 있어요. 탈퇴로 지워지는 범위와 시점은 위 5번과 같아요. 프로필은
                     바로 익명으로 바뀌고, 운동·식단·루틴 기록과 계정은 30일 뒤 완전히 지워져요. 일부 정보만 고치거나 지우고 싶다면 마이 페이지의
                     프로필 수정을 쓰거나 문의해 주세요.
                 </p>
             </LegalSection>
 
-            <LegalSection title="6. 이 기기에 저장하는 정보">
+            <LegalSection title="7. 이 기기에 저장하는 정보">
                 <p>
-                    로그인 상태, 무게 단위 같은 설정, 진행 중인 루틴은 브라우저 저장소에 저장해요. 브라우저 데이터를 지우면 함께 사라져요.
+                    로그인 상태, 무게 단위 같은 설정, 진행 중인 루틴은 브라우저 저장소에 저장해요. 브라우저 데이터를 지우면 함께 사라져요. 약관에
+                    동의한 기록은 이 기기가 아니라 서버에 계정별로 저장해요.
                 </p>
             </LegalSection>
 
-            <LegalSection title="7. 문의">
+            <LegalSection title="8. 문의">
                 <p>개인정보에 관한 문의와 열람·정정·삭제 요청은 설정 &gt; 문의 / 피드백의 이메일로 보내 주세요.</p>
             </LegalSection>
         </LegalDocument>

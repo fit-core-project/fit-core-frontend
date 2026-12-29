@@ -7,7 +7,7 @@ import type { BudgetView, ClosedView } from "./useBudget"
 
 const SESSION_COPY: Record<Extract<ClosedView, { status: "session" }>["gate"], { title: string; body: string }> = {
     login: { title: "로그인이 필요해요", body: "로그인하면 AI 이용 상태를 볼 수 있어요." },
-    demo: { title: "테스트 모드에서는 볼 수 없어요", body: "내 계정으로 로그인하면 볼 수 있어요." },
+    demo: { title: "실제 계정으로 로그인해 주세요", body: "로그아웃한 뒤 소셜 계정으로 로그인하면 AI 이용 상태를 볼 수 있어요." },
     signedOut: { title: "로그아웃됐어요", body: "새로고침한 뒤 다시 로그인해 주세요." },
     switched: { title: "로그인한 계정이 바뀌었어요", body: "새로고침하면 지금 계정으로 다시 열려요." },
 }
@@ -21,7 +21,7 @@ export function closedCopy(view: ClosedView): { title: string; body: string } {
         case "session":
             return SESSION_COPY[view.gate]
         case "wrongRole":
-            return { title: "이 계정으로는 볼 수 없어요", body: "남은 횟수는 회원 계정에서, 전체 예산은 관리자 계정에서만 볼 수 있어요." }
+            return { title: "이 계정으로는 볼 수 없어요", body: "전체 AI 예산은 관리자 계정에서만 볼 수 있어요." }
         case "failed": {
             const reason = view.error === "notFound" ? "아직 준비되지 않은 기능이에요." : trainerErrorMessage("load", view.error)
             return { title: "AI 이용 상태를 확인하지 못했어요", body: `${reason} 확인될 때까지 AI는 잠겨 있어요.` }

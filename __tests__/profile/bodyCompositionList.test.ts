@@ -6,7 +6,7 @@ import {
     replaceBodyComposition,
     sortBodyCompositions,
 } from "@/app/my/body-composition/bodyCompositionList"
-import { demoProfile, mergeProfileUpdate } from "@/utils/demoMode"
+import { demoProfile, mergeProfileUpdate } from "../fixtures/demoProfile"
 
 const may20: BodyComposition = { measuredAt: "2026-05-20", bodyWeightKg: 82.4 }
 const may06: BodyComposition = { measuredAt: "2026-05-06", bodyWeightKg: 82.7 }
@@ -92,7 +92,7 @@ describe("removeBodyComposition", () => {
     })
 })
 
-describe("demo mode merge with snapshot updates", () => {
+describe("profile merge with snapshot updates", () => {
     it("clears the stored list when the last record is deleted", () => {
         const current = { ...demoProfile, bodyCompositionSnapshot: [may20] }
         const next = removeBodyComposition(current.bodyCompositionSnapshot, { index: 0, measuredAt: "2026-05-20" })

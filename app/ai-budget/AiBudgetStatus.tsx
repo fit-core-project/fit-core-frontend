@@ -1,16 +1,16 @@
 "use client"
 
-import { Button, ButtonLink, Notice } from "@/components/ui"
+import { Button, Notice } from "@/components/ui"
 import { ManualRecording } from "./AiBudgetCard"
 import { closedCopy } from "./BudgetClosed"
 import { loadMemberBudget } from "./budgetApi"
 import type { BudgetFeature, MemberBudget } from "./contract"
-import { answeredInDemo, canUse, exhausted, FEATURE_LABEL, featureNames, LOCK_COPY, memberLock } from "./memberBudget"
+import { canUse, exhausted, FEATURE_LABEL, featureNames, LOCK_COPY, memberLock } from "./memberBudget"
 import { useBudget, type BudgetView } from "./useBudget"
 
 export interface AiBudget {
     view: BudgetView<MemberBudget>
-    /** True only after the server confirmed every named feature. Always false in demo mode and with the flag off. */
+    /** True only after the server confirmed every named feature. Always false for a demo session and with the flag off. */
     canUse: (...features: BudgetFeature[]) => boolean
     /** Call after each AI request, successful or not. AI stays locked until the new counts arrive. */
     reload: () => void
@@ -36,14 +36,6 @@ export function AiBudgetStatus({ budget, features }: { budget: Pick<AiBudget, "v
             </p>
         )
     }
-    if (view.status === "session" && view.gate === "demo") {
-        const locked = features.filter((feature) => !answeredInDemo(feature))
-        return locked.length === 0 ? null : (
-            <Notice title={`테스트 모드에서는 쓸 수 없어요: ${featureNames(locked)}`}>
-                <ManualRecording features={locked} />
-            </Notice>
-        )
-    }
     if (view.status !== "ready") {
         const { title, body } = closedCopy(view)
         return (
@@ -64,7 +56,6 @@ export function AiBudgetStatus({ budget, features }: { budget: Pick<AiBudget, "v
         return (
             <Notice title={LOCK_COPY[lock].title}>
                 <p>{LOCK_COPY[lock].body}</p>
-                {lock === "unapproved" && <ButtonLink className="mt-2" href="/trainer/members">회원 신청과 상태 보기</ButtonLink>}
                 <ManualRecording features={features} />
             </Notice>
         )

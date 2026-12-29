@@ -1,11 +1,6 @@
-import type { Metadata } from "next"
-import TrainerApply from "./_components/TrainerApply"
+import { notFound } from "next/navigation"
 
-export const metadata: Metadata = {
-    title: "트레이너 신청 | Fit Core",
-    robots: { index: false, follow: false },
-}
-
-export default function TrainerApplyPage() {
-    return <TrainerApply />
+/** Retired: nobody applies for the trainer role any more. The owner gives it in /admin/accounts. */
+export default function RetiredTrainerApplyPage() {
+    notFound()
 }

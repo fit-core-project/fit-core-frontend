@@ -14,6 +14,7 @@ import { GateMessage } from "../TrainerClient"
 import { useAccountResource } from "../useAccountResource"
 import { MemberApplications } from "./MemberApplications"
 import { MEMBERS_PATH } from "./membersModel"
+import { SignInAgain } from "./SignInAgain"
 import { TrainerMembers } from "./TrainerMembers"
 
 export default function MembersClient() {
@@ -55,6 +56,8 @@ export default function MembersClient() {
                         </ButtonLink>
                     }
                 />
+            ) : gate === "demo" ? (
+                <SignInAgain returnPath={MEMBERS_PATH} />
             ) : (
                 <GateMessage gate={gate} />
             )}

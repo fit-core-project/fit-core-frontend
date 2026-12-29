@@ -1,37 +1,63 @@
-import { describe, expect, it } from "vitest"
-import { demoAttendance, demoPrs } from "@/utils/demoWorkoutStats"
-import type { WorkoutSessionResponse } from "@/types/project"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import AxiosController from "@/lib/axios/AxiosController"
+import profileApiClient from "@/lib/api/profile/profileApiClient"
+import workoutApiClient, { type WorkoutSaveRequest } from "@/lib/api/workout/workoutApiClient"
+import { installLegacyDemoSession, removeSession, unauthorized } from "../fixtures/legacyDemoSession"
 
-const session = (date: string, sets: Array<{ id: string; w: number; r: number; type?: string }>) =>
-    ({
-        workoutDate: date,
-        sets: sets.map((s, i) => ({
-            id: `${date}-${i}`, exerciseOrder: 1, exerciseId: s.id, exerciseNameSnapshot: `ex-${s.id}`, setIndex: i + 1,
-            setType: s.type ?? "working", trackingMode: "weightReps", weightKg: s.w, reps: s.r, rpe: 8, rir: 2,
-        })),
-    }) as unknown as WorkoutSessionResponse
+vi.mock("@/lib/axios/AxiosController", () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }))
 
-describe("demoPrs", () => {
-    it("keeps the best Epley 1RM per exercise over working sets with a weight", () => {
-        const prs = demoPrs([
-            session("2026-11-10", [{ id: "1", w: 60, r: 10 }, { id: "2", w: 100, r: 5 }]),
-            session("2026-11-12", [{ id: "1", w: 70, r: 5 }, { id: "1", w: 200, r: 1, type: "warmup" }, { id: "3", w: 0, r: 12 }]),
-        ])
-        expect(prs.map((p) => p.exerciseId)).toEqual(["2", "1"])
-        expect(prs.find((p) => p.exerciseId === "1")).toMatchObject({ estimated1RM: 81.7, weightKg: 70, reps: 5, achievedDate: "2026-11-12" })
+const workout: WorkoutSaveRequest = {
+    workoutDate: "2026-11-17",
+    splitLabel: "Push",
+    sourceRoutineFinalId: null,
+    timeAvailableMin: 60,
+    durationMin: 55,
+    readinessLevel: "normal",
+    currentPainAreas: [],
+    currentDoms: [],
+    unavailableEquipment: [],
+    sets: [
+        {
+            exerciseOrder: 1,
+            exerciseId: "ex_1",
+            exerciseNameSnapshot: "벤치프레스",
+            setIndex: 1,
+            setType: "working",
+            trackingMode: "weightReps",
+            weightKg: 80,
+            reps: 8,
+            rir: 2,
+            rpe: 8,
+            isFailure: false,
+            restSec: 120,
+        },
+    ],
+}
+
+describe("workouts and profile in a leftover demo session", () => {
+    let session: ReturnType<typeof installLegacyDemoSession>
+
+    beforeEach(() => {
+        session = installLegacyDemoSession()
+        for (const method of ["get", "post", "put", "delete"] as const) vi.mocked(AxiosController[method]).mockRejectedValue(unauthorized())
     })
-})
+    afterEach(() => {
+        vi.resetAllMocks()
+        removeSession()
+    })
 
-describe("demoAttendance", () => {
-    it("counts distinct workout days in the last 4 Mon-Sun weeks", () => {
-        const weeks = demoAttendance(
-            [session("2026-11-17", []), session("2026-11-17", []), session("2026-11-16", []), session("2026-11-03", [])],
-            "2026-11-18",
-            4,
-        )
-        expect(weeks).toHaveLength(4)
-        expect(weeks[3]).toMatchObject({ weekStart: "2026-11-16", weekEnd: "2026-11-22", actualDays: 2, rate: 0.5 })
-        expect(weeks[1]).toMatchObject({ weekStart: "2026-11-02", actualDays: 1 })
-        expect(demoAttendance([], "2026-11-18", null)[0].rate).toBeNull()
+    it.each([
+        ["save workout", () => workoutApiClient.save(workout), "post"],
+        ["recent workouts", () => workoutApiClient.getRecent(0, 14), "get"],
+        ["personal records", () => workoutApiClient.getPrs(), "get"],
+        ["attendance", () => workoutApiClient.getAttendance(), "get"],
+        ["read profile", () => profileApiClient.getMe(), "get"],
+        ["edit profile", () => profileApiClient.updateMe({ nickname: "러너" }), "put"],
+        ["nickname check", () => profileApiClient.isNicknameTaken("러너"), "get"],
+        ["withdraw", () => profileApiClient.withdraw(), "delete"],
+    ] as const)("%s is reported as failed when the server refuses it", async (_name, call, method) => {
+        await expect(call()).rejects.toMatchObject({ response: { status: 401 } })
+        expect(AxiosController[method]).toHaveBeenCalledTimes(1)
+        expect(session.untouched()).toBe(true)
     })
 })

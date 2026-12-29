@@ -5,19 +5,24 @@ import { decodeSession, readRequestAccountId, resolveGate, subscribeAccount } fr
 import { Button, Notice, Surface } from "@/components/ui"
 import { useAuthStore } from "@/store/authStore"
 import { isDemoMode } from "@/utils/demoMode"
-import { fetchOwnerProviders, OWNER_PROVIDERS, type OwnerProvider } from "./ownerLinkApi"
+import { fetchLinkStatus, linkStateOf, OWNER_PROVIDERS, type LinkState, type LinkStatus, type OwnerProvider } from "./ownerLinkApi"
 import {
     ABANDONED,
     ARRIVAL_MESSAGE,
     CANCELED,
-    CONFIRM_MESSAGE,
+    confirmMessage,
     confirmText,
+    CURRENT_UNKNOWN,
     DISCOVERY_FAILED,
     introText,
+    LOGIN_LABEL,
     PROVIDER_NAME,
     REFRESHING,
-    START_MESSAGE,
+    startMessage,
     UNCERTAIN,
+    UNLINK_CANCELED,
+    unlinkMessage,
+    unlinkText,
     type Message,
 } from "./ownerLinkCopy"
 import {
@@ -25,36 +30,38 @@ import {
     clearPending,
     confirmOwnerLink,
     currentConfirmation,
+    currentUnlink,
+    goToLogin,
     readArrival,
     REFRESH_DELAY_MS,
     refreshProfile,
     stripResult,
+    unlinkProvider,
     watchAccount,
     type ConfirmOutcome,
 } from "./ownerLinkFlow"
 
 export interface OwnerLinkOptions {
-    /**
-     * Providers that must go through startOwnerLink, never through the ordinary link flow. While the server has not
-     * answered this names both, with `busy` on, so no click can fall back to the ordinary flow by accident.
-     */
-    ownerProviders: readonly OwnerProvider[]
-    /** A request is running or waits for the user, or the capability is unknown. Clicks should do nothing. */
+    /** Every provider, always. While the server has not given a usable status each is "unknown", and `busy` is on. */
+    links: readonly { provider: OwnerProvider; state: LinkState }[]
+    /** A request is running or waits for the user, or the status is unknown. Clicks should do nothing. */
     busy: boolean
+    /** The only way to link. Does nothing unless the provider is "available". */
     startOwnerLink: (provider: OwnerProvider) => void
+    /** Asks the user first. Does nothing unless the provider is "linked". */
+    askUnlink: (provider: OwnerProvider) => void
 }
 
 interface OwnerLinkBoundaryProps {
     children: (options: OwnerLinkOptions) => ReactNode
 }
 
-const BLOCKED: OwnerLinkOptions = { ownerProviders: OWNER_PROVIDERS, busy: true, startOwnerLink: () => {} }
-/** The demo has no server account: the buttons keep doing whatever they did, and nothing is asked. */
-const ORDINARY: OwnerLinkOptions = { ownerProviders: [], busy: false, startOwnerLink: () => {} }
+const linksOf = (status: LinkStatus | null) => OWNER_PROVIDERS.map((provider) => ({ provider, state: linkStateOf(status, provider) }))
+const BLOCKED: OwnerLinkOptions = { links: linksOf(null), busy: true, startOwnerLink: () => {}, askUnlink: () => {} }
 
 /**
- * Lets the owner move an empty Google or Naver account into the signed-in profile. Whether that is allowed is the
- * server's answer alone; no role is read here.
+ * Links Kakao, Naver and Google to the signed-in profile in any order, and unlinks them. What is allowed is the server's
+ * answer alone; no role is read or changed here.
  */
 export default function OwnerLinkBoundary({ children }: OwnerLinkBoundaryProps) {
     const token = useAuthStore((state) => state.token)
@@ -74,31 +81,37 @@ export default function OwnerLinkBoundary({ children }: OwnerLinkBoundaryProps) 
             </AccountOwnerLink>
         )
     }
-    return <>{children(gate === "demo" ? ORDINARY : BLOCKED)}</>
+    // Without a real login on the server there is nothing to link, a left-over demo session included.
+    return <>{children(BLOCKED)}</>
 }
 
-/** The server's list for this account. `providers` is null until it has answered the latest question. */
-function useOwnerProviders(accountId: string) {
+/** The server's status for this account. `status` is null until it has answered the latest question. */
+function useLinkStatus(accountId: string) {
     const [attempt, setAttempt] = useState(0)
-    const [settled, setSettled] = useState<{ attempt: number; providers: OwnerProvider[] | null } | null>(null)
+    const [settled, setSettled] = useState<{ attempt: number; status: LinkStatus | null } | null>(null)
 
     useEffect(() => {
         const controller = new AbortController()
-        const settle = (providers: OwnerProvider[] | null) => {
-            if (!controller.signal.aborted) setSettled({ attempt, providers })
+        const settle = (status: LinkStatus | null) => {
+            if (!controller.signal.aborted) setSettled({ attempt, status })
         }
-        fetchOwnerProviders(accountId, controller.signal).then(settle, () => settle(null))
+        const load = async () => {
+            // Opened again while an unlink is on its way: ask once it has ended.
+            await currentUnlink(accountId)
+            return fetchLinkStatus(accountId, controller.signal)
+        }
+        load().then(settle, () => settle(null))
         return () => controller.abort()
     }, [accountId, attempt])
 
-    const retry = useCallback(() => setAttempt((n) => n + 1), [])
+    const reload = useCallback(() => setAttempt((n) => n + 1), [])
     const loading = settled?.attempt !== attempt
-    return { providers: loading ? null : settled.providers, loading, failed: settled !== null && settled.providers === null, retry }
+    return { status: loading ? null : settled.status, loading, failed: settled !== null && settled.status === null, reload }
 }
 
 type View =
     | { step: "idle"; message: Message | null }
-    | { step: "opening" | "linked"; provider: OwnerProvider; message: null }
+    | { step: "opening" | "linked" | "unlink" | "unlinking"; provider: OwnerProvider; message: null }
     /** `uncertain`: an earlier confirmation got no answer and may have worked. */
     | { step: "confirm" | "confirming"; provider: OwnerProvider; message: Message | null; uncertain: boolean }
 
@@ -114,16 +127,31 @@ function firstView(accountId: string): View {
 
 function afterConfirm(view: View, outcome: ConfirmOutcome): View {
     if (view.step !== "confirming") return view
-    // The buttons stay locked until the page has loaded again: this profile and its provider list are out of date.
+    // The buttons stay locked until the page has loaded again: this profile and its link status are out of date.
     if (outcome === "linked") return { step: "linked", provider: view.provider, message: null }
-    if (outcome === "unknown") return { ...view, step: "confirm", message: CONFIRM_MESSAGE.unknown, uncertain: true }
-    return idle(view.uncertain && outcome !== "session" ? UNCERTAIN : CONFIRM_MESSAGE[outcome])
+    if (outcome === "unknown") return { ...view, step: "confirm", message: confirmMessage(outcome, view.provider), uncertain: true }
+    return idle(view.uncertain && outcome !== "session" ? UNCERTAIN : confirmMessage(outcome, view.provider))
+}
+
+/** What the user is asked right now, if anything. */
+function questionOf(view: View) {
+    if (view.step === "confirm" || view.step === "confirming") {
+        const running = view.step === "confirming"
+        return { ...confirmText(view.provider), variant: "primary" as const, running, label: running ? "연결하는 중" : "확인했어요, 연결하기" }
+    }
+    if (view.step === "unlink" || view.step === "unlinking") {
+        const running = view.step === "unlinking"
+        return { ...unlinkText(view.provider), variant: "danger" as const, running, label: running ? "해제하는 중" : "확인했어요, 해제하기" }
+    }
+    return null
 }
 
 function AccountOwnerLink({ accountId, children }: OwnerLinkBoundaryProps & { accountId: string }) {
-    const { providers, loading, failed, retry } = useOwnerProviders(accountId)
+    const { status, loading, failed, reload } = useLinkStatus(accountId)
     const [view, setView] = useState(() => firstView(accountId))
     const starting = useRef<AbortController | null>(null)
+    // Stops a second click that comes before React has drawn the disabled button.
+    const removing = useRef(false)
     const panel = useRef<HTMLDivElement>(null)
     const id = useId()
 
@@ -172,25 +200,35 @@ function AccountOwnerLink({ accountId, children }: OwnerLinkBoundaryProps & { ac
     // The pressed button is gone or the page has just loaded, so take the reader to the question or the result. A
     // left-over request is only mentioned: it shows up while the user moves through the tabs.
     useEffect(() => {
-        if (view.step === "confirm" || view.step === "linked" || (view.message && view.message !== ABANDONED)) panel.current?.focus()
+        const asks = view.step === "confirm" || view.step === "unlink" || view.step === "linked"
+        if (asks || (view.message && view.message !== ABANDONED)) panel.current?.focus()
     }, [view])
 
     const startOwnerLink = useCallback(
         (provider: OwnerProvider) => {
-            if (starting.current || view.step !== "idle" || !providers?.includes(provider)) return
+            if (starting.current || view.step !== "idle" || linkStateOf(status, provider) !== "available") return
             const controller = new AbortController()
             starting.current = controller
             setView({ step: "opening", provider, message: null })
             void beginOwnerLink(accountId, provider, controller.signal).then((outcome) => {
                 if (controller.signal.aborted || outcome === "leaving" || outcome === "canceled") return
                 starting.current = null
-                setView(idle(START_MESSAGE[outcome]))
+                setView(idle(startMessage(outcome, provider)))
             })
         },
-        [accountId, providers, view.step],
+        [accountId, status, view.step],
+    )
+
+    const askUnlink = useCallback(
+        (provider: OwnerProvider) => {
+            if (starting.current || view.step !== "idle" || linkStateOf(status, provider) !== "linked") return
+            setView({ step: "unlink", provider, message: null })
+        },
+        [status, view.step],
     )
 
     const cancel = () => {
+        if (view.step === "unlink") return setView(idle(UNLINK_CANCELED))
         starting.current?.abort()
         starting.current = null
         clearPending()
@@ -199,14 +237,30 @@ function AccountOwnerLink({ accountId, children }: OwnerLinkBoundaryProps & { ac
     }
 
     const confirm = () => {
-        if (view.step !== "confirm") return
-        setView({ ...view, step: "confirming", message: null })
-        void confirmOwnerLink(accountId).then((outcome) => setView((current) => afterConfirm(current, outcome)))
+        if (view.step === "confirm") {
+            setView({ ...view, step: "confirming", message: null })
+            void confirmOwnerLink(accountId).then((outcome) => setView((current) => afterConfirm(current, outcome)))
+        }
+        if (view.step === "unlink" && !removing.current) {
+            removing.current = true
+            setView({ ...view, step: "unlinking" })
+            void unlinkProvider(accountId, view.provider).then((outcome) => {
+                removing.current = false
+                setView(idle(unlinkMessage(outcome)))
+                // Whatever the answer was, only the server knows what is linked now.
+                if (outcome !== "session") reload()
+            })
+        }
     }
 
-    const asking = view.step === "confirm" || view.step === "confirming"
-    const question = asking ? confirmText(view.provider) : null
-    const options: OwnerLinkOptions = providers ? { ownerProviders: providers, busy: view.step !== "idle", startOwnerLink } : BLOCKED
+    const login = (
+        <Button className="mt-2" onClick={() => goToLogin(accountId)}>
+            {LOGIN_LABEL}
+        </Button>
+    )
+    const question = questionOf(view)
+    const currentUnknown = view.step === "idle" && !view.message && status !== null && status.currentProvider === null
+    const options: OwnerLinkOptions = status ? { links: linksOf(status), busy: view.step !== "idle", startOwnerLink, askUnlink } : BLOCKED
 
     return (
         <div className="flex min-w-0 flex-col gap-3">
@@ -222,6 +276,7 @@ function AccountOwnerLink({ accountId, children }: OwnerLinkBoundaryProps & { ac
                 {view.message && (
                     <Notice tone={view.message.tone} title={view.message.title}>
                         <p>{view.message.body}</p>
+                        {view.message.login && login}
                     </Notice>
                 )}
 
@@ -236,10 +291,10 @@ function AccountOwnerLink({ accountId, children }: OwnerLinkBoundaryProps & { ac
                             ))}
                         </ul>
                         <div className="mt-4 flex flex-wrap gap-2">
-                            <Button variant="primary" loading={view.step === "confirming"} onClick={confirm}>
-                                {view.step === "confirming" ? "연결하는 중" : "확인했어요, 연결하기"}
+                            <Button variant={question.variant} loading={question.running} onClick={confirm}>
+                                {question.label}
                             </Button>
-                            <Button disabled={view.step === "confirming"} onClick={cancel}>
+                            <Button disabled={question.running} onClick={cancel}>
                                 취소
                             </Button>
                         </div>
@@ -264,14 +319,21 @@ function AccountOwnerLink({ accountId, children }: OwnerLinkBoundaryProps & { ac
                 {failed && (
                     <Notice tone={DISCOVERY_FAILED.tone} title={DISCOVERY_FAILED.title}>
                         <p>{DISCOVERY_FAILED.body}</p>
-                        <Button className="mt-2" loading={loading} onClick={retry}>
+                        <Button className="mt-2" loading={loading} onClick={reload}>
                             다시 확인
                         </Button>
                     </Notice>
                 )}
 
-                {view.step === "idle" && providers && providers.length > 0 && (
-                    <p className="text-body-sm text-ink-2">{introText(providers)}</p>
+                {currentUnknown && (
+                    <Notice title={CURRENT_UNKNOWN.title}>
+                        <p>{CURRENT_UNKNOWN.body}</p>
+                        {login}
+                    </Notice>
+                )}
+
+                {view.step === "idle" && status && status.providers.length > 0 && (
+                    <p className="text-body-sm text-ink-2">{introText(status.providers)}</p>
                 )}
             </div>
             <SocialButtons options={options} render={children} />

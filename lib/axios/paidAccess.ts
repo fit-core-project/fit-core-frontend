@@ -11,26 +11,32 @@ const features = {
     "/api/ai/supplement-chat": "SUPPLEMENT",
 } as const
 
+/**
+ * "approvalRequired" is never reported any more: AI does not depend on a trainer's approval. The name stays only while
+ * utils/displayLabels.ts and the routine generator still list it.
+ */
 export type AiBlock = "approvalRequired" | "dailyLimit" | "paidUnavailable"
+type ReportedBlock = Exclude<AiBlock, "approvalRequired">
 
 export const blockCopy = {
-    approvalRequired: "트레이너가 회원 신청을 승인한 뒤 AI를 쓸 수 있어요.",
+    approvalRequired: "지금은 AI를 이용할 수 없어요.",
     dailyLimit: "오늘 이용할 수 있는 AI 횟수를 모두 썼어요.",
     paidUnavailable: "지금은 AI를 이용할 수 없어요.",
 } satisfies Record<AiBlock, string>
 
 export class AiAccessError extends Error {
-    constructor(readonly reason: AiBlock) {
+    constructor(readonly reason: ReportedBlock) {
         super(blockCopy[reason])
     }
 }
 
-export function aiBlock(error: unknown): AiBlock | undefined {
+export function aiBlock(error: unknown): ReportedBlock | undefined {
     if (error instanceof AiAccessError) return error.reason
     const code = (error as { response?: { data?: { code?: unknown } } } | null)?.response?.data?.code
     switch (code) {
-        case "AI_APPROVAL_REQUIRED": return "approvalRequired"
         case "AI_RATE_LIMIT": return "dailyLimit"
+        // A server that still asks for approval has refused the request all the same.
+        case "AI_APPROVAL_REQUIRED":
         case "AI_PAID_UNAVAILABLE": return "paidUnavailable"
     }
 }
@@ -45,7 +51,6 @@ export function requireAllowance(path: string, data: unknown) {
     }
     const feature: BudgetFeature | undefined = features[path as keyof typeof features]
     if (!feature || budget.dayKst !== getKstToday()) throw new AiAccessError("paidUnavailable")
-    if (memberLock(budget) === "unapproved") throw new AiAccessError("approvalRequired")
     if (budget.blockReason === "AI_RATE_LIMIT") throw new AiAccessError("dailyLimit")
     if (memberLock(budget) || !budget.limits.some((row) => row.feature === feature)) throw new AiAccessError("paidUnavailable")
     if (!canUse(budget, [feature])) throw new AiAccessError("dailyLimit")

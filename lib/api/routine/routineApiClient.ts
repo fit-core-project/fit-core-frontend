@@ -3,8 +3,6 @@ import { RoutineDraft, RoutineBlock, RoutineFinalResponse } from "@/types/routin
 import { RoutineGenerateRequest } from "@/utils/requestAssembler"
 import { guardGenerateResponse, guardFinalizeResponse } from "@/utils/responseGuard"
 import { Page } from "@/types/project"
-import { isDemoMode } from "@/utils/demoMode"
-import { createDemoManualDraft, createDemoSampleDraft, finalizeDemoRoutine, getDemoFinal, getDemoFinalsPage } from "@/utils/demoRoutineStore"
 
 // Golden 계약 기준: finalRoutinePayload는 전체 draft가 아닌 routineBlocks 중심 clean payload
 export interface FinalizeCleanPayload {
@@ -18,7 +16,7 @@ export interface FinalizePayload {
     userEditSummary: string[]
 }
 
-/** Same defaults for a backend manual draft and a demo one. */
+/** Fills in what the backend leaves out of a manual draft. */
 function normalizeManualDraft(data: RoutineDraft, title?: string): RoutineDraft {
     return {
         ...data,
@@ -31,25 +29,18 @@ function normalizeManualDraft(data: RoutineDraft, title?: string): RoutineDraft 
     }
 }
 
-/**
- * Demo mode (테스트 모드) keeps saved routines and drafts in this browser (utils/demoRoutineStore): the demo
- * account is shared by every visitor on the backend. Demo generation also stays local.
- */
 const routineApiClient = {
     generate: async (request: RoutineGenerateRequest): Promise<RoutineDraft> => {
-        if (isDemoMode()) return createDemoSampleDraft(request)
         const data = await AxiosController.post<unknown>("/api/routines/generate", request)
         guardGenerateResponse(data)
         return data
     },
 
     finalize: async (draftId: string, payload: FinalizePayload): Promise<string> => {
-        const result = isDemoMode()
-            ? finalizeDemoRoutine(draftId, payload)
-            : await AxiosController.post<{ routineFinalId: string; targetSplitLabel?: string }>(
-                  `/api/routines/drafts/${draftId}/finalize`,
-                  payload
-              )
+        const result = await AxiosController.post<{ routineFinalId: string; targetSplitLabel?: string }>(
+            `/api/routines/drafts/${draftId}/finalize`,
+            payload
+        )
         const finalId = result.routineFinalId ?? null
         guardFinalizeResponse(finalId)
         if (result.targetSplitLabel) {
@@ -59,19 +50,16 @@ const routineApiClient = {
     },
 
     getMyFinals: async (page = 0, size = 20): Promise<Page<RoutineFinalResponse>> => {
-        if (isDemoMode()) return getDemoFinalsPage(page, size)
         return AxiosController.get<Page<RoutineFinalResponse>>(
             `/api/routines/finals?page=${page}&size=${size}`
         )
     },
 
     getFinal: async (routineFinalId: string): Promise<RoutineFinalResponse> => {
-        if (isDemoMode()) return getDemoFinal(routineFinalId)
         return AxiosController.get<RoutineFinalResponse>(`/api/routines/finals/${routineFinalId}`)
     },
 
     createManualDraft: async (title?: string): Promise<RoutineDraft> => {
-        if (isDemoMode()) return normalizeManualDraft(createDemoManualDraft(title), title)
         const data = await AxiosController.post<RoutineDraft>(
             "/api/routines/drafts/manual",
             title ? { title } : {}

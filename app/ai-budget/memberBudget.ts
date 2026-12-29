@@ -1,6 +1,6 @@
 import type { BudgetFeature, MemberBudget } from "./contract"
 
-/** Rules and wording for the member's daily counts. No React and no requests. */
+/** Rules and wording for an account's daily counts, the same for every role. No React and no requests. */
 
 /** Voice input (STT) is counted as WORKOUT by the contract, whichever screen it is used on. */
 export const FEATURE_LABEL: Record<BudgetFeature, string> = {
@@ -12,9 +12,6 @@ export const FEATURE_LABEL: Record<BudgetFeature, string> = {
 }
 
 export const featureNames = (features: readonly BudgetFeature[]): string => features.map((feature) => FEATURE_LABEL[feature]).join(", ")
-
-/** Demo mode answers these from built-in examples. Routine generation and voice input would still call the server. */
-export const answeredInDemo = (feature: BudgetFeature): boolean => feature === "DIET" || feature === "SUPPLEMENT"
 
 /** The contract keeps user images unsupported even though it defines a daily count for them. */
 export const isSupported = (feature: BudgetFeature): boolean => feature !== "IMAGE"
@@ -39,17 +36,18 @@ export const MANUAL_GUIDE: Record<BudgetFeature, ManualGuide> = {
     IMAGE: { text: "사진 대신 음식 이름과 양을 직접 적어 주세요." },
 }
 
-export type MemberLock = "unapproved" | "paused" | "limited"
+export type MemberLock = "paused" | "limited"
 
-/** Why every AI feature is locked for this member, or null when the daily counts decide. */
+/**
+ * Why every AI feature is locked for this account, or null when the daily counts decide. AI does not need a trainer
+ * connection, so `approved` is not read. Any reason the server gives still locks, whether it is known here or not.
+ */
 export function memberLock(budget: MemberBudget): MemberLock | null {
-    if (!budget.approved) return "unapproved"
     if (budget.blockReason === "AI_RATE_LIMIT") return "limited"
     return budget.enabled && budget.blockReason === null ? null : "paused"
 }
 
 export const LOCK_COPY: Record<MemberLock, { title: string; body: string }> = {
-    unapproved: { title: "승인을 받으면 AI를 쓸 수 있어요", body: "트레이너가 회원 신청을 승인할 때까지 AI 기능은 잠겨 있어요." },
     limited: { title: "오늘의 AI 한도에 도달했어요", body: "개인별 횟수가 남아도 전체 이용 한도에 도달하면 요청할 수 없어요." },
     paused: { title: "지금은 AI를 쓸 수 없어요", body: "AI 사용이 잠시 멈춰 있어요. 남은 횟수가 있어도 지금은 보낼 수 없어요." },
 }

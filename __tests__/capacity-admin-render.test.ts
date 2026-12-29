@@ -1,27 +1,18 @@
 import { createElement, type AnchorHTMLAttributes, type ComponentProps } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import { beforeEach, describe, expect, it, vi } from "vitest"
-
-const api = vi.hoisted(() => ({
-    approveTrainer: vi.fn(() => Promise.resolve({ changed: true })),
-    getCapacity: vi.fn(),
-    setCapacity: vi.fn(),
-    rejectApplication: vi.fn(() => Promise.resolve({ changed: true })),
-}))
+import { describe, expect, it, vi } from "vitest"
 
 vi.mock("@/app/admin/accounts/_lib/trainerAdminClient", () => ({
     TRAINER_ENABLED: true,
-    capacityAdminApi: { approveTrainer: api.approveTrainer, getCapacity: api.getCapacity, setCapacity: api.setCapacity },
-    default: { rejectApplication: api.rejectApplication },
+    capacityAdminApi: { getCapacity: vi.fn(), setCapacity: vi.fn() },
+    default: {},
 }))
 vi.mock("next/link", () => ({ default: (props: AnchorHTMLAttributes<HTMLAnchorElement>) => createElement("a", props) }))
 
 import { AccountFacts } from "@/app/admin/accounts/_components/AccountDetail"
 import { AccountRow } from "@/app/admin/accounts/_components/AccountsPanel"
-import { ApplicationCard, sendApplicationDecision } from "@/app/admin/accounts/_components/ApplicationsPanel"
 import { CapacityFacts, CapacityForm, CapacityTagView } from "@/app/admin/accounts/_components/CapacitySection"
-import { DecisionSheet, type Decision } from "@/app/admin/accounts/_components/DecisionSheet"
-import { TrainerAdminError, type AccountSummary, type AdminApplication } from "@/app/admin/accounts/_lib/trainerAdminApi"
+import { TrainerAdminError, type AccountSummary } from "@/app/admin/accounts/_lib/trainerAdminApi"
 
 const noop = () => {}
 
@@ -32,94 +23,10 @@ const member: AccountSummary = {
     status: "ACTIVE",
     role: "MEMBER",
     trainerStatus: null,
+    owner: false,
     activeLinkCount: null,
     createdAt: null,
 }
-const application: AdminApplication = {
-    applicationId: "12",
-    displayName: "곰트레이너",
-    introduction: null,
-    status: "PENDING",
-    reasonCode: null,
-    submittedAt: null,
-    decidedAt: null,
-    accountId: member.accountId,
-    nickname: member.nickname,
-    maskedEmail: member.maskedEmail,
-    applicant: member,
-    linkedProviders: ["google"],
-}
-
-beforeEach(() => {
-    vi.clearAllMocks()
-})
-
-describe("approval sheet", () => {
-    const render = (decision: Omit<Decision, "submit">) =>
-        renderToStaticMarkup(
-            createElement(DecisionSheet, {
-                decision: { ...decision, submit: () => Promise.resolve({ changed: true }) },
-                open: true,
-                onClose: noop,
-                onSettled: noop,
-            }),
-        )
-
-    it("starts from 10 members and shows the number that will be saved", () => {
-        const html = render({ kind: "approve", targetLabel: "곰트레이너" })
-        expect(html).toContain("최대 회원 수")
-        expect(html).toMatch(/<input[^>]*value="10"/)
-        expect(html).toContain("승인하면 지금 보이는 값이 저장되고")
-    })
-
-    it.each(["reject", "suspend", "restore", "revoke"] as const)("asks for no capacity on %s", (kind) => {
-        expect(render({ kind, targetLabel: "곰트레이너" })).not.toContain("최대 회원 수")
-    })
-
-    it("shows the identity check", () => {
-        const html = render({ kind: "approve", targetLabel: "곰트레이너", caution: "로그인 계정이 2개 연결돼 있어요" })
-        expect(html).toContain("본인 확인이 필요해요")
-        expect(html).toContain("로그인 계정이 2개 연결돼 있어요")
-    })
-})
-
-describe("sendApplicationDecision", () => {
-    it("approves with the capacity from the sheet", async () => {
-        await sendApplicationDecision(application, "approve", { reasonCode: "OWNER_REQUEST", maxMembers: 25 })
-        expect(api.approveTrainer.mock.calls).toStrictEqual([
-            [{ applicationId: "12", accountId: "account-1", reasonCode: "OWNER_REQUEST", maxMembers: 25 }],
-        ])
-        expect(api.setCapacity).not.toHaveBeenCalled()
-    })
-
-    it("rejects without a capacity", async () => {
-        await sendApplicationDecision(application, "reject", { reasonCode: "OTHER", maxMembers: null })
-        expect(api.rejectApplication.mock.calls).toStrictEqual([["12", "OTHER"]])
-        expect(api.approveTrainer).not.toHaveBeenCalled()
-    })
-})
-
-describe("application card", () => {
-    const render = (patch: Partial<AdminApplication>) =>
-        renderToStaticMarkup(createElement(ApplicationCard, { application: { ...application, ...patch }, onDecide: noop }))
-
-    it("offers both decisions for an active member and names the linked logins", () => {
-        const html = render({ linkedProviders: ["google", "naver"] })
-        expect(html).toContain("곰트레이너 신청 승인")
-        expect(html).toContain("곰트레이너 신청 거절")
-        expect(html).toContain("Google, 네이버")
-    })
-
-    it.each<[string, AdminApplication["applicant"]]>([
-        ["an applicant who left", null],
-        ["the owner's own account", { ...member, role: "ADMIN" }],
-        ["a suspended account", { ...member, status: "BANNED" }],
-    ])("offers only a rejection for %s", (_name, applicant) => {
-        const html = render({ applicant })
-        expect(html).not.toContain("신청 승인")
-        expect(html).toContain("신청 거절")
-    })
-})
 
 describe("capacity form", () => {
     const unset = { maxMembers: null, activeCount: 0, remaining: 0 }
@@ -187,6 +94,15 @@ describe("account list and detail", () => {
     it("asks for a capacity only on trainer rows", () => {
         expect(row({ ...member, role: "TRAINER", trainerStatus: "APPROVED" })).toContain("정원 확인 중")
         expect(row(member)).not.toContain("정원")
+    })
+
+    it("marks the owner, and only when the server said so", () => {
+        const facts = (account: AccountSummary) => renderToStaticMarkup(createElement(AccountFacts, { account }))
+        for (const show of [row, facts]) {
+            expect(show({ ...member, role: "ADMIN", owner: true })).toContain("소유자")
+            expect(show({ ...member, role: "ADMIN", owner: false })).not.toContain("소유자")
+            expect(show({ ...member, role: "ADMIN", owner: null })).not.toContain("소유자")
+        }
     })
 
     it("leaves out the link count that V14 does not send", () => {

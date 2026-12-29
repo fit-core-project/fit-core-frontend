@@ -1,34 +1,44 @@
 "use client"
 
 import { useState } from "react"
-import { Button, Notice, Sheet, TextField } from "@/components/ui"
+import { Button, Notice, Sheet } from "@/components/ui"
 import { useAccess } from "../_lib/accessSession"
-import { isAccessFailure, toTrainerAdminError, type ActionResult, type ReasonCode, type TrainerAdminError } from "../_lib/trainerAdminApi"
 import {
+    isAccessFailure,
+    toTrainerAdminError,
+    type AccountSummary,
+    type ActionResult,
+    type ReasonCode,
+    type TrainerAdminError,
+} from "../_lib/trainerAdminApi"
+import {
+    ACKNOWLEDGEMENT,
     DECISION,
-    DEFAULT_MAX_MEMBERS,
     REASON_LABEL,
+    ROLE_LABEL,
+    TARGET_ROLE,
+    decisionEffects,
+    decisionFailureMessage,
     decisionOutcome,
-    readMaxMembers,
+    isRoleAction,
+    labelOf,
     toOptions,
-    writeFailureMessage,
     type DecisionKind,
 } from "../_lib/trainerAdminModel"
 import { CheckboxField, SelectField, type Outcome } from "./parts"
 
 export interface DecisionInput {
-    reasonCode: ReasonCode
+    /** Null only for a role change, which takes no reason. */
+    reasonCode: ReasonCode | null
     restoreTrainer: boolean
-    /** The capacity on screen when an approval was sent. Null for every other decision. */
-    maxMembers: number | null
 }
 
 export interface Decision {
     kind: DecisionKind
     /** Who the decision is about, as shown in the list. */
     targetLabel: string
-    /** Something to check before deciding. */
-    caution?: string
+    /** The target's role before the decision. */
+    currentRole: AccountSummary["role"]
     /** Offer to give the trainer status back. Only for restoring an account whose trainer status is SUSPENDED. */
     offerTrainerRestore?: boolean
     submit: (input: DecisionInput) => Promise<ActionResult>
@@ -42,39 +52,46 @@ type DecisionSheetProps = {
     onSettled: (outcome: Outcome, error?: TrainerAdminError) => void
 }
 
+/**
+ * One press sends one request, and a role change only after its confirmation is ticked. An unclear answer ends the
+ * decision, so it is never sent again from here.
+ */
 export function DecisionSheet({ decision, open, onClose, onSettled }: DecisionSheetProps) {
-    const copy = DECISION[decision.kind]
+    const { kind } = decision
+    const copy = DECISION[kind]
+    const needsReason = copy.reasons.length > 0
     const [reasonCode, setReasonCode] = useState<ReasonCode | "">("")
     const [reasonMissing, setReasonMissing] = useState(false)
+    const [acknowledged, setAcknowledged] = useState(false)
+    const [acknowledgementMissing, setAcknowledgementMissing] = useState(false)
     const [restoreTrainer, setRestoreTrainer] = useState(false)
-    const [capacityText, setCapacityText] = useState(String(DEFAULT_MAX_MEMBERS))
     const [pending, setPending] = useState(false)
     const [failure, setFailure] = useState<TrainerAdminError | null>(null)
-    const failureText = failure && writeFailureMessage(failure)
-    const capacity = decision.kind === "approve" ? readMaxMembers(capacityText) : null
-    const capacityError = capacity && "error" in capacity ? capacity.error : undefined
+    const failureText = failure && decisionFailureMessage(kind, failure)
 
     const send = async () => {
-        if (!reasonCode) setReasonMissing(true)
-        if (!reasonCode || capacityError) return
+        if (needsReason && !reasonCode) {
+            setReasonMissing(true)
+            return
+        }
+        if (isRoleAction(kind) && !acknowledged) {
+            setAcknowledgementMissing(true)
+            return
+        }
         setPending(true)
         setFailure(null)
         try {
-            const { changed } = await decision.submit({
-                reasonCode,
-                restoreTrainer,
-                maxMembers: capacity && "maxMembers" in capacity ? capacity.maxMembers : null,
-            })
-            onSettled({ tone: "info", ...decisionOutcome(decision.kind, changed, decision.targetLabel) })
+            const { changed } = await decision.submit({ reasonCode: reasonCode || null, restoreTrainer })
+            onSettled({ tone: "info", ...decisionOutcome(kind, changed, decision.targetLabel) })
         } catch (cause) {
             const error = toTrainerAdminError(cause)
-            // The request was refused as written, so it can be corrected and sent again from here.
-            if (error.kind === "invalid" || error.kind === "rate-limited") {
+            // Refused as written, so it can be sent again from here. A role change has no input to correct.
+            if (error.kind === "rate-limited" || (error.kind === "invalid" && needsReason)) {
                 setFailure(error)
                 setPending(false)
                 return
             }
-            onSettled({ tone: "danger", ...writeFailureMessage(error) }, error)
+            onSettled({ tone: "danger", ...decisionFailureMessage(kind, error) }, error)
         }
     }
 
@@ -103,43 +120,48 @@ export function DecisionSheet({ decision, open, onClose, onSettled }: DecisionSh
                         <p>{failureText.body}</p>
                     </Notice>
                 )}
-                {decision.caution && (
-                    <Notice tone="danger" title="본인 확인이 필요해요">
-                        <p>{decision.caution}</p>
+                {isRoleAction(kind) && (
+                    <p className="rounded-control bg-surface px-4 py-3 text-body font-bold text-ink">
+                        역할 변경: {labelOf(ROLE_LABEL, decision.currentRole)} → {ROLE_LABEL[TARGET_ROLE[kind]]}
+                    </p>
+                )}
+                {kind === "grantAdmin" && (
+                    <Notice tone="danger" title="관리자는 다른 사람의 계정을 정지할 수 있어요">
+                        <p>믿을 수 있는 운영자에게만 주세요. 대상 계정이 맞는지 이메일까지 확인하세요.</p>
                     </Notice>
                 )}
                 <ul className="list-disc space-y-1 pl-5 text-body-sm text-ink">
-                    {copy.effects.map((effect) => (
+                    {decisionEffects(kind, decision.currentRole).map((effect) => (
                         <li key={effect}>{effect}</li>
                     ))}
                 </ul>
-                {decision.kind === "approve" && (
-                    <TextField
-                        label="최대 회원 수"
-                        hint={`기본값은 ${DEFAULT_MAX_MEMBERS}명이에요. 승인하면 지금 보이는 값이 저장되고, 나중에 계정 상세에서 바꿀 수 있어요.`}
-                        value={capacityText}
-                        error={capacityError}
-                        suffix="명"
-                        inputMode="numeric"
-                        autoComplete="off"
-                        required
+                {needsReason && (
+                    <SelectField
+                        label="사유"
+                        value={reasonCode}
+                        options={toOptions(copy.reasons, REASON_LABEL)}
+                        emptyLabel="사유를 선택하세요"
+                        hint="사유는 관리 이력에 남아요."
+                        error={reasonMissing ? "사유를 선택하세요." : undefined}
                         disabled={pending}
-                        onChange={(event) => setCapacityText(event.target.value)}
+                        onChange={(value) => {
+                            setReasonCode(value)
+                            setReasonMissing(false)
+                        }}
                     />
                 )}
-                <SelectField
-                    label="사유"
-                    value={reasonCode}
-                    options={toOptions(copy.reasons, REASON_LABEL)}
-                    emptyLabel="사유를 선택하세요"
-                    hint="사유는 관리 이력에 남아요."
-                    error={reasonMissing ? "사유를 선택하세요." : undefined}
-                    disabled={pending}
-                    onChange={(value) => {
-                        setReasonCode(value)
-                        setReasonMissing(false)
-                    }}
-                />
+                {isRoleAction(kind) && (
+                    <CheckboxField
+                        label={ACKNOWLEDGEMENT[kind]}
+                        error={acknowledgementMissing ? "확인한 뒤 선택해야 역할을 바꿀 수 있어요." : undefined}
+                        checked={acknowledged}
+                        disabled={pending}
+                        onChange={(checked) => {
+                            setAcknowledged(checked)
+                            setAcknowledgementMissing(false)
+                        }}
+                    />
+                )}
                 {decision.offerTrainerRestore && (
                     <CheckboxField
                         label="트레이너 자격도 함께 복구"

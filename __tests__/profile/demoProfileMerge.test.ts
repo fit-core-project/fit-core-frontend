@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
-import { demoProfile, mergeProfileUpdate } from "@/utils/demoMode"
+import { demoProfile, mergeProfileUpdate } from "../fixtures/demoProfile"
 
-describe("mergeProfileUpdate (demo parity with BE merge)", () => {
+describe("mergeProfileUpdate (what the BE merge does with the fields the client sends)", () => {
     it("keeps stored values for undefined or null keys", () => {
         const merged = mergeProfileUpdate(
             { ...demoProfile, nickname: "헬린이", birthDate: "1995-03-02" },

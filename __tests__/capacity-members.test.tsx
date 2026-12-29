@@ -8,7 +8,7 @@ import { MemberPanel } from "@/app/trainer/MemberPanel"
 import { ApplicationRow } from "@/app/trainer/members/MemberApplications"
 import membersApi, { type Membership, type MembershipStatus, parseCapacity, parseMembership, parseMemberships } from "@/app/trainer/members/membersApi"
 import MembersClient, { MembersContent } from "@/app/trainer/members/MembersClient"
-import { ApprovalNeededNotice } from "@/app/trainer/members/MembershipGuide"
+import { ApprovalNeededNotice, ManualRecordNotice } from "@/app/trainer/members/MembershipGuide"
 import {
     appliedMessage,
     approvalBlock,
@@ -274,8 +274,9 @@ describe("/trainer/members page", () => {
     it("offers nothing and calls nothing in demo mode, even with an elevated token", () => {
         auth.token = tokenFor({ sub: "demo@example.invalid", demo: true, auth: "ROLE_ADMIN" })
         const markup = html(<MembersClient />)
-        expect(markup).toContain("테스트 모드에서는 쓸 수 없어요")
-        expect(markup).not.toMatch(/회원 신청하기|참여 코드 만들기/)
+        expect(markup).toContain("다시 로그인해 주세요")
+        expect(markup).toContain('href="/login?next=%2Ftrainer%2Fmembers"')
+        expect(markup).not.toMatch(/회원 신청하기|참여 코드 만들기|테스트 모드/)
         expect(axiosMock.get).not.toHaveBeenCalled()
     })
 
@@ -345,8 +346,14 @@ describe("copy", () => {
         for (const text of ["승인과 별개예요", "직접 기록은 승인 없이 무료예요", "루틴 초대 코드는 여기에 쓸 수 없어요"]) expect(markup).toContain(text)
     })
 
+    it("does not tie AI to a trainer's approval, only to the daily limit", () => {
+        const markup = html(<ManualRecordNotice />).replace(/\s+/g, " ")
+        expect(markup).toContain("AI 기능도 회원 승인과 상관없이, 열려 있을 때 하루 한도 안에서 쓸 수 있어요.")
+        expect(markup).not.toContain("승인된 회원에게만")
+    })
+
     it("does not promise that saving a routine creates the link", () => {
-        const member = html(<MemberPanel accountId="a@example.invalid" applicationPending={false} onForbidden={noop} />)
+        const member = html(<MemberPanel accountId="a@example.invalid" onForbidden={noop} />)
         const trainer = html(<TrainerPanel accountId="a@example.invalid" onForbidden={noop} />)
         for (const markup of [member, trainer]) {
             expect(markup).toContain('href="/trainer/members"')

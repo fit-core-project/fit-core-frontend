@@ -31,7 +31,7 @@ export const REFRESH_MS = 5 * 60 * 1000
 
 /**
  * Loads now, whenever the tab becomes visible again, and every few minutes while it is visible. That covers the
- * Korean midnight reset, a cycle that expires and a withdrawn approval on a page left open. A newer load cancels
+ * Korean midnight reset, a cycle that expires and AI being switched off on a page left open. A newer load cancels
  * the older one, and a failed refresh is reported like any other failure, so old numbers never outlive it.
  */
 export function watchBudget<T>(load: (signal: AbortSignal) => Promise<T | null>, onSettled: (outcome: Outcome<T>) => void): () => void {
@@ -65,7 +65,7 @@ export function watchBudget<T>(load: (signal: AbortSignal) => Promise<T | null>,
 }
 
 export function resolveView<T>(enabled: boolean, gate: TrainerGate, outcome: Outcome<T> | null): BudgetView<T> {
-    // Demo first: it has its own message (or none, where answers are built in), whatever the flag says.
+    // Demo first: a leftover demo session is never allowed AI, whatever the flag says.
     if (gate === "demo") return { status: "session", gate }
     if (!enabled) return { status: "off" }
     if (gate === "loading") return { status: "loading" }

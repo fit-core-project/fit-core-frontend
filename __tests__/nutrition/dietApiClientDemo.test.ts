@@ -1,60 +1,47 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import AxiosController from "@/lib/axios/AxiosController"
 import dietApiClient from "@/lib/api/diet/dietApiClient"
-import { DEMO_DIETS_STORAGE_KEY, DEMO_MODE_STORAGE_KEY } from "@/utils/demoMode"
-import type { DietLogRequest, DietLogResponse } from "@/types/project"
+import nutritionTargetApiClient from "@/lib/api/nutrition/nutritionTargetApiClient"
+import type { DietLogRequest, NutritionTarget } from "@/types/project"
+import { installLegacyDemoSession, removeSession, unauthorized } from "../fixtures/legacyDemoSession"
 
-function installStorage() {
-    const store = new Map<string, string>()
-    const localStorage = {
-        getItem: (k: string) => store.get(k) ?? null,
-        setItem: (k: string, v: string) => void store.set(k, v),
-        removeItem: (k: string) => void store.delete(k),
-        clear: () => store.clear(),
-    }
-    ;(globalThis as unknown as { window: unknown }).window = { localStorage }
-    ;(globalThis as unknown as { localStorage: unknown }).localStorage = localStorage
-    return localStorage
-}
+vi.mock("@/lib/axios/AxiosController", () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }))
 
-const req = (patch: Partial<DietLogRequest>): DietLogRequest =>
-    ({
-        logDate: "2026-11-17",
-        mealType: "lunch",
-        loggedAt: null,
-        foodName: "잡곡밥",
-        amountG: null,
-        amountRaw: null,
-        proteinG: 20,
-        carbsG: 30,
-        fatG: null,
-        kcal: null,
-        source: "db",
-        ...patch,
-    }) as DietLogRequest
+const log = { logDate: "2026-11-17", mealType: "lunch", foodName: "잡곡밥", kcal: 300, source: "db" } as DietLogRequest
+const target = { kcalGoal: 1800 } as NutritionTarget
 
-describe("dietApiClient demo mode", () => {
+describe("meals and targets in a leftover demo session", () => {
+    let session: ReturnType<typeof installLegacyDemoSession>
+
     beforeEach(() => {
-        const ls = installStorage()
-        ls.setItem(DEMO_MODE_STORAGE_KEY, "true")
-        ls.setItem(DEMO_DIETS_STORAGE_KEY, "[]")
+        session = installLegacyDemoSession()
+        for (const method of ["get", "post", "put", "delete"] as const) vi.mocked(AxiosController[method]).mockRejectedValue(unauthorized())
     })
     afterEach(() => {
-        delete (globalThis as { window?: unknown }).window
-        delete (globalThis as { localStorage?: unknown }).localStorage
+        vi.resetAllMocks()
+        removeSession()
     })
 
-    it("db row with kcal null saves the macro kcal the preview shows (P1-4)", async () => {
-        const [saved] = await dietApiClient.save([req({ kcal: null })])
-        expect(saved.kcal).toBe(20 * 4 + 30 * 4)
+    it.each([
+        ["save", () => dietApiClient.save([log]), "post"],
+        ["edit", () => dietApiClient.update("demo-diet-1", log), "put"],
+        ["delete", () => dietApiClient.delete("demo-diet-1"), "delete"],
+        ["day", () => dietApiClient.getSummary("2026-11-17"), "get"],
+        ["range", () => dietApiClient.getDailySummary("2026-11-10", "2026-11-17"), "get"],
+        ["read target", () => nutritionTargetApiClient.getTarget(), "get"],
+        ["save target", () => nutritionTargetApiClient.saveTarget(target), "put"],
+    ] as const)("%s never succeeds or stores anything without the server", async (_name, call, method) => {
+        await expect(call()).rejects.toMatchObject({ response: { status: 401 } })
+        expect(AxiosController[method]).toHaveBeenCalledTimes(1)
+        expect(session.untouched()).toBe(true)
     })
+})
 
-    it("edit turns the row manual like BE (P2-12)", async () => {
-        const [saved] = await dietApiClient.save([req({ kcal: 300 })])
-        expect(saved.source).toBe("db")
-        const updated = await dietApiClient.update(saved.id, req({ foodName: "현미밥", kcal: 280 }))
-        expect(updated.source).toBe("manual")
-        expect(updated.kcal).toBe(280)
-        const stored = JSON.parse(localStorage.getItem(DEMO_DIETS_STORAGE_KEY) ?? "[]") as DietLogResponse[]
-        expect(stored.find((l) => l.id === saved.id)?.source).toBe("manual")
+describe("nutrition target", () => {
+    afterEach(() => vi.resetAllMocks())
+
+    it("reads an empty 204 as not set, not as example goals", async () => {
+        vi.mocked(AxiosController.get).mockResolvedValueOnce("")
+        await expect(nutritionTargetApiClient.getTarget()).resolves.toBeNull()
     })
 })

@@ -31,7 +31,7 @@ import { equipmentLabel, fallbackReasonLabel, muscleLabel, routineOriginLabel } 
 import { lineForRoutine, ROUTE_LINE_COLOR_VAR, type RouteLine } from "@/utils/routeLine"
 import { Button, ButtonLink, cx, EmptyState, LineBadge, Notice, RouteStrip, Sheet, Skeleton, StationRow, Tag } from "@/components/ui"
 import { isBodyweightSet } from "@/utils/workoutSets"
-import { DRAFT_INVALID_MESSAGE, DRAFT_WEIGHT_MAX_KG, draftInvalidReason, formatWeight, kgToDisplay, parseSetInput, type SetField, type WeightUnit } from "./draftEditing"
+import { DRAFT_INVALID_MESSAGE, DRAFT_WEIGHT_MAX_KG, draftInvalidReason, formatWeight, isRetiredDemoDraft, kgToDisplay, parseSetInput, type SetField, type WeightUnit } from "./draftEditing"
 
 // Korean search words → SSOT muscle slugs, matched with includes() against the catalog primaryMuscle.
 const MUSCLE_KR: Record<string, string[]> = {
@@ -141,6 +141,7 @@ export default function RoutineReviewPage() {
             const saved = localStorage.getItem("fitcore_active_routine")
             if (saved) {
                 const data = JSON.parse(saved) as RoutineDraft
+                if (isRetiredDemoDraft(data.routineDraftId)) return
                 const hydratedDraft: RoutineDraft = {
                     ...data,
                     routineBlocks: (data.routineBlocks ?? []).map((block, index) => ({
@@ -474,9 +475,7 @@ export default function RoutineReviewPage() {
 
     const blocks = draft.routineBlocks
     const pendingDeleteBlock = pendingDeleteBlockId ? (blocks.find((b) => b.clientBlockId === pendingDeleteBlockId) ?? null) : null
-    const originLabel = draft.routineDraftId.startsWith("demo-example-")
-        ? "테스트용 루틴"
-        : routineOriginLabel({ isManual: isManualMode, isFallback: draft.isFallback })
+    const originLabel = routineOriginLabel({ isManual: isManualMode, isFallback: draft.isFallback })
     const fallbackReason = draft.isFallback ? fallbackReasonLabel(draft.statusReasonCode) : null
 
     return (

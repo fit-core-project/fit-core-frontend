@@ -2,18 +2,34 @@
 import { create } from "zustand"
 import { persist, createJSONStorage } from "zustand/middleware"
 import { jwtDecode, JwtPayload } from "jwt-decode"
-import { clearDemoSession } from "@/utils/demoMode"
+import { runAccountCutover } from "@/utils/accountCutover"
+import { purgeObsoleteDemoData } from "@/store/obsoleteDemoSession"
+import { forgetJoinedHere, rememberSignInNotice } from "@/store/signupState"
 import { buildRoleCookie, CLEAR_ROLE_COOKIE } from "@/lib/axios/authRedirect"
-import { backfillAccountOwner, claimAccountData, forgetAccountData } from "@/utils/accountScopedStorage"
+import {
+    adoptLoginNamedOwner,
+    backfillAccountOwner,
+    bindAccountLogin,
+    claimAccountData,
+    forgetAccountData,
+} from "@/utils/accountScopedStorage"
 import { clearSupplementChat } from "@/utils/supplementChatStorage"
+
+const AUTH_STORAGE_KEY = "auth-storage"
 
 interface FitCoreJwt extends JwtPayload {
     auth: string
+    /** The account's UUID. `sub` is the login (email), which a deleted and rejoined account can share. */
+    uid?: string
     profileImage?: string | null
+    /** Only on tokens the removed demo login made. */
     demo?: boolean
 }
 
 interface UserInfo {
+    /** JWT `uid`: what device data is kept under. Null when the token has none; nothing is kept as this account then. */
+    id: string | null
+    /** JWT `sub`: shown to the member, never a key. */
     email: string
     role: string
     profileImage: string | null
@@ -34,15 +50,35 @@ interface AuthState {
     clearToken: () => void
 }
 
-// Old demo tokens could carry ROLE_ADMIN. Apply the same restriction at login and
-// rehydration, ignoring the cached user object without reseeding any workout data.
+class DemoSessionError extends Error {}
+
+/** Throws for an unreadable token and for a demo token: the browser made those itself, no account is behind them. */
 function readSession(token: string): FitCoreJwt {
     const decoded = jwtDecode<FitCoreJwt>(token)
-    return decoded.demo ? { ...decoded, auth: "ROLE_USER" } : decoded
+    if (decoded.demo) throw new DemoSessionError("demo sessions are no longer accepted")
+    return decoded
+}
+
+/** Why the stored token was not accepted by `merge`. Null when no token is stored. */
+function rejectedStoredSession(): "demo" | "unreadable" | null {
+    try {
+        const token: unknown = JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) ?? "null")?.state?.token
+        if (!token) return null
+        readSession(String(token))
+        return "unreadable"
+    } catch (error) {
+        return error instanceof DemoSessionError ? "demo" : "unreadable"
+    }
+}
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+
+function accountIdOf({ uid }: Pick<FitCoreJwt, "uid">): string | null {
+    return typeof uid === "string" && UUID.test(uid) ? uid.toLowerCase() : null
 }
 
 function sessionUser(decoded: FitCoreJwt): UserInfo {
-    return { email: decoded.sub ?? "", role: decoded.auth, profileImage: decoded.profileImage ?? null }
+    return { id: accountIdOf(decoded), email: decoded.sub ?? "", role: decoded.auth, profileImage: decoded.profileImage ?? null }
 }
 
 function writeRoleCookie(decoded: FitCoreJwt) {
@@ -57,18 +93,19 @@ function clearRoleCookie() {
 
 /**
  * Login side effects on device data.
- * - A real-account login ends any demo session (demo-only keys; demo workout keys only if demo was on).
+ * - What is left of the removed demo mode goes (demo-only keys; the shared workout keys only if demo was on).
  * - The in-progress workout and failed-save backup stay for the same account and are cleared when a
- *   different real account logs in.
- * - A demo login never deletes a real account's workout or backup: the login page sets them aside before
- *   seeding (preservingFailedWorkoutSave), claimAccountData sets aside anything left and keeps only the
- *   demo's seeded keys, and the real account's next login restores them (utils/accountScopedStorage).
+ *   different account logs in.
+ * - A workout an earlier demo login had set aside returns to its owner (utils/accountScopedStorage).
  * - The supplement chat is cleared on an account switch.
+ * "Same account" means the same `uid`. The same address on another `uid` is another account.
  */
-export function applyLoginToDeviceData(decoded: Pick<FitCoreJwt, "sub" | "demo">): void {
-    if (!decoded.demo) clearDemoSession()
-    const result = claimAccountData(decoded.sub, { isDemo: decoded.demo === true })
-    if (result === "switched") clearSupplementChat()
+export function applyLoginToDeviceData(decoded: Pick<FitCoreJwt, "sub" | "uid">): void {
+    purgeObsoleteDemoData()
+    const accountId = accountIdOf(decoded)
+    bindAccountLogin(decoded.sub, accountId)
+    const result = claimAccountData(accountId)
+    if (!accountId || result === "switched") clearSupplementChat()
 }
 
 /**
@@ -79,6 +116,8 @@ export function clearWithdrawnAccountData(): void {
     forgetAccountData()
     clearSupplementChat()
 }
+
+runAccountCutover()
 
 export const useAuthStore = create<AuthState>()(
     persist(
@@ -96,9 +135,12 @@ export const useAuthStore = create<AuthState>()(
             // Keeps the in-progress workout and failed-save backup (owned by the account, see
             // utils/accountScopedStorage) so the same account can resume after logging in again.
             logout: (options?: LogoutOptions) => {
-                clearDemoSession()
+                purgeObsoleteDemoData()
                 clearSupplementChat()
-                if (options?.withdrawn === true) forgetAccountData()
+                if (options?.withdrawn === true) {
+                    forgetJoinedHere()
+                    forgetAccountData()
+                }
                 clearRoleCookie()
                 set({ token: null, user: null })
             },
@@ -108,7 +150,7 @@ export const useAuthStore = create<AuthState>()(
             },
         }),
         {
-            name: "auth-storage",
+            name: AUTH_STORAGE_KEY,
             storage: createJSONStorage(() => localStorage),
             // 초기화 시점에 isLoading을 true로 유지하기 위해 부분적으로만 저장할 수도 있음
             partialize: (state) => ({ token: state.token, user: state.user }),
@@ -124,11 +166,22 @@ export const useAuthStore = create<AuthState>()(
             // Re-set the role cookie from the persisted token so /admin (proxy.ts) keeps working
             // after a browser restart dropped the cookie.
             onRehydrateStorage: () => (state) => {
-                if (!state?.token) return
+                const wasDemo = purgeObsoleteDemoData()
+                if (!state) return
+                if (!state.token) {
+                    const rejected = rejectedStoredSession()
+                    if (wasDemo || rejected === "demo") rememberSignInNotice("demo")
+                    // Requests read the token from storage, so a rejected one must not stay there.
+                    if (rejected) state.clearToken()
+                    return
+                }
                 try {
                     const decoded = readSession(state.token)
                     // Sessions from before the owner marker existed: tag the device data with this account.
-                    backfillAccountOwner(decoded.sub)
+                    const accountId = accountIdOf(decoded)
+                    bindAccountLogin(decoded.sub, accountId)
+                    adoptLoginNamedOwner(decoded.sub, accountId)
+                    backfillAccountOwner(accountId)
                     if (decoded.exp && decoded.exp * 1000 <= Date.now()) return
                     writeRoleCookie(decoded)
                 } catch {

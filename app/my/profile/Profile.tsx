@@ -1,16 +1,12 @@
 "use client"
-import React, { useEffect, useRef, useState } from "react"
+import React, { useState } from "react"
 import Image from "next/image"
 import { UserResponse } from "@/types/project"
 import { Edit3, User } from "lucide-react"
 import RoleMenu from "@/app/components/RoleMenu"
 import SocialButton from "@/app/components/SocialButton"
 import OwnerLinkBoundary from "./ownerLink/OwnerLinkBoundary"
-import profileApiClient from "@/lib/api/profile/profileApiClient"
-import { isAuthExpiredError } from "@/lib/axios/requestPolicy"
-import { getBackendBaseUrl } from "@/utils/backendBaseUrl"
-import { isDemoMode } from "@/utils/demoMode"
-import { rememberOAuthIntent } from "@/utils/oauthIntent"
+import { PROVIDER_NAME, STATE_TEXT } from "./ownerLink/ownerLinkCopy"
 import { toast } from "sonner"
 import { Button, Section, Sheet, Skeleton } from "@/components/ui"
 
@@ -26,53 +22,6 @@ export default function Profile({ profile, logout, onEdit }: ProfileProps) {
 
     const toggleImageModal = () => {
         setIsImageModalOpen(!isImageModalOpen)
-    }
-
-    // The ref stops a second tap that comes before React has drawn the disabled buttons.
-    const linkingRef = useRef(false)
-    const leftRef = useRef(false)
-    const [isLinking, setIsLinking] = useState(false)
-
-    const setLinking = (linking: boolean) => {
-        linkingRef.current = linking
-        setIsLinking(linking)
-    }
-
-    useEffect(() => {
-        leftRef.current = false
-        // Coming back from the provider can restore this page as it was left, with the buttons still locked.
-        const unlock = (event: PageTransitionEvent) => {
-            if (!event.persisted) return
-            linkingRef.current = false
-            setIsLinking(false)
-        }
-        window.addEventListener("pageshow", unlock)
-        return () => {
-            leftRef.current = true
-            window.removeEventListener("pageshow", unlock)
-        }
-    }, [])
-
-    const handleSocialLink = async (provider: string) => {
-        if (linkingRef.current) return
-        if (isDemoMode()) {
-            toast.error("테스트 모드에서는 계정을 연결할 수 없어요")
-            return
-        }
-        setLinking(true)
-        try {
-            if (!rememberOAuthIntent("link")) throw new Error("[Profile] link attempt could not be stored")
-            await profileApiClient.setLinkMode()
-            // Left the profile or logged out while waiting: do not pull the user to the provider.
-            if (leftRef.current) return
-            // Stays locked on success until the browser has left this page.
-            window.location.href = `${getBackendBaseUrl()}/oauth2/authorization/${provider}`
-        } catch (error) {
-            setLinking(false)
-            // An expired login already has its own message and redirect.
-            if (isAuthExpiredError(error)) return
-            toast.error("계정 연결을 시작하지 못했어요", { description: "잠시 후 다시 눌러 주세요.", id: "social-link" })
-        }
     }
 
     if (!profile) {
@@ -135,34 +84,35 @@ export default function Profile({ profile, logout, onEdit }: ProfileProps) {
                 <RoleMenu />
                 <Section title="소셜 계정 연동">
                     <OwnerLinkBoundary>
-                        {({ ownerProviders, busy, startOwnerLink }) => (
-                            <div className="flex flex-col gap-2" aria-busy={isLinking || busy}>
-                                {ownerProviders.length === 0 && (
-                                    <p className="text-body-sm text-ink-2">
-                                        연결할 서비스에 직접 로그인해 본인 확인을 해야 해요. 기존 계정의 기록은 자동으로 합쳐지지 않아요.
-                                    </p>
-                                )}
-                                {(["kakao", "naver", "google"] as const).map((provider) => {
-                                    const linked = profile.linkedProviders?.includes(provider) ?? false
+                        {({ links, busy, startOwnerLink, askUnlink }) => (
+                            <ul className="flex flex-col gap-4" aria-busy={busy}>
+                                {links.map(({ provider, state }) => {
+                                    // The server's status decides, not the profile, which may be older.
+                                    const linked = state !== "available" && state !== "unknown"
                                     return (
-                                        <SocialButton
-                                            key={provider}
-                                            provider={provider}
-                                            imageSrc={`/images/${provider}.png`}
-                                            disabled={isLinking || busy}
-                                            isLinked={linked}
-                                            isConnect={!linked}
-                                            onClick={() => {
-                                                if (linked || busy || linkingRef.current) return
-                                                if (provider !== "kakao" && ownerProviders.includes(provider)) {
-                                                    return startOwnerLink(provider)
-                                                }
-                                                return handleSocialLink(provider)
-                                            }}
-                                        />
+                                        <li key={provider} className="flex min-w-0 flex-col gap-1">
+                                            <SocialButton
+                                                provider={provider}
+                                                imageSrc={`/images/${provider}.png`}
+                                                disabled={busy || state !== "available"}
+                                                isLinked={linked}
+                                                isConnect={!linked}
+                                                onClick={() => {
+                                                    if (!busy && state === "available") startOwnerLink(provider)
+                                                }}
+                                            />
+                                            <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3">
+                                                <p className="min-w-0 flex-1 basis-48 text-body-sm text-ink-2">{STATE_TEXT[state]}</p>
+                                                {linked && (
+                                                    <Button variant="danger-ghost" disabled={busy || state !== "linked"} onClick={() => askUnlink(provider)}>
+                                                        {PROVIDER_NAME[provider]} 연결 해제
+                                                    </Button>
+                                                )}
+                                            </div>
+                                        </li>
                                     )
                                 })}
-                            </div>
+                            </ul>
                         )}
                     </OwnerLinkBoundary>
                 </Section>

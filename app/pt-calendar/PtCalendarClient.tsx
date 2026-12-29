@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import type { TrainerLink } from "@/app/trainer/contract"
 import { trainerErrorMessage } from "@/app/trainer/errors"
 import { formatKstDateTime } from "@/app/trainer/format"
+import { SignInAgain } from "@/app/trainer/members/SignInAgain"
 import { decodeSession, readRequestAccountId, resolveGate, subscribeAccount } from "@/app/trainer/session"
 import { GateMessage } from "@/app/trainer/TrainerClient"
 import { useAccountResource } from "@/app/trainer/useAccountResource"
@@ -86,6 +87,8 @@ export default function PtCalendarClient() {
                         </ButtonLink>
                     }
                 />
+            ) : gate === "demo" ? (
+                <SignInAgain returnPath={PT_CALENDAR_PATH} />
             ) : (
                 <GateMessage gate={gate} />
             )}

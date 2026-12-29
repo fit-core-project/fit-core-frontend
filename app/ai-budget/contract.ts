@@ -23,7 +23,9 @@ export interface FeatureLimit {
     remaining: number
 }
 
+/** One account's own allowance: a member, a trainer or an admin. */
 export interface MemberBudget {
+    /** Still part of the DTO and checked for shape. It does not lock AI: `enabled`, `blockReason` and `limits` do. */
     approved: boolean
     enabled: boolean
     /** Korean calendar day the counts belong to, yyyy-MM-dd. */

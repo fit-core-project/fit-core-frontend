@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react"
 import { usePathname, useRouter } from "next/navigation"
-import { isTrainerArea } from "@/app/trainer/flag"
 import { decodeSession } from "@/app/trainer/session"
 import { isDemoMode } from "@/utils/demoMode"
 import { EmptyState } from "@/components/ui"
@@ -128,8 +127,8 @@ export function ProtectedContent({ children }: { children: React.ReactNode }) {
 
     if (!isProtectedPath(pathname)) return <>{children}</>
     if (isLoading || !token) return <div className="flex-1 bg-ground" aria-hidden />
-    if (isTrainerArea(pathname) && (isDemoMode() || decodeSession(token)?.demo)) {
-        return <EmptyState title="테스트 모드에서는 쓸 수 없어요" body="내 계정으로 로그인하면 사용할 수 있어요." />
+    if (isDemoMode() || decodeSession(token)?.demo) {
+        return <EmptyState title="다시 로그인해 주세요" body="이전 로그인은 만료됐어요." />
     }
     return <>{children}</>
 }

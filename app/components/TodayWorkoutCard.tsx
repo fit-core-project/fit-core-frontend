@@ -1,7 +1,6 @@
 "use client"
 
 import { isTrainerEnabled } from "@/app/trainer/flag"
-import { isDemoMode } from "@/utils/demoMode"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 import TrainingPhoto from "./TrainingPhoto"
@@ -80,7 +79,7 @@ function weekDates(today: string): string[] {
 }
 
 export default function TodayWorkoutCard() {
-    const showGeneration = isTrainerEnabled() || isDemoMode()
+    const showGeneration = isTrainerEnabled()
     const router = useRouter()
     const today = getKstToday()
     const token = useAuthStore((s) => s.token)

@@ -66,7 +66,7 @@ describe("/trainer page", () => {
         auth.token = token({ sub: "demo@example.invalid", demo: true, auth: "ROLE_ADMIN" })
         const demo = html(<TrainerClient />)
 
-        expect(demo).toContain("테스트 모드에서는 쓸 수 없어요")
+        expect(demo).toContain("다시 로그인해 주세요")
         for (const markup of [loading, demo, html(<GateMessage gate="switched" />), html(<GateMessage gate="signedOut" />)]) {
             expect(markup).not.toMatch(/초대 코드 입력|보낼 루틴 고르기/)
         }
@@ -93,9 +93,9 @@ describe("role views", () => {
         expect(view("ADMIN")).not.toMatch(/초대 코드 입력|보낼 루틴 고르기|연결 끊기/)
     })
 
-    it("keeps a pending applicant a member", () => {
-        expect(view("MEMBER", "PENDING")).toContain("트레이너 신청을 검토하고 있어요")
-        expect(view("MEMBER", "PENDING")).not.toContain("보낼 루틴 고르기")
+    it("treats a member with an old application as any other member", () => {
+        expect(view("MEMBER", "PENDING")).toBe(view("MEMBER"))
+        expect(view("MEMBER")).not.toContain("트레이너 신청")
     })
 })
 

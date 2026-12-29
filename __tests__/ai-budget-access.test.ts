@@ -42,33 +42,38 @@ describe("budget requests", () => {
     })
     afterEach(() => vi.unstubAllGlobals())
 
-    it("asks for the role, then for that role's budget, and stores nothing", async () => {
-        answer("MEMBER")
-        expect((await loadMemberBudget(ACCOUNT_A, signal()))?.approved).toBe(true)
+    it.each(["MEMBER", "TRAINER", "ADMIN"])("asks for the role, then for a %s's own allowance, and stores nothing", async (role) => {
+        answer(role)
+        expect((await loadMemberBudget(ACCOUNT_A, signal()))?.limits).toHaveLength(5)
         expect(requested()).toEqual([ME, MEMBER_URL])
+        expect(setItem).not.toHaveBeenCalled()
+    })
 
-        get.mockClear()
+    it("gives the whole budget to the owner", async () => {
         answer("ADMIN")
         expect((await loadAdminBudget(ACCOUNT_A, signal()))?.state).toBe("OK")
         expect(requested()).toEqual([ME, ADMIN_URL])
         expect(setItem).not.toHaveBeenCalled()
     })
 
-    it.each([
-        ["TRAINER", loadMemberBudget],
-        ["ADMIN", loadMemberBudget],
-        ["MEMBER", loadAdminBudget],
-        ["TRAINER", loadAdminBudget],
-    ] as const)("does not request a budget that is not %s's, whatever the token claims", async (role, load) => {
+    it.each(["MEMBER", "TRAINER"])("does not request the whole budget for a %s, whatever the token claims", async (role) => {
         answer(role)
-        expect(await load(ACCOUNT_A, signal())).toBeNull()
+        expect(await loadAdminBudget(ACCOUNT_A, signal())).toBeNull()
         expect(requested()).toEqual([ME])
     })
 
-    it("fails on a role it does not know", async () => {
+    it.each([
+        ["the allowance", loadMemberBudget],
+        ["the whole budget", loadAdminBudget],
+    ])("does not request %s for a role it does not know", async (_, load) => {
         answer("MANAGER")
-        await expect(loadAdminBudget(ACCOUNT_A, signal())).rejects.toThrow("role")
+        await expect(load(ACCOUNT_A, signal())).rejects.toThrow("role")
         expect(requested()).toEqual([ME])
+    })
+
+    it.each([{ approved: "true" }, { enabled: undefined }, { blockReason: undefined }, { limits: null }])("fails on a malformed allowance %j", async (patch) => {
+        get.mockImplementation(async (url: string) => (url === ME ? { role: "TRAINER", applicationStatus: "APPROVED" } : { ...memberAnswer(), ...patch }))
+        await expect(loadMemberBudget(ACCOUNT_A, signal())).rejects.toThrow("ai-budget")
     })
 
     it("sends nothing for an account that is no longer signed in", async () => {
@@ -182,7 +187,7 @@ describe("resolveView", () => {
         }
     })
 
-    it("recognises demo mode even with the flag off, so built-in demo answers show no lock", () => {
-        expect(resolveView(false, "demo", null)).toEqual({ status: "session", gate: "demo" })
+    it("never opens for a leftover demo session, with the flag on or off", () => {
+        for (const enabled of [true, false]) expect(resolveView(enabled, "demo", ready)).toEqual({ status: "session", gate: "demo" })
     })
 })

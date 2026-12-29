@@ -11,18 +11,9 @@ const account = {
     status: "ACTIVE",
     role: "MEMBER",
     trainerStatus: null,
+    owner: false,
     activeLinkCount: 2,
     createdAt: "2026-12-01T00:00:00Z",
-}
-
-const application = {
-    applicationId: "app-1",
-    displayName: "곰트레이너",
-    introduction: null,
-    status: "PENDING",
-    reasonCode: null,
-    submittedAt: "2026-12-28T01:00:00Z",
-    decidedAt: null,
 }
 
 const page = (content: unknown[]) => ({ content, number: 0, size: PAGE_SIZE, totalPages: 1, totalElements: content.length })
@@ -32,8 +23,8 @@ function setup(reply: unknown, { enabled = true, demo = false } = {}) {
         if (reply instanceof HttpFailure) throw reply
         return reply
     }
-    const http = { get: vi.fn(respond), post: vi.fn(respond), delete: vi.fn(respond) }
-    const calls = () => http.get.mock.calls.length + http.post.mock.calls.length + http.delete.mock.calls.length
+    const http = { get: vi.fn(respond), post: vi.fn(respond) }
+    const calls = () => http.get.mock.calls.length + http.post.mock.calls.length
     return { api: createTrainerAdminApi({ http, enabled, isDemo: () => demo }), http, calls }
 }
 
@@ -58,28 +49,39 @@ describe("fail closed before any request", () => {
         ["flag off", { enabled: false }, "disabled"],
         ["demo mode", { demo: true }, "demo"],
     ] as const)("%s sends nothing", async (_name, options, kind) => {
-        const { api, calls } = setup({ role: "ADMIN", applicationStatus: "NONE" }, options)
+        const { api, calls } = setup({ role: "ADMIN", owner: true }, options)
         expect(await kindOf(api.getAccess())).toBe(kind)
         expect(await kindOf(api.searchAccounts({ page: 0 }))).toBe(kind)
         expect(await kindOf(api.suspendAccount(ACCOUNT_ID, "OTHER"))).toBe(kind)
-        expect(await kindOf(api.withdrawApplication())).toBe(kind)
+        expect(await kindOf(api.changeRole(ACCOUNT_ID, "ADMIN"))).toBe(kind)
         expect(calls()).toBe(0)
     })
 
     it.each(["..", "../me", "a/b", "a?b=1", "", "a b"])("rejects %j as an id in a path", async (id) => {
         const { api, calls } = setup(account)
         expect(await kindOf(api.getAccount(id))).toBe("malformed")
-        expect(await kindOf(api.revokeTrainer(id, "OTHER"))).toBe("malformed")
-        expect(await kindOf(api.rejectApplication(id, "OTHER"))).toBe("malformed")
+        expect(await kindOf(api.changeRole(id, "TRAINER"))).toBe("malformed")
         expect(calls()).toBe(0)
     })
 })
 
 describe("GET /api/trainer/me", () => {
-    it("returns the role and application state only", async () => {
-        const { api, http } = setup({ role: "MEMBER", applicationStatus: "REVOKED", email: "x@example.invalid" })
-        expect(await api.getAccess()).toEqual({ role: "MEMBER", applicationStatus: "REVOKED" })
+    it("returns the role and the ownership only", async () => {
+        const { api, http } = setup({ role: "ADMIN", owner: true, applicationStatus: "NONE", email: "x@example.invalid" })
+        expect(await api.getAccess()).toEqual({ role: "ADMIN", owner: true })
         expect(http.get).toHaveBeenCalledWith("/api/trainer/me", { signal: undefined })
+    })
+
+    it.each([
+        { role: "ADMIN", owner: false },
+        { role: "ADMIN" },
+        { role: "ADMIN", owner: null },
+        { role: "ADMIN", owner: "true" },
+        { role: "ADMIN", owner: 1 },
+        { role: "TRAINER", owner: true },
+        { role: "MEMBER", owner: true },
+    ])("does not take %j for the owner", async (reply) => {
+        expect(await setup(reply).api.getAccess()).toEqual({ role: reply.role, owner: false })
     })
 
     it.each([
@@ -88,11 +90,10 @@ describe("GET /api/trainer/me", () => {
         "<html></html>",
         [],
         {},
-        { role: "ADMIN" },
-        { role: "ROLE_ADMIN", applicationStatus: "NONE" },
-        { role: "admin", applicationStatus: "NONE" },
-        { role: ["ADMIN"], applicationStatus: "NONE" },
-        { role: "ADMIN", applicationStatus: "CANCELED" },
+        { owner: true },
+        { role: "ROLE_ADMIN", owner: true },
+        { role: "admin", owner: true },
+        { role: ["ADMIN"], owner: true },
     ])("refuses %j instead of guessing a role", async (reply) => {
         expect(await kindOf(setup(reply).api.getAccess())).toBe("malformed")
     })
@@ -126,6 +127,19 @@ describe("account responses", () => {
             page: 0,
         })
         expect(items[0]).toMatchObject({ role: "UNKNOWN", status: "UNKNOWN", trainerStatus: "UNKNOWN" })
+    })
+
+    it.each([
+        [true, true],
+        [false, false],
+        [undefined, null],
+        [null, null],
+        ["false", null],
+        [0, null],
+    ])("reads owner %j of a target as %j, never as a guess", async (owner, expected) => {
+        const { items } = await setup(page([{ ...account, owner }])).api.searchAccounts({ page: 0 })
+        expect(items[0].owner).toBe(expected)
+        expect((await setup({ ...account, owner, links: [] }).api.getAccount(ACCOUNT_ID)).owner).toBe(expected)
     })
 
     it("removes characters that can disguise a nickname", async () => {
@@ -177,18 +191,33 @@ describe("requests", () => {
         expect(http.get).not.toHaveBeenCalled()
     })
 
-    it("sends a reason code with every decision", async () => {
+    it("sends a reason code with every status change", async () => {
         const { api, http } = setup({ accountId: ACCOUNT_ID, status: "BANNED", trainerStatus: null, changed: true })
         await api.suspendAccount(ACCOUNT_ID, "SECURITY_RISK")
         await api.restoreAccount(ACCOUNT_ID, "OWNER_REQUEST", false)
-        await api.revokeTrainer(ACCOUNT_ID, "POLICY_VIOLATION")
-        await api.rejectApplication("app-1", "OTHER")
         expect(http.post.mock.calls).toEqual([
             [`/api/admin/accounts/${ACCOUNT_ID}/suspend`, { reasonCode: "SECURITY_RISK" }],
             [`/api/admin/accounts/${ACCOUNT_ID}/restore`, { reasonCode: "OWNER_REQUEST", restoreTrainer: false }],
-            [`/api/admin/trainers/${ACCOUNT_ID}/revoke`, { reasonCode: "POLICY_VIOLATION" }],
-            ["/api/admin/trainer-applications/app-1/reject", { reasonCode: "OTHER" }],
         ])
+    })
+
+    it.each(["MEMBER", "TRAINER", "ADMIN"] as const)("sends the role %s alone and accepts an empty 204", async (role) => {
+        const { api, http, calls } = setup("")
+        await expect(api.changeRole(ACCOUNT_ID, role)).resolves.toBeUndefined()
+        expect(http.post.mock.calls).toStrictEqual([[`/api/admin/accounts/${ACCOUNT_ID}/role`, { role }]])
+        expect(calls()).toBe(1)
+    })
+
+    it.each(["OWNER", "UNKNOWN", "admin", "", null])("never sends %j as a role", async (role) => {
+        const { api, calls } = setup("")
+        expect(await kindOf(api.changeRole(ACCOUNT_ID, role as "ADMIN"))).toBe("invalid")
+        expect(calls()).toBe(0)
+    })
+
+    it("does not call a role change done when the reply is not an empty 204, or is a refusal", async () => {
+        expect(await kindOf(setup("<html></html>").api.changeRole(ACCOUNT_ID, "ADMIN"))).toBe("malformed")
+        expect(await kindOf(setup(new HttpFailure(403)).api.changeRole(ACCOUNT_ID, "ADMIN"))).toBe("forbidden")
+        expect(await kindOf(setup(new HttpFailure(409)).api.changeRole(ACCOUNT_ID, "ADMIN"))).toBe("conflict")
     })
 
     it("does not call a decision done when the reply is empty or about another account", async () => {
@@ -205,20 +234,15 @@ describe("requests", () => {
         })
     })
 
-    it("offers no way to assign an admin or to edit the audit log", () => {
+    it("has no call for trainer applications, ownership or editing the audit log", () => {
         expect(Object.keys(setup(null).api).sort()).toEqual([
+            "changeRole",
             "getAccess",
             "getAccount",
-            "getMyApplication",
-            "listApplications",
             "listAuditLogs",
-            "rejectApplication",
             "restoreAccount",
-            "revokeTrainer",
             "searchAccounts",
-            "submitApplication",
             "suspendAccount",
-            "withdrawApplication",
         ])
     })
 })
@@ -237,35 +261,6 @@ describe("audit log", () => {
         }
         const { items } = await setup(page([log])).api.listAuditLogs({}, 0)
         expect(items[0]).toMatchObject({ beforeState: "ACTIVE", afterState: null, targetId: null })
-    })
-})
-
-describe("trainer application", () => {
-    it("returns null only when the server says there is no application", async () => {
-        expect(await setup(new HttpFailure(404, "APPLICATION_NOT_FOUND")).api.getMyApplication()).toBeNull()
-        expect(await kindOf(setup(new HttpFailure(404)).api.getMyApplication())).toBe("not-found")
-    })
-
-    it("submits with the explicit confirmation", async () => {
-        const { api, http } = setup(application)
-        await api.submitApplication({ displayName: "곰트레이너", introduction: null, noticeVersion: "v1" })
-        expect(http.post).toHaveBeenCalledWith("/api/trainer-applications", {
-            displayName: "곰트레이너",
-            introduction: null,
-            noticeVersion: "v1",
-            confirmed: true,
-        })
-    })
-
-    it("withdraws on an empty 204 reply", async () => {
-        const { api, http } = setup("")
-        await expect(api.withdrawApplication()).resolves.toBeUndefined()
-        expect(http.delete).toHaveBeenCalledWith("/api/trainer-applications/me")
-    })
-
-    it("does not invent who applied when the backend leaves it out", async () => {
-        const { items } = await setup(page([application])).api.listApplications({ status: "PENDING", page: 0 })
-        expect(items[0]).toMatchObject({ applicationId: "app-1", accountId: null, nickname: null, maskedEmail: null })
     })
 })
 

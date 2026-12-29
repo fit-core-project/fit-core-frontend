@@ -5,6 +5,7 @@ import { Button, ButtonLink, EmptyState, Notice, Skeleton, ToggleChip } from "@/
 import { buildLoginUrl } from "@/lib/axios/authRedirect"
 import { useAuthStore } from "@/store/authStore"
 import { isDemoMode } from "@/utils/demoMode"
+import { SignInAgain } from "../members/SignInAgain"
 import MemberShares from "./MemberShares"
 import ReceivedShares from "./ReceivedShares"
 import { sharesApi, type TrainerLink, type TrainerMe } from "./sharesApi"
@@ -32,7 +33,7 @@ export default function SharesClient() {
                         action={<ButtonLink href={buildLoginUrl("/trainer/shares")}>로그인하기</ButtonLink>}
                     />
                 ) : isDemoMode() ? (
-                    <EmptyState title="테스트 모드에서는 공유할 수 없어요" body="실제 계정으로 로그인한 뒤 이용하세요." />
+                    <SignInAgain returnPath="/trainer/shares" />
                 ) : (
                     // A different account starts from a clean screen.
                     <AccountShares key={token} />

@@ -2,37 +2,78 @@ import { describe, expect, it } from "vitest"
 import { TrainerAdminError } from "@/app/admin/accounts/_lib/trainerAdminApi"
 import {
     DECISION,
-    EMPTY_APPLICATION,
     EMPTY_AUDIT_FILTER,
     EMPTY_SEARCH,
-    applicantReason,
+    actionsNote,
     availableActions,
     buildAccountSearch,
     buildAuditFilter,
+    decisionEffects,
+    decisionFailureMessage,
     failureMessage,
     formatDateTime,
     labelOf,
     stateLabel,
-    validateApplication,
     writeFailureMessage,
 } from "@/app/admin/accounts/_lib/trainerAdminModel"
 
+const OWNER = { accountId: "owner-1", owner: true }
+const ADMIN = { accountId: "admin-1", owner: false }
+const target = { accountId: "account-1", role: "MEMBER", status: "ACTIVE", owner: false } as const
+
 describe("availableActions", () => {
     it.each([
-        ["active member", { role: "MEMBER", status: "ACTIVE", trainerStatus: null }, ["suspend"]],
-        ["active trainer", { role: "TRAINER", status: "ACTIVE", trainerStatus: "APPROVED" }, ["revoke", "suspend"]],
-        ["revoked trainer", { role: "MEMBER", status: "ACTIVE", trainerStatus: "REVOKED" }, ["suspend"]],
-        ["suspended account", { role: "MEMBER", status: "BANNED", trainerStatus: "SUSPENDED" }, ["restore"]],
-        ["sleeping account", { role: "MEMBER", status: "SLEEP", trainerStatus: null }, []],
-        ["owner", { role: "ADMIN", status: "ACTIVE", trainerStatus: null }, []],
-        ["unknown role", { role: "UNKNOWN", status: "ACTIVE", trainerStatus: "APPROVED" }, []],
-        ["unknown status", { role: "MEMBER", status: "UNKNOWN", trainerStatus: null }, []],
-    ] as const)("%s", (_name, account, expected) => {
-        expect(availableActions(account)).toEqual(expected)
+        ["active member", target, ["grant", "grantAdmin", "suspend"], ["suspend"]],
+        ["active trainer", { ...target, role: "TRAINER" }, ["grantAdmin", "demote", "suspend"], ["suspend"]],
+        ["another admin", { ...target, role: "ADMIN" }, ["grant", "demote", "suspend"], []],
+        ["suspended member", { ...target, status: "BANNED" }, ["restore"], ["restore"]],
+        ["suspended admin", { ...target, role: "ADMIN", status: "BANNED" }, ["restore"], []],
+        ["sleeping account", { ...target, status: "SLEEP" }, [], []],
+        ["the owner", { ...target, role: "ADMIN", owner: true }, [], []],
+        ["an owner shown as a member", { ...target, owner: true }, [], []],
+        ["unconfirmed ownership", { ...target, owner: null }, [], []],
+        ["unknown role", { ...target, role: "UNKNOWN" }, [], []],
+        ["unknown status", { ...target, status: "UNKNOWN" }, [], []],
+    ] as const)("%s", (_name, account, forOwner, forAdmin) => {
+        expect(availableActions(OWNER, account)).toEqual(forOwner)
+        expect(availableActions(ADMIN, account)).toEqual(forAdmin)
     })
 
-    it("has no decision that grants admin", () => {
-        expect(Object.keys(DECISION).sort()).toEqual(["approve", "reject", "restore", "revoke", "suspend"])
+    it("offers nothing on the own account, whatever the server says about it", () => {
+        for (const role of ["MEMBER", "TRAINER", "ADMIN"] as const) {
+            expect(availableActions(OWNER, { ...target, accountId: "OWNER-1", role })).toEqual([])
+            expect(availableActions(ADMIN, { ...target, accountId: "admin-1", role })).toEqual([])
+        }
+    })
+
+    it("offers nothing to a login that cannot be read", () => {
+        expect(availableActions({ accountId: null, owner: true }, target)).toEqual([])
+    })
+
+    it("has no decision about ownership or applications", () => {
+        expect(Object.keys(DECISION).sort()).toEqual(["demote", "grant", "grantAdmin", "restore", "suspend"])
+    })
+})
+
+describe("actionsNote", () => {
+    it("says who may do it instead", () => {
+        expect(actionsNote(OWNER, target)).toBeNull()
+        expect(actionsNote(ADMIN, target)).toBe("역할은 소유자만 바꿀 수 있어요.")
+        expect(actionsNote(ADMIN, { ...target, role: "ADMIN" })).toBe("관리자 계정의 역할과 상태는 소유자만 바꿀 수 있어요.")
+        expect(actionsNote(ADMIN, { ...target, role: "ADMIN", owner: true })).toBe("소유자 계정의 역할과 상태는 바꿀 수 없어요.")
+        expect(actionsNote(ADMIN, { ...target, accountId: "admin-1", role: "ADMIN" })).toBe("본인 계정의 역할과 상태는 바꿀 수 없어요.")
+        expect(actionsNote(OWNER, { ...target, owner: null })).toContain("확인하지 못해")
+        expect(actionsNote(OWNER, { ...target, status: "SLEEP" })).toBe("지금 상태에서는 할 수 있는 작업이 없어요.")
+    })
+})
+
+describe("decisionEffects", () => {
+    it("says what an admin can do, and that the power goes away with the role", () => {
+        expect(decisionEffects("grantAdmin", "MEMBER").join(" ")).toMatch(/정지하거나 복구.*소유자만/)
+        for (const kind of ["grant", "demote"] as const) {
+            expect(decisionEffects(kind, "ADMIN")[0]).toContain("관리자 기능을 바로 쓸 수 없어요")
+            expect(decisionEffects(kind, "MEMBER")).toBe(DECISION[kind].effects)
+        }
     })
 })
 
@@ -70,38 +111,6 @@ describe("buildAuditFilter", () => {
     })
 })
 
-describe("validateApplication", () => {
-    const valid = { displayName: "곰트레이너", introduction: "", confirmed: true }
-
-    it("accepts a plain application", () => {
-        expect(validateApplication(valid)).toEqual({})
-    })
-
-    it("starts unconfirmed and says what is missing", () => {
-        expect(EMPTY_APPLICATION.confirmed).toBe(false)
-        expect(Object.keys(validateApplication(EMPTY_APPLICATION)).sort()).toEqual(["confirmed", "displayName"])
-    })
-
-    it.each(["인증 트레이너", "공인곰", "핏코어 공식", "관리자", "공식".normalize("NFD")])("refuses the reserved name %s", (displayName) => {
-        expect(validateApplication({ ...valid, displayName })).toHaveProperty("displayName")
-    })
-
-    it.each([
-        ["곰", true],
-        [" 곰 ", true],
-        ["곰곰", false],
-        ["곰".repeat(30), false],
-        ["곰".repeat(31), true],
-    ])("checks the length of %j after trimming", (displayName, refused) => {
-        expect("displayName" in validateApplication({ ...valid, displayName })).toBe(refused)
-    })
-
-    it("limits the introduction to 300 characters", () => {
-        expect(validateApplication({ ...valid, introduction: "가".repeat(300) })).toEqual({})
-        expect(validateApplication({ ...valid, introduction: "가".repeat(301) })).toHaveProperty("introduction")
-    })
-})
-
 describe("wording", () => {
     it("shows Korean time on any device", () => {
         const text = formatDateTime("2026-12-27T15:30:00.000Z")
@@ -122,9 +131,11 @@ describe("wording", () => {
         expect(stateLabel(null)).toBe("기록 없음")
     })
 
-    it("does not tell an applicant they are a security risk", () => {
-        expect(applicantReason("SECURITY_RISK")).toBe(applicantReason("OTHER"))
-        expect(applicantReason("INCOMPLETE_APPLICATION")).not.toBe(applicantReason("OTHER"))
+    it("does not ask for input that a refused role change never had", () => {
+        for (const kind of ["grant", "grantAdmin", "demote"] as const) {
+            expect(decisionFailureMessage(kind, new TrainerAdminError("invalid")).title).toBe("역할을 바꾸지 못했어요")
+        }
+        expect(decisionFailureMessage("suspend", new TrainerAdminError("invalid")).title).toBe("입력을 확인하세요")
     })
 
     it("words known codes and falls back to the kind", () => {

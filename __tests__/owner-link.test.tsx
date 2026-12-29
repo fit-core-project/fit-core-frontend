@@ -1,25 +1,37 @@
-import { act, StrictMode, type ReactElement } from "react"
+import { act, Fragment, StrictMode, type ReactElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AxiosAdapter, InternalAxiosRequestConfig } from "axios"
 import type { OwnerLinkOptions } from "@/app/my/profile/ownerLink/OwnerLinkBoundary"
 
 /*
- * The owner link in a page: real component, axios instance with its interceptors, auth store, route guard and React DOM.
+ * The account link in a page: real component, axios instance with its interceptors, auth store, route guard and React DOM.
  * Only the network adapter, the router and the toast are replaced, so nothing leaves the process. All data is synthetic.
  */
 const nav = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn(), pathname: "/my" }))
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock("next/navigation", () => ({ useRouter: () => nav, usePathname: () => nav.pathname }))
 vi.mock("sonner", () => ({ toast }))
+vi.mock("next/image", () => ({ default: () => null }))
+vi.mock("@/app/components/RoleMenu", () => ({ default: () => null }))
 
 const ME = "owner@example.invalid"
 const OTHER = "other@example.invalid"
-const TICKET = "synthetic+ticket/one=&two"
+const TICKET = "0123456789abcdef".repeat(4)
 const BACKEND = "https://backend.example.invalid"
 const KEY = "fitcore_owner_link"
+const INTENT = "fitcore_oauth_intent"
 const API = "/api/v1/auth/owner-link"
 const CONFIRM = "확인했어요, 연결하기"
+const UNLINK = "확인했어요, 해제하기"
+const TO_LOGIN = "로그인 화면으로 가기"
+const ALL = ["kakao", "naver", "google"] as const
+type Provider = (typeof ALL)[number]
+const NAME: Record<Provider, string> = { kakao: "카카오", naver: "네이버", google: "구글" }
+/** Every first login with every other provider. */
+const ORDERS = ALL.flatMap((current) => ALL.filter((next) => next !== current).map((next) => [current, next] as const))
+/** The text of the bare buttons below, when the boundary itself says nothing. */
+const SILENT = ALL.map((provider) => `${provider}unlink ${provider}`).join("")
 
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url")
 const tokenFor = (sub: string, extra: object = {}) => `${encode({ alg: "none" })}.${encode({ sub, auth: "ROLE_USER", ...extra })}.sig`
@@ -293,20 +305,34 @@ async function press(name: string) {
 }
 
 let options: OwnerLinkOptions
-const ordinary = vi.fn()
-/** What the profile does with the options, `busy` left out on purpose: the provider list alone must be safe. */
+/** Bare buttons that ignore `state` and `busy` on purpose: the two functions alone must be safe. */
 const profile = (given: OwnerLinkOptions) => {
     options = given
     return (
         <>
-            {(["google", "naver"] as const).map((provider) => (
-                <button key={provider} onClick={() => (given.ownerProviders.includes(provider) ? given.startOwnerLink(provider) : ordinary(provider))}>
-                    {provider}
-                </button>
+            {given.links.map(({ provider }) => (
+                <Fragment key={provider}>
+                    <button onClick={() => given.startOwnerLink(provider)}>{provider}</button>
+                    <button onClick={() => given.askUnlink(provider)}>{`unlink ${provider}`}</button>
+                </Fragment>
             ))}
         </>
     )
 }
+const states = () => options.links.map(({ state }) => state)
+const UNKNOWN = ["unknown", "unknown", "unknown"]
+/** The server's answer to GET /providers. */
+const status = (linked: readonly string[], current: string | null = linked[0] ?? null): Answer => ({
+    status: 200,
+    data: { providers: ALL.filter((provider) => !linked.includes(provider)), currentProvider: current, linkedProviders: linked },
+})
+const pressAll = async () => {
+    for (const provider of ALL) {
+        await press(provider)
+        await press(`unlink ${provider}`)
+    }
+}
+const changes = () => calls.filter((call) => call.method !== "get")
 
 async function open(element: ReactElement = <OwnerLinkBoundary>{profile}</OwnerLinkBoundary>) {
     const container = page.createElement("div")
@@ -354,7 +380,7 @@ afterAll(() => {
 
 beforeEach(async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
-    for (const mock of [nav.replace, nav.push, toast.success, toast.error, ordinary]) mock.mockClear()
+    for (const mock of [nav.replace, nav.push, toast.success, toast.error]) mock.mockClear()
     for (const mock of [location.assign, location.replace, location.reload, history.replaceState]) mock.mockClear()
     local.data.clear()
     tab.data.clear()
@@ -364,11 +390,14 @@ beforeEach(async () => {
     held = []
     submissions = []
     answers = {
-        "/providers": { status: 200, data: { providers: ["google", "naver"] } },
-        "/google/start": { status: 200, data: { ticket: TICKET } },
-        "/naver/start": { status: 200, data: { ticket: TICKET } },
-        "/google/confirm": { status: 204 },
-        "/naver/confirm": { status: 204 },
+        "/providers": status(["kakao"]),
+        ...Object.fromEntries(
+            ALL.flatMap((provider): [string, Answer][] => [
+                [`/${provider}/start`, { status: 200, data: { ticket: TICKET } }],
+                [`/${provider}/confirm`, { status: 204 }],
+                [`/${provider}`, { status: 204 }],
+            ]),
+        ),
     }
     logs = (["log", "info", "warn", "error", "debug"] as const).map((method) => vi.spyOn(console, method).mockImplementation(() => {}))
     await signIn(tokenFor(ME))
@@ -399,30 +428,58 @@ afterEach(async () => {
 })
 
 describe("who may use it", () => {
-    it("asks the server once and hands over exactly its list", async () => {
-        answers["/providers"] = { status: 200, data: { providers: ["naver"] } }
+    it("asks the server once and hands over exactly its status", async () => {
+        answers["/providers"] = status(["google", "kakao"])
         await open()
         expect(calls).toEqual([{ method: "get", url: `${API}/providers`, body: undefined, authorization: `Bearer ${tokenFor(ME)}` }])
-        expect(options).toMatchObject({ ownerProviders: ["naver"], busy: false })
+        expect(states()).toEqual(["linked", "available", "current"])
+        expect(options.busy).toBe(false)
         expect(text()).toContain("네이버 버튼을 누르면")
-        for (const fact of ["직접 로그인", "빈 계정", "이메일이 같다고 자동으로 연결하지 않아요"]) expect(text()).toContain(fact)
+        for (const fact of ["직접 로그인", "빈 계정", "이메일이 같다고 자동으로 연결하지 않아요", "5분이 지났다면 다시 로그인"]) {
+            expect(text()).toContain(fact)
+        }
     })
 
-    it("leaves a normal user the ordinary flow without a word", async () => {
-        answers["/providers"] = { status: 200, data: { providers: [] } }
+    it("has nothing to say once all three are linked", async () => {
+        answers["/providers"] = status(ALL)
         await open()
-        expect(options).toMatchObject({ ownerProviders: [], busy: false })
-        expect(text()).toBe("googlenaver")
-        await press("google")
-        expect(ordinary).toHaveBeenCalledWith("google")
-        expect(posts("start")).toEqual([])
+        expect(states()).toEqual(["current", "linked", "linked"])
+        expect(text()).toBe(SILENT)
     })
 
-    it("does not take the role for the capability", async () => {
-        await signIn(tokenFor(ME, { auth: "ROLE_ADMIN" }))
-        answers["/providers"] = { status: 200, data: { providers: [] } }
+    it.each(["ROLE_USER", "ROLE_TRAINER", "ROLE_ADMIN"])("gives %s the same, and leaves the role alone", async (role) => {
+        const token = tokenFor(ME, { auth: role })
+        await signIn(token)
         await open()
-        expect(options.ownerProviders).toEqual([])
+        expect(states()).toEqual(["current", "available", "available"])
+        await press("naver")
+        expect(submissions).toHaveLength(1)
+        expect(auth.getState()).toMatchObject({ token, user: { role } })
+    })
+
+    it.each<[string, string[], string | null, string[]]>([
+        ["the only login", ["naver"], "naver", ["available", "current", "available"]],
+        ["the only one, with this login unknown", ["naver"], null, ["available", "only", "available"]],
+        ["the only one, listed twice", ["naver", "naver"], null, ["available", "only", "available"]],
+        ["two, with this login unknown", ["naver", "google"], null, ["available", "locked", "locked"]],
+        ["two, with this login unlinked meanwhile", ["naver", "google"], "kakao", ["available", "locked", "locked"]],
+    ])("offers no unlink for %s", async (_name, linked, current, expected) => {
+        answers["/providers"] = status(linked, current)
+        await open()
+        expect(states()).toEqual(expected)
+        for (const provider of ALL) await press(`unlink ${provider}`)
+        expect(text()).not.toContain(UNLINK)
+        expect(changes()).toEqual([])
+        expect(text().includes("지금 어떤 방법으로 로그인했는지 확인할 수 없어요")).toBe(!linked.includes(current ?? ""))
+    })
+
+    it("offers nothing for a provider the server does not mention", async () => {
+        answers["/providers"] = { status: 200, data: { providers: ["google"], currentProvider: "kakao", linkedProviders: ["kakao"] } }
+        await open()
+        expect(states()).toEqual(["current", "unknown", "available"])
+        await press("naver")
+        await press("unlink naver")
+        expect(changes()).toEqual([])
     })
 
     it.each<[string, Answer]>([
@@ -431,49 +488,53 @@ describe("who may use it", () => {
         ["404", { status: 404 }],
         ["500", { status: 500 }],
         ["an HTML page", { status: 200, data: "<html></html>" }],
-        ["an unknown provider", { status: 200, data: { providers: ["GOOGLE"] } }],
+        ["an unknown provider", { status: 200, data: { providers: ["GOOGLE"], currentProvider: "kakao", linkedProviders: ["kakao"] } }],
+        ["an unknown linked provider", status(["kakao", "demo"])],
+        ["an unknown current provider", status(["kakao"], "demo")],
+        ["the old answer without the linked ones", { status: 200, data: { providers: ["google"] } }],
+        ["no current provider field", { status: 200, data: { providers: ["google"], linkedProviders: ["kakao", "naver"] } }],
+        ["a provider both linked and not", { status: 200, data: { providers: ["naver"], currentProvider: "kakao", linkedProviders: ["kakao", "naver"] } }],
         ["no list", { status: 200, data: {} }],
-    ])("blocks both flows while the answer is unusable (%s) and recovers on retry", async (_name, answer) => {
+    ])("blocks everything while the answer is unusable (%s) and recovers on retry", async (_name, answer) => {
         answers["/providers"] = answer
         await open()
-        expect(options).toMatchObject({ ownerProviders: ["google", "naver"], busy: true })
-        await press("google")
-        await press("naver")
-        expect(ordinary).not.toHaveBeenCalled()
-        expect(posts("start")).toEqual([])
+        expect([states(), options.busy]).toEqual([UNKNOWN, true])
+        await pressAll()
+        expect(changes()).toEqual([])
+        expect(text()).toContain("소셜 계정 연결 상태를 확인하지 못했어요")
 
         answers["/providers"] = "hold"
         await press("다시 확인")
         expect(button("다시 확인").disabled).toBe(true)
-        expect(options.busy).toBe(true)
-        await release({ status: 200, data: { providers: ["google"] } })
-        expect(options).toMatchObject({ ownerProviders: ["google"], busy: false })
+        expect([states(), options.busy]).toEqual([UNKNOWN, true])
+        await release(status(["kakao", "naver"]))
+        expect([states(), options.busy]).toEqual([["current", "linked", "available"], false])
         expect(text()).not.toContain("다시 확인")
     })
 
-    it("blocks both flows until the first answer", async () => {
+    it("blocks everything until the first answer", async () => {
         answers["/providers"] = "hold"
         await open()
-        await press("google")
-        expect(ordinary).not.toHaveBeenCalled()
+        await pressAll()
         expect(calls).toHaveLength(1)
-        expect(options.busy).toBe(true)
+        expect([states(), options.busy]).toEqual([UNKNOWN, true])
     })
 
-    it.each<[string, () => void | Promise<void>, Partial<OwnerLinkOptions>]>([
-        ["demo mode", () => local.setItem("fitcore_demo_mode", "true"), { ownerProviders: [], busy: false }],
-        ["a demo token", () => signIn(tokenFor(ME, { demo: true })), { ownerProviders: [], busy: false }],
-        ["nobody signed in", () => act(async () => auth.getState().logout()), { ownerProviders: ["google", "naver"], busy: true }],
-        ["another account in another tab", () => storeToken(tokenFor(OTHER)), { ownerProviders: ["google", "naver"], busy: true }],
-        ["a login that is still loading", () => act(async () => auth.getState().setIsLoading(true)), { ownerProviders: ["google", "naver"], busy: true }],
-    ])("asks nothing with %s", async (_name, arrange, expected) => {
+    it.each<[string, () => void | Promise<void>]>([
+        ["a left-over demo mode", () => local.setItem("fitcore_demo_mode", "true")],
+        ["a left-over demo token", () => act(async () => auth.setState({ token: tokenFor(ME, { demo: true }) }))],
+        ["nobody signed in", () => act(async () => auth.getState().logout())],
+        ["another account in another tab", () => storeToken(tokenFor(OTHER))],
+        ["a login that is still loading", () => act(async () => auth.getState().setIsLoading(true))],
+    ])("asks and offers nothing with %s", async (_name, arrange) => {
         location.href += "?ownerLink=verified"
         keep(OTHER)
         await arrange()
         await open()
+        await pressAll()
         expect(calls).toEqual([])
-        expect(options).toMatchObject(expected)
-        expect(text()).toBe("googlenaver")
+        expect([states(), options.busy]).toEqual([UNKNOWN, true])
+        expect(text()).toBe(SILENT)
     })
 
     it("renders on a server without a browser", () => {
@@ -488,13 +549,18 @@ describe("who may use it", () => {
 })
 
 describe("leaving for the provider", () => {
-    it("keeps the three facts in this tab and posts the ticket as a form field", async () => {
+    it.each(ORDERS)("signed in with %s, links %s: keeps three facts in this tab and posts the ticket as a form field", async (current, provider) => {
+        answers["/providers"] = status([current])
+        // Left over from a login that was not finished. It would let the OAuth callback switch accounts.
+        tab.setItem(INTENT, "login")
         await open()
-        await press("google")
-        expect(posts("start")).toEqual([
-            { method: "post", url: `${API}/google/start`, body: undefined, authorization: `Bearer ${tokenFor(ME)}` },
+        await press(provider)
+        // Asking for a ticket and leaving is all: nothing is confirmed before the user is back and says so.
+        expect(changes()).toEqual([
+            { method: "post", url: `${API}/${provider}/start`, body: undefined, authorization: `Bearer ${tokenFor(ME)}` },
         ])
-        expect(pending()).toEqual({ accountId: ME, ticket: TICKET, provider: "google" })
+        expect(pending()).toEqual({ accountId: ME, ticket: TICKET, provider })
+        expect(tab.getItem(INTENT)).toBe("link")
         expect(submissions).toEqual([
             {
                 method: "post",
@@ -506,8 +572,17 @@ describe("leaving for the provider", () => {
             },
         ])
         expect(options.busy).toBe(true)
-        expect(text()).toContain("구글 확인 화면으로 이동하고 있어요")
+        expect(text()).toContain(`${NAME[provider]} 확인 화면으로 이동하고 있어요`)
         expect(location.assign).not.toHaveBeenCalled()
+        expect(auth.getState().token).toBe(tokenFor(ME))
+    })
+
+    it("does nothing for a provider that is linked already", async () => {
+        answers["/providers"] = status(["kakao", "google"])
+        await open()
+        await press("kakao")
+        await press("google")
+        expect(changes()).toEqual([])
     })
 
     it("sends one request for a double click, also across providers", async () => {
@@ -526,10 +601,14 @@ describe("leaving for the provider", () => {
 
     it.each<[string, Answer, string]>([
         ["403", { status: 403 }, "연결을 시작할 수 없어요"],
+        ["403 for an old login", { status: 403, data: { code: "REAUTH_REQUIRED" } }, "다시 로그인해 주세요"],
         ["409", { status: 409 }, "이 계정은 연결할 수 없어요"],
+        ["409 for the other direction", { status: 409, data: { code: "REVERSE_REQUIRED" } }, "반대 방향으로 연결해야 해요"],
         ["500", { status: 500, data: { message: TICKET } }, "연결을 시작하지 못했어요"],
         ["offline", "offline", "연결을 시작하지 못했어요"],
         ["no ticket", { status: 200, data: { ticket: " " } }, "연결을 시작하지 못했어요"],
+        ["a short ticket", { status: 200, data: { ticket: TICKET.slice(1) } }, "연결을 시작하지 못했어요"],
+        ["an uppercase ticket", { status: 200, data: { ticket: TICKET.toUpperCase() } }, "연결을 시작하지 못했어요"],
     ])("stays after %s and can start again", async (_name, answer, title) => {
         answers["/google/start"] = answer
         await open()
@@ -607,7 +686,9 @@ describe("coming back", () => {
         await wait(60_000)
         expect(posts("confirm")).toEqual([])
         expect(text()).toContain("구글 계정을 지금 프로필에 연결할까요?")
-        for (const fact of ["본인 계정", "빈 계정인지 직접 확인", "이메일이 같은지는 비교하지 않아요", "지금 로그인은 그대로"]) expect(text()).toContain(fact)
+        for (const fact of ["본인 계정", "빈 계정인지 직접 확인", "이메일이 같은지는 비교하지 않아요", "지금 로그인과 기록, 권한은 그대로"]) {
+            expect(text()).toContain(fact)
+        }
         const focused = page.activeElement
         expect(focused.getAttribute("role")).toBe("group")
         const title = walk(page.body).find((el) => el.getAttribute("id") === focused.getAttribute("aria-labelledby"))
@@ -625,11 +706,9 @@ describe("coming back", () => {
         for (const move of [location.replace, location.assign, location.reload, nav.replace, nav.push]) expect(move).not.toHaveBeenCalled()
     }
 
-    it.each([
-        ["google", "구글"],
-        ["naver", "네이버"],
-    ])("links %s on the user's click, keeps the login and loads /my again", async (provider, name) => {
+    it.each(ORDERS)("signed in with %s, links %s on the user's click, keeps the login and loads /my again", async (current, provider) => {
         const { default: AuthProvider, ProtectedContent } = guard
+        answers["/providers"] = status([current])
         const stored = local.getItem("auth-storage")
         const { user } = auth.getState()
         keep(ME, provider)
@@ -659,16 +738,15 @@ describe("coming back", () => {
         expect(posts("confirm")).toEqual([
             { method: "post", url: `${API}/${provider}/confirm`, body: JSON.stringify({ ticket: TICKET }), authorization: `Bearer ${tokenFor(ME)}` },
         ])
-        expect(toast.success.mock.calls).toEqual([[`${name} 계정을 연결했어요`, { id: "owner-link" }]])
+        expect(toast.success.mock.calls).toEqual([[`${NAME[provider]} 계정을 연결했어요`, { id: "owner-link" }]])
         expect(text()).toContain("로그인은 그대로 두고 프로필을 새로 불러오고 있어요")
         expect(page.activeElement.getAttribute("role")).toBe("group")
         expect(location.search).toBe("?tab=profile")
         // Nothing is left in this tab, a manual-logout mark included, and the buttons wait for the fresh list.
         expect(tab.data.size).toBe(0)
         expect(options.busy).toBe(true)
-        await press("google")
-        await press("naver")
-        expect(posts("start")).toEqual([])
+        await pressAll()
+        expect(changes()).toHaveLength(1)
         expectNoMove()
 
         await wait(20_000)
@@ -687,9 +765,9 @@ describe("coming back", () => {
         expect(location.replace).toHaveBeenCalledTimes(1)
         await close()
         location.href = "https://app.example.invalid/my"
-        answers["/providers"] = { status: 200, data: { providers: ["naver"] } }
+        answers["/providers"] = status(["kakao", "google"])
         await open()
-        expect(options).toMatchObject({ ownerProviders: ["naver"], busy: false })
+        expect([states(), options.busy]).toEqual([["current", "available", "linked"], false])
         await press("naver")
         expect(pending()).toMatchObject({ accountId: ME, provider: "naver" })
         expect(submissions).toHaveLength(1)
@@ -741,7 +819,10 @@ describe("coming back", () => {
 
     it.each<[string, Answer, string]>([
         ["403", { status: 403, data: { message: TICKET } }, "이 연결 요청을 쓸 수 없어요"],
+        ["403 for an old login", { status: 403, data: { code: "REAUTH_REQUIRED" } }, "다시 로그인해 주세요"],
         ["409", { status: 409 }, "이 계정은 연결할 수 없어요"],
+        ["409 for two accounts with records", { status: 409, data: { code: "LINK_CONFLICT" } }, "기록은 합치거나 지우지 않았고"],
+        ["409 for the other direction", { status: 409, data: { code: "REVERSE_REQUIRED" } }, "네이버로 로그인한 뒤 그 프로필에서 지금 쓰는 계정을 연결"],
         ["410", { status: 410 }, "연결하지 못했어요"],
     ])("keeps the account after %s and starts over", async (_name, answer, title) => {
         keep(ME, "naver")
@@ -749,7 +830,6 @@ describe("coming back", () => {
         await arrive("verified")
         await press(CONFIRM)
         expect(text()).toContain(title)
-        expect(text()).toContain("지금 로그인한 계정")
         expect(pending()).toBeNull()
         expect(location.search).toBe("?tab=profile")
         expect(auth.getState().token).toBe(tokenFor(ME))
@@ -795,6 +875,12 @@ describe("coming back", () => {
         ["another account", "verified", () => keep(OTHER), "계정이 달라요"],
         ["no request", "verified", () => {}, "연결 요청을 찾지 못했어요"],
         ["a damaged request", "verified", () => keep(ME, "../../profile"), "연결 요청을 찾지 못했어요"],
+        [
+            "a damaged ticket",
+            "verified",
+            () => tab.setItem(KEY, JSON.stringify({ accountId: ME, ticket: "short", provider: "google" })),
+            "연결 요청을 찾지 못했어요",
+        ],
         ["a refusal", "failed", () => keep(), "계정 확인을 마치지 못했어요"],
         ["an unknown result", "linked", () => keep(), "마치지 않은 연결 요청을 지웠어요"],
     ])("never asks with %s", async (_name, result, arrange, message) => {
@@ -829,7 +915,7 @@ describe("coming back", () => {
         await act(async () => fakeWindow.emit("storage", { key: "auth-storage" }))
         await settle()
         expect(pending()).toBeNull()
-        expect(text()).toBe("googlenaver")
+        expect(text()).toBe(SILENT)
     })
 
     it.each<[string, () => Promise<unknown>]>([
@@ -895,5 +981,245 @@ describe("coming back", () => {
         expect(pending()).toBeNull()
         expect(toast.success).not.toHaveBeenCalled()
         expect(toast.error).toHaveBeenCalledTimes(1)
+        // The expiry handling runs once at a time and ends with this timer.
+        await wait(2000)
+    })
+})
+
+describe("unlinking", () => {
+    const deletes = () => calls.filter((call) => call.method === "delete")
+    const reads = () => calls.filter((call) => call.method === "get")
+
+    it.each(ORDERS)("signed in with %s, unlinks %s only after the user confirms, and keeps the login", async (current, provider) => {
+        answers["/providers"] = status([current, provider])
+        await open()
+        const stored = local.getItem("auth-storage")
+        await press(`unlink ${provider}`)
+        expect(text()).toContain(`${NAME[provider]} 연결을 해제할까요?`)
+        expect(text()).toContain("이 프로필의 기록, 권한은 그대로예요")
+        expect(page.activeElement.getAttribute("role")).toBe("group")
+        expect(options.busy).toBe(true)
+        await wait(60_000)
+        expect(deletes()).toEqual([])
+
+        answers["/providers"] = status([current])
+        answers[`/${provider}`] = "hold"
+        await act(async () => {
+            click(button(UNLINK))
+            click(button(UNLINK))
+        })
+        await settle()
+        expect(button("해제하는 중").disabled).toBe(true)
+        expect(button("취소").disabled).toBe(true)
+        await pressAll()
+        await release({ status: 204 })
+        expect(changes()).toEqual([{ method: "delete", url: `${API}/${provider}`, body: undefined, authorization: `Bearer ${tokenFor(ME)}` }])
+        // The new state comes from the server, not from a guess.
+        expect(reads()).toHaveLength(2)
+        expect(options.links.filter(({ state }) => state === "available")).toHaveLength(2)
+        expect(options.links.find((link) => link.provider === current)?.state).toBe("current")
+        expect(options.busy).toBe(false)
+        expect(text()).toContain("연결을 해제했어요")
+        expect(toast.success.mock.calls).toEqual([[`${NAME[provider]} 연결을 해제했어요`, { id: "owner-link" }]])
+        expect(local.getItem("auth-storage")).toBe(stored)
+        expect(location.replace).not.toHaveBeenCalled()
+    })
+
+    it("sends nothing when the user cancels", async () => {
+        answers["/providers"] = status(["kakao", "google"])
+        await open()
+        await press("unlink google")
+        await press("취소")
+        expect(calls).toHaveLength(1)
+        expect(text()).toContain("연결 해제를 취소했어요")
+        expect(options.busy).toBe(false)
+    })
+
+    it.each<[string, Answer, string]>([
+        ["403", { status: 403 }, "연결을 해제하지 못했어요"],
+        ["403 for an old login", { status: 403, data: { code: "REAUTH_REQUIRED" } }, "다시 로그인해 주세요"],
+        ["409", { status: 409 }, "하나뿐인 로그인 방법은 해제할 수 없어요"],
+        ["404", { status: 404 }, "아래에서 연결 상태를 확인한 뒤"],
+        ["500", { status: 500 }, "이미 해제됐을 수도 있어요"],
+        ["offline", "offline", "이미 해제됐을 수도 있어요"],
+        ["200 instead of 204", { status: 200, data: "<html></html>" }, "이미 해제됐을 수도 있어요"],
+    ])("claims no success after %s and asks the server again", async (_name, answer, message) => {
+        answers["/providers"] = status(["kakao", "google"])
+        answers["/google"] = answer
+        await open()
+        await press("unlink google")
+        answers["/providers"] = "hold"
+        await press(UNLINK)
+        expect(text()).toContain(message)
+        expect(toast.success).not.toHaveBeenCalled()
+        // Until the server has answered nothing can be pressed, not even what was linked a moment ago.
+        expect([states(), options.busy]).toEqual([UNKNOWN, true])
+        await pressAll()
+        expect(changes()).toHaveLength(1)
+        await release(status(["kakao", "google"]))
+        expect(states()).toEqual(["current", "available", "linked"])
+        expect(auth.getState().token).toBe(tokenFor(ME))
+    })
+
+    it("stays blocked when the status cannot be read afterwards", async () => {
+        answers["/providers"] = status(["kakao", "google"])
+        await open()
+        await press("unlink google")
+        answers["/providers"] = "offline"
+        await press(UNLINK)
+        expect([states(), options.busy]).toEqual([UNKNOWN, true])
+        expect(text()).toContain("소셜 계정 연결 상태를 확인하지 못했어요")
+    })
+
+    it("waits for an unlink on its way when the profile is opened again", async () => {
+        answers["/providers"] = status(["kakao", "google"])
+        answers["/google"] = "hold"
+        await open()
+        await press("unlink google")
+        await press(UNLINK)
+        await close()
+        answers["/providers"] = status(["kakao"])
+        await open()
+        expect(reads()).toHaveLength(1)
+        expect(options.busy).toBe(true)
+        await release({ status: 204 })
+        expect(states()).toEqual(["current", "available", "available"])
+        expect(toast.success).toHaveBeenCalledTimes(1)
+    })
+
+    it("tells another account nothing about it", async () => {
+        answers["/providers"] = status(["kakao", "google"])
+        answers["/google"] = "hold"
+        await open()
+        await press("unlink google")
+        await press(UNLINK)
+        storeToken(tokenFor(OTHER))
+        await release({ status: 204 })
+        expect(toast.success).not.toHaveBeenCalled()
+        expect(local.getItem("auth-storage")).toContain(tokenFor(OTHER))
+        expect(reads()).toHaveLength(1)
+    })
+
+    it("sends nothing as another account that signed in while the question was open", async () => {
+        answers["/providers"] = status(["kakao", "google"])
+        await open()
+        await press("unlink google")
+        storeToken(tokenFor(OTHER))
+        await press(UNLINK)
+        expect(deletes()).toEqual([])
+    })
+
+    it("leaves a revoked login to the usual handling", async () => {
+        answers["/providers"] = status(["kakao", "google"])
+        answers["/google"] = { status: 401 }
+        await open()
+        await press("unlink google")
+        await press(UNLINK)
+        expect(auth.getState().token).toBeNull()
+        expect(toast.success).not.toHaveBeenCalled()
+        expect([states(), options.busy]).toEqual([UNKNOWN, true])
+        await wait(2000)
+    })
+})
+
+describe("the way to the login page", () => {
+    const OLD: Answer = { status: 403, data: { code: "REAUTH_REQUIRED" } }
+    const expectLogin = async () => {
+        await press(TO_LOGIN)
+        // No `?next=`: with it the login page sends a signed-in user straight back.
+        expect(location.assign.mock.calls).toEqual([["/login"]])
+        expect(tab.getItem("fitcore_auth_return_to")).toBe("/my")
+        expect(pending()).toBeNull()
+        // The login in use stays until a new one replaces it.
+        expect(auth.getState().token).toBe(tokenFor(ME))
+    }
+
+    it("is offered when the login is too old to start", async () => {
+        answers["/google/start"] = OLD
+        await open()
+        await press("google")
+        expect(submissions).toEqual([])
+        await expectLogin()
+    })
+
+    it("is offered when the login is too old to confirm, and the ticket is gone", async () => {
+        keep()
+        location.href = "https://app.example.invalid/my?ownerLink=verified"
+        answers["/google/confirm"] = OLD
+        await open()
+        await press(CONFIRM)
+        await expectLogin()
+    })
+
+    it("is offered when the login is too old to unlink", async () => {
+        answers["/providers"] = status(["kakao", "google"])
+        answers["/google"] = OLD
+        await open()
+        await press("unlink google")
+        await press(UNLINK)
+        await expectLogin()
+    })
+
+    it("is offered when the other account has to start, and when this login is not known", async () => {
+        answers["/google/start"] = { status: 409, data: { code: "REVERSE_REQUIRED" } }
+        await open()
+        await press("google")
+        await expectLogin()
+        await close()
+        location.assign.mockClear()
+        answers["/providers"] = status(["kakao", "google"], null)
+        await open()
+        await expectLogin()
+    })
+
+    it("is not offered for a refusal that a new login would not change", async () => {
+        answers["/google/start"] = { status: 409, data: { code: "LINK_CONFLICT" } }
+        await open()
+        await press("google")
+        expect(text()).not.toContain(TO_LOGIN)
+    })
+})
+
+describe("in the real profile", () => {
+    const openProfile = async () => {
+        const { default: Profile } = await import("@/app/my/profile/Profile")
+        // The profile's own list is out of date on purpose: only the server's status counts.
+        const person = { name: "이름", nickname: "별명", email: ME, profileImageUrl: null, linkedProviders: [...ALL] }
+        await open(<Profile profile={person as never} logout={() => {}} onEdit={() => {}} />)
+    }
+
+    it("names each state, locks what may not be unlinked and links by ticket", async () => {
+        answers["/providers"] = status(["naver", "google"])
+        await openProfile()
+        expect(button("네이버 연동됨").disabled).toBe(true)
+        expect(button("네이버 연결 해제").disabled).toBe(true)
+        expect(button("구글 연동됨").disabled).toBe(true)
+        expect(button("구글 연결 해제").disabled).toBe(false)
+        for (const line of ["지금 로그인한 방법이에요", "이 방법으로도 지금 프로필에 로그인할 수 있어요", "연결할 수 있어요"]) expect(text()).toContain(line)
+        expect(buttons().some((el) => el.textContent === "카카오 연결 해제")).toBe(false)
+        await press("카카오 연결하기")
+        expect(posts("start").map((call) => call.url)).toEqual([`${API}/kakao/start`])
+        expect(submissions).toHaveLength(1)
+        expect(location.href).toBe("https://app.example.invalid/my")
+        expect(button("구글 연결 해제").disabled).toBe(true)
+    })
+
+    it("asks before it unlinks", async () => {
+        answers["/providers"] = status(["naver", "google"])
+        await openProfile()
+        await press("구글 연결 해제")
+        expect(changes()).toEqual([])
+        answers["/providers"] = status(["naver"])
+        await press(UNLINK)
+        expect(changes().map((call) => [call.method, call.url])).toEqual([["delete", `${API}/google`]])
+        expect(button("구글 연결하기").disabled).toBe(false)
+    })
+
+    it("locks every button while the status is unknown", async () => {
+        answers["/providers"] = { status: 500 }
+        await openProfile()
+        for (const provider of ALL) expect(button(`${NAME[provider]} 연결하기`).disabled).toBe(true)
+        expect(text()).toContain("연결 상태가 확인되면 쓸 수 있어요")
+        expect(text()).not.toContain("연결 해제")
     })
 })

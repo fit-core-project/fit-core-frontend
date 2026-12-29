@@ -14,7 +14,7 @@ it("does not expose another account's exercise hints after a switch during a req
     vi.stubGlobal("window", { localStorage: { getItem: () => null } })
     vi.stubGlobal("localStorage", { getItem: () => null })
     const identify = (email: string) => vi.spyOn(useAuthStore, "getState").mockReturnValue({
-        ...useAuthStore.getState(), user: { email, role: "ROLE_USER", profileImage: null },
+        ...useAuthStore.getState(), user: { id: null, email, role: "ROLE_USER", profileImage: null },
     })
     const first = { exerciseId: "bench", defaultWeight: 75, defaultReps: 8 }
     const second = { ...first, defaultWeight: 35 }

@@ -1,11 +1,12 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Apple, ChevronRight, Home, PenLine, Sparkles } from "lucide-react"
+import { Apple, ChevronRight, Home, PenLine, Sparkles, Undo2 } from "lucide-react"
 import { toast } from "sonner"
 import routineApiClient from "@/lib/api/routine/routineApiClient"
+import { consumeReturnPath, peekReturnPath } from "@/lib/axios/authRedirect"
 import { writeActiveRoutine } from "@/utils/activeWorkout"
 import { Button } from "@/components/ui"
 
@@ -45,6 +46,9 @@ function NextRow({
 export default function StepDone({ weightSaved = false }: { weightSaved?: boolean }) {
     const router = useRouter()
     const [isCreating, setIsCreating] = useState(false)
+    // Where the member was going when OnboardingGate sent them here. Offered once: a later login must not use it.
+    const [returnPath] = useState(peekReturnPath)
+    useEffect(() => void consumeReturnPath(), [])
 
     const handleManualRoutine = async () => {
         if (isCreating) return
@@ -75,6 +79,9 @@ export default function StepDone({ weightSaved = false }: { weightSaved?: boolea
             </div>
 
             <div className="divide-y divide-hairline overflow-hidden rounded-panel border border-hairline bg-ground">
+                {returnPath && (
+                    <NextRow icon={<Undo2 />} title="보던 화면으로 돌아가기" body="가입하기 전에 열려던 화면이에요." onClick={() => router.push(returnPath)} />
+                )}
                 <NextRow
                     icon={<PenLine />}
                     title={isCreating ? "루틴을 만들고 있어요" : "직접 루틴 만들기"}

@@ -57,6 +57,11 @@ export function parseSetInput(field: SetField, raw: string, unit: WeightUnit = "
     return verdict === true ? { ok: true, value: num } : { ok: false, message: verdict }
 }
 
+/** Every routine the retired demo made in this browser has such an id. It is no routine of the signed-in account. */
+export function isRetiredDemoDraft(routineDraftId: string | null | undefined): boolean {
+    return routineDraftId?.startsWith("demo-") === true
+}
+
 export type DraftInvalidReason = "noExercises" | "emptyExercise" | "noSets" | "setOutOfRange"
 
 /** Why a routine cannot be saved, or null when it can. Applies to AI and manual routines alike. */

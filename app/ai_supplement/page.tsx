@@ -8,13 +8,11 @@ import { useRouter } from "next/navigation"
 import { ChevronDown, ExternalLink, Loader2, Mic, Pill, RotateCcw, Send, SquarePen, StopCircle, X } from "lucide-react"
 import AxiosController from "@/lib/axios/AxiosController"
 import { aiBlock } from "@/lib/axios/paidAccess"
-import { isDemoMode } from "@/utils/demoMode"
-import { demoSupplementAnswer } from "@/utils/demoSupplementAi"
 import { Button, cx, Notice } from "@/components/ui"
 import { AI_REQUEST_TIMEOUT_MS, STT_REQUEST_TIMEOUT_MS, aiErrorMessage, micErrorMessage } from "@/utils/aiRequestError"
 import { discardRecorder, stopStreamTracks } from "@/utils/mediaRecorderCleanup"
 import { restoreCanceledQuestion } from "@/utils/supplementChatInput"
-import { buildSupplementHistory, resolveDemoFollowUpQuestion, WELCOME_MESSAGE_ID } from "@/utils/supplementHistory"
+import { buildSupplementHistory, WELCOME_MESSAGE_ID } from "@/utils/supplementHistory"
 import {
     clearSupplementChat,
     loadSupplementChat,
@@ -251,8 +249,7 @@ function restoreMessages(): Message[] | null {
 export default function SupplementChatPage() {
     const router = useRouter()
     const budget = useAiBudget()
-    const metered = !isDemoMode()
-    const allowed = !metered || budget.canUse("SUPPLEMENT")
+    const allowed = budget.canUse("SUPPLEMENT")
     const [messages, setMessages] = useState<Message[]>([WELCOME_MESSAGE])
     const [hydrated, setHydrated] = useState(false)
     const [inputText, setInputText] = useState("")
@@ -303,13 +300,9 @@ export default function SupplementChatPage() {
     // ==========================================
     // 오디오 녹음 및 Whisper STT 전송 (QuickLog와 동일)
     // ==========================================
-    const voiceAllowed = !metered || budget.canUse("SUPPLEMENT", "WORKOUT")
+    const voiceAllowed = budget.canUse("SUPPLEMENT", "WORKOUT")
     const startRecording = async () => {
         if (!voiceAllowed) return
-        if (isDemoMode()) {
-            setVoiceError("테스트 모드에서는 음성을 녹음하지 않아요. 글로 적어 주세요.")
-            return
-        }
         setVoiceError(null)
         let stream: MediaStream
         try {
@@ -359,7 +352,7 @@ export default function SupplementChatPage() {
                     const message = aiErrorMessage(err, "stt")
                     if (message) setVoiceError(message)
                 } finally {
-                    if (metered) budget.reload()
+                    budget.reload()
                     if (sttAbortRef.current === controller) sttAbortRef.current = null
                     setIsSttLoading(false)
                 }
@@ -407,15 +400,11 @@ export default function SupplementChatPage() {
         chatAbortRef.current = controller
 
         try {
-            // Demo runs without the backend: answer from canned, non-medical examples.
-            // A follow-up without a supplement name borrows the earlier one so the canned answer stays on topic.
-            const data: SupplementResponse = isDemoMode()
-                ? demoSupplementAnswer(resolveDemoFollowUpQuestion(question, history))
-                : await AxiosController.post<SupplementResponse>(
-                      "/api/ai/supplement-chat",
-                      { question, history },
-                      { timeout: AI_REQUEST_TIMEOUT_MS, signal: controller.signal },
-                  )
+            const data = await AxiosController.post<SupplementResponse>(
+                "/api/ai/supplement-chat",
+                { question, history },
+                { timeout: AI_REQUEST_TIMEOUT_MS, signal: controller.signal },
+            )
             // "새 대화" (or leaving) detached this request: the answer belongs to a chat that no longer exists.
             if (chatAbortRef.current !== controller) return
             const newAiMsg: Message = {
@@ -442,7 +431,7 @@ export default function SupplementChatPage() {
                 ])
             }
         } finally {
-            if (metered) budget.reload()
+            budget.reload()
             if (chatAbortRef.current === controller) {
                 chatAbortRef.current = null
                 setIsLoading(false)
@@ -540,7 +529,7 @@ export default function SupplementChatPage() {
                 className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4 focus-visible:-outline-offset-4"
                 aria-live="polite"
             >
-                {metered && <AiBudgetStatus budget={budget} features={["SUPPLEMENT", "WORKOUT"]} />}
+                <AiBudgetStatus budget={budget} features={["SUPPLEMENT", "WORKOUT"]} />
                 {messages.length === 1 && messages[0].id === WELCOME_MESSAGE.id ? allowed && (
                     <ChatPrompts image="supplements" title="무엇이 궁금하세요?" description={messages[0].content}
                         examples={SUGGESTED_QUESTIONS} onSelect={(q) => handleSendMessage(q, false)} />

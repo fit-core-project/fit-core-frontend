@@ -61,7 +61,22 @@ describe("member rules", () => {
         expect(canUse(budget(), ["DIET", "IMAGE"])).toBe(false)
     })
 
-    it.each([{ approved: false }, { enabled: false }, { blockReason: "BUDGET_STOP" }])("locks everything for %j despite counts left", (patch) => {
+    it("does not need a trainer connection, and the daily counts still decide", () => {
+        const unconnected = budget({ approved: false })
+        expect(memberLock(unconnected)).toBeNull()
+        expect(canUse(unconnected, ["DIET"])).toBe(true)
+        expect(canUse(unconnected, ["WORKOUT"])).toBe(false)
+        expect(canUse(unconnected, ["IMAGE"])).toBe(false)
+        expect(remainingLabel(unconnected, "ROUTINE")).toBe("3회 남음")
+    })
+
+    it.each([
+        { enabled: false },
+        { approved: false, enabled: false },
+        { blockReason: "BUDGET_STOP" },
+        { blockReason: "AI_RATE_LIMIT" },
+        { approved: false, blockReason: "AI_APPROVAL_REQUIRED" },
+    ])("locks everything for %j despite counts left", (patch) => {
         expect(canUse(budget(patch), ["DIET"])).toBe(false)
         expect(remainingLabel(budget(patch), "DIET")).toBe("잠김")
     })

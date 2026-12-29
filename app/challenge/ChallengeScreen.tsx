@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { RefreshCw, Users } from "lucide-react"
 import { toast } from "sonner"
+import { SignInAgain } from "@/app/trainer/members/SignInAgain"
 import { Button, ButtonLink, EmptyState, Notice, Sheet, Skeleton, ToggleChip } from "@/components/ui"
 import { buildLoginUrl } from "@/lib/axios/authRedirect"
 import { isCanceledError } from "@/lib/axios/requestPolicy"
@@ -34,7 +35,7 @@ export default function ChallengeScreen() {
                 {isLoading ? (
                     <LoadingRows />
                 ) : isDemoMode() ? (
-                    <EmptyState icon={<Users aria-hidden />} title="테스트 모드에서는 쓸 수 없어요" body="실제 회원 계정으로 로그인하면 챌린지에 참가할 수 있어요." />
+                    <SignInAgain returnPath="/challenge" />
                 ) : !token ? (
                     <EmptyState
                         icon={<Users aria-hidden />}

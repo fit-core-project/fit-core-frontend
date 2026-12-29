@@ -6,7 +6,7 @@ import Settings from "@/app/my/settings/Settings"
 import Profile from "@/app/my/profile/Profile"
 import trainerApi from "@/app/trainer/api"
 import type { TrainerMe } from "@/app/trainer/contract"
-import { buildDemoProfile } from "@/utils/demoMode"
+import { buildDemoProfile } from "./fixtures/demoProfile"
 
 const auth = vi.hoisted(() => ({ token: null as string | null, isLoading: false, user: null as { role: string } | null }))
 const resource = vi.hoisted(() => ({ use: vi.fn() }))
@@ -43,9 +43,10 @@ const hrefs = (markup: string) => [...markup.matchAll(/href="([^"]*)"/g)].map((m
 const answer = (data: TrainerMe | null, error: string | null = null) =>
     resource.use.mockReturnValue({ data, error, loading: !data && !error, reload: vi.fn(), mutate: vi.fn() })
 
-const MEMBER = ["/trainer", "/trainer/members", "/trainer/shares", "/coaching", "/pt-calendar", "/challenge", "/privacy/trainer", "/ai-budget", "/trainer/apply"]
-const TRAINER = ["/trainer", "/trainer/members", "/trainer/shares", "/coaching", "/pt-calendar", "/trainer/help", "/privacy/trainer"]
-const ADMIN = ["/admin/accounts", "/admin/accounts/applications", "/privacy/trainer/reports", "/admin/ai-budget"]
+const MEMBER = ["/trainer", "/trainer/members", "/trainer/shares", "/coaching", "/pt-calendar", "/challenge", "/privacy/trainer", "/ai-budget"]
+const TRAINER = ["/trainer", "/trainer/members", "/trainer/shares", "/coaching", "/pt-calendar", "/trainer/help", "/privacy/trainer", "/ai-budget"]
+const ADMIN = ["/admin/accounts", "/privacy/trainer/reports", "/ai-budget", "/admin/ai-budget"]
+const APPLICATION_STATES = ["NONE", "PENDING", "APPROVED", "REJECTED", "REVOKED"] as const
 
 beforeEach(() => {
     for (const flag of ["TRAINER", "TRAINER_PT", "TRAINER_HELP"]) vi.stubEnv(`NEXT_PUBLIC_${flag}_ENABLED`, "true")
@@ -60,23 +61,24 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs())
 
 describe("role menu", () => {
-    it.each<[TrainerMe, string[]]>([
-        [{ role: "MEMBER", applicationStatus: "NONE" }, MEMBER],
-        [{ role: "TRAINER", applicationStatus: "APPROVED" }, TRAINER],
-        [{ role: "TRAINER", applicationStatus: "REVOKED" }, TRAINER.filter((href) => href !== "/trainer/help")],
-        [{ role: "ADMIN", applicationStatus: "NONE" }, ADMIN],
-    ])("shows exactly the screens of %j", (me, expected) => {
-        answer(me)
-        expect(hrefs(html(<RoleMenu />))).toEqual(expected)
+    it.each<[TrainerMe["role"], string[]]>([
+        ["MEMBER", MEMBER],
+        ["TRAINER", TRAINER],
+        ["ADMIN", ADMIN],
+    ])("shows exactly the screens of %s, whatever an old application says", (role, expected) => {
+        for (const applicationStatus of APPLICATION_STATES) {
+            answer({ role, applicationStatus })
+            const markup = html(<RoleMenu />)
+            expect(hrefs(markup)).toEqual(expected)
+            expect(markup).toContain("AI 이용 횟수")
+            expect(markup).not.toContain("트레이너 신청")
+        }
         expect(resource.use).toHaveBeenCalledWith(ME, trainerApi.getMe)
     })
 
-    it("names the entries in Korean and shows the state of an application", () => {
+    it("names the entries in Korean", () => {
         const markup = html(<RoleMenu />)
-        for (const label of ["내 메뉴", "회원 신청", "PT 캘린더", "트레이너 신청"]) expect(markup).toContain(label)
-        expect(markup).not.toContain("트레이너 신청 현황")
-        answer({ role: "MEMBER", applicationStatus: "PENDING" })
-        expect(html(<RoleMenu />)).toContain("트레이너 신청 현황")
+        for (const label of ["내 메뉴", "회원 신청", "PT 캘린더"]) expect(markup).toContain(label)
     })
 
     it("follows each feature flag", () => {

@@ -702,7 +702,7 @@ describe("the screen", () => {
         auth.token = tokenFor(ME)
         demo.on = true
         await mount()
-        expect(text()).toContain("테스트 모드에서는 쓸 수 없어요")
+        expect(text()).toContain("다시 로그인해 주세요")
         expect(http.get).not.toHaveBeenCalled()
     })
 

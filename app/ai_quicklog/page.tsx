@@ -12,7 +12,6 @@ import dietApiClient from "@/lib/api/diet/dietApiClient"
 import nutritionTargetApiClient from "@/lib/api/nutrition/nutritionTargetApiClient"
 import { mealLabel } from "@/utils/displayLabels"
 import { getKstToday } from "@/utils/date"
-import { isDemoMode } from "@/utils/demoMode"
 import { AI_REQUEST_TIMEOUT_MS, STT_REQUEST_TIMEOUT_MS, aiErrorMessage, micErrorMessage } from "@/utils/aiRequestError"
 import { discardRecorder, stopStreamTracks } from "@/utils/mediaRecorderCleanup"
 import {
@@ -79,8 +78,7 @@ function formatG(value: number | null): string {
 export default function QuickLogPage() {
     const router = useRouter()
     const budget = useAiBudget()
-    const metered = !isDemoMode()
-    const allowed = !metered || budget.canUse("DIET")
+    const allowed = budget.canUse("DIET")
     const today = getKstToday()
     const [inputText, setInputText] = useState("")
     const [isLoading, setIsLoading] = useState(false)
@@ -88,8 +86,6 @@ export default function QuickLogPage() {
     const [parseError, setParseError] = useState<string | null>(null)
     const [voiceError, setVoiceError] = useState<string | null>(null)
     const [parsedStatus, setParsedStatus] = useState<ParsedDietData["status"] | null>(null)
-    /** Demo mode: the review list stays marked as a demo example, not a real analysis. */
-    const [demoNotice, setDemoNotice] = useState<string | null>(null)
     const [items, setItems] = useState<QuicklogDraftItem[] | null>(null)
     const [logDate, setLogDate] = useState(today)
     const [editingKey, setEditingKey] = useState<string | null>(null)
@@ -140,13 +136,9 @@ export default function QuickLogPage() {
         }
     }, [])
 
-    const voiceAllowed = !metered || budget.canUse("DIET", "WORKOUT")
+    const voiceAllowed = budget.canUse("DIET", "WORKOUT")
     const startRecording = async () => {
         if (!voiceAllowed) return
-        if (isDemoMode()) {
-            setVoiceError("테스트 모드에서는 음성을 녹음하지 않아요. 글로 적어 주세요.")
-            return
-        }
         setVoiceError(null)
         let stream: MediaStream
         try {
@@ -194,7 +186,7 @@ export default function QuickLogPage() {
                     const message = aiErrorMessage(err, "stt")
                     if (message) setVoiceError(message)
                 } finally {
-                    if (metered) budget.reload()
+                    budget.reload()
                     if (sttAbortRef.current === controller) sttAbortRef.current = null
                     setIsSttLoading(false)
                 }
@@ -236,23 +228,13 @@ export default function QuickLogPage() {
         setVoiceError(null)
         setItems(null)
         setParsedStatus(null)
-        setDemoNotice(null)
 
         try {
-            let data: ParsedDietData
-            if (isDemoMode()) {
-                // Demo runs without the backend: parse locally against the demo food table.
-                const { demoParseDiet, demoQuicklogNotice } = await import("@/utils/demoAi")
-                const demo = demoParseDiet(text)
-                data = { items: demo.items }
-                setDemoNotice(demoQuicklogNotice(demo))
-            } else {
-                data = await AxiosController.post<ParsedDietData>(
-                    "/api/ai/parse-diet",
-                    { text },
-                    { timeout: AI_REQUEST_TIMEOUT_MS, signal: controller.signal },
-                )
-            }
+            const data = await AxiosController.post<ParsedDietData>(
+                "/api/ai/parse-diet",
+                { text },
+                { timeout: AI_REQUEST_TIMEOUT_MS, signal: controller.signal },
+            )
             setItems(toDraftItems(data?.items ?? [], defaultMealTypeByKstHour()))
             setParsedStatus(data?.status ?? null)
             setLogDate(getKstToday())
@@ -260,7 +242,7 @@ export default function QuickLogPage() {
             const message = aiErrorMessage(err, "parse")
             if (message) setParseError(message)
         } finally {
-            if (metered) budget.reload()
+            budget.reload()
             if (parseAbortRef.current === controller) parseAbortRef.current = null
             setIsLoading(false)
         }
@@ -393,7 +375,7 @@ export default function QuickLogPage() {
 
             {/* 콘텐츠 */}
             <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
-                {metered && <AiBudgetStatus budget={budget} features={["DIET", "WORKOUT"]} />}
+                <AiBudgetStatus budget={budget} features={["DIET", "WORKOUT"]} />
                 {parseError && (
                     <Notice tone="danger" title="분석하지 못했어요">
                         {parseError}
@@ -425,7 +407,6 @@ export default function QuickLogPage() {
 
                 {items && (
                     <div ref={focusResults} tabIndex={-1} role="region" aria-label="식단 분석 결과" className="flex flex-col gap-4 pb-2">
-                        {demoNotice && <Notice>{demoNotice}</Notice>}
                         {parsedStatus === "fallback" && (
                             <Notice title="AI 서버에 연결하지 못해 간단 분석으로 정리했어요">
                                 음식 이름과 양이 맞는지 한 번 확인해 주세요.

@@ -6,6 +6,7 @@ import {
     displayToStoredKg,
     draftInvalidReason,
     formatWeight,
+    isRetiredDemoDraft,
     kgToDisplay,
     parseSetInput,
 } from "@/app/routine/draft/draftEditing"
@@ -17,6 +18,13 @@ const block = (overrides: Partial<RoutineBlock> = {}): RoutineBlock => ({
     exerciseRationale: "",
     prescription: [{ setIndex: 1, setType: "working", targetReps: 10, targetWeightKg: 60, targetRir: 2, targetRestSec: 90 }],
     ...overrides,
+})
+
+describe("isRetiredDemoDraft", () => {
+    it("recognises only what the retired demo left behind", () => {
+        for (const id of ["demo-example-m1-ab12cd34", "demo-draft-manual-m1-ab12cd34", "demo-draft-2026-12-29"]) expect(isRetiredDemoDraft(id)).toBe(true)
+        for (const id of ["0f8b7c1e-demo-4a55", "manual-1", "", null, undefined]) expect(isRetiredDemoDraft(id)).toBe(false)
+    })
 })
 
 describe("draftInvalidReason", () => {

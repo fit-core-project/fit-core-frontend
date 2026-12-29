@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { hasAdminRole } from "@/utils/roleHint"
-import { demoProfile } from "@/utils/demoMode"
+import { demoProfile } from "../fixtures/demoProfile"
 import profileApiClient from "@/lib/api/profile/profileApiClient"
 import AxiosController from "@/lib/axios/AxiosController"
 

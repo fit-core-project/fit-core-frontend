@@ -85,6 +85,9 @@ export default function StepBody({ onNext }: Props) {
             <div>
                 <h1 className="text-title font-bold text-ink">몸 상태를 알려주세요</h1>
                 <p className="mt-1 text-body-sm text-ink-2">AI가 아픈 곳은 피하고, 몸에 맞는 루틴을 짜요. 건너뛰어도 돼요.</p>
+                <p className="mt-1 text-caption text-ink-2">
+                    건강에 관한 정보라 원할 때만 입력하세요. AI 루틴을 만들 때 AI 서버로 보낼 수 있고, 트레이너에게는 따로 동의하기 전까지 공유하지 않아요.
+                </p>
             </div>
 
             <div className="flex flex-col gap-6">

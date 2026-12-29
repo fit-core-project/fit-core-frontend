@@ -62,7 +62,7 @@ export function GateMessage({ gate }: { gate: TrainerGate }) {
         )
     }
     if (gate === "demo") {
-        return <EmptyState title="테스트 모드에서는 쓸 수 없어요" body="실제 회원과 연결되는 기능이라 내 계정으로 로그인해야 해요." />
+        return <EmptyState title="다시 로그인해 주세요" body="실제 회원과 연결되는 기능이라 내 계정으로 로그인해야 해요." />
     }
     if (gate === "switched" || gate === "signedOut") {
         return (
@@ -154,7 +154,7 @@ export function RoleContent({ me, accountId, onForbidden }: { me: TrainerMe; acc
         case "TRAINER":
             return <TrainerPanel accountId={accountId} onForbidden={onForbidden} />
         case "MEMBER":
-            return <MemberPanel accountId={accountId} applicationPending={me.applicationStatus === "PENDING"} onForbidden={onForbidden} />
+            return <MemberPanel accountId={accountId} onForbidden={onForbidden} />
         case "ADMIN":
             return (
                 <EmptyState title="관리자 계정이에요" body="초대를 만들거나 받는 기능은 트레이너와 회원 계정에서만 쓸 수 있어요." />

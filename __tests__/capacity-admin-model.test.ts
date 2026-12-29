@@ -3,13 +3,11 @@ import { shownAccount } from "@/app/admin/accounts/_lib/accessSession"
 import { TrainerAdminError, type AccountDetail, type AccountSummary } from "@/app/admin/accounts/_lib/trainerAdminApi"
 import {
     DEFAULT_MAX_MEMBERS,
-    approvalBlock,
     canEditCapacity,
     capacityFailureMessage,
     capacityLabel,
     capacityNotice,
     decisionOutcome,
-    identityCaution,
     readMaxMembers,
     stateLabel,
 } from "@/app/admin/accounts/_lib/trainerAdminModel"
@@ -21,6 +19,7 @@ const member: AccountSummary = {
     status: "ACTIVE",
     role: "MEMBER",
     trainerStatus: null,
+    owner: false,
     activeLinkCount: null,
     createdAt: null,
 }
@@ -78,30 +77,12 @@ describe("who can get a capacity", () => {
     ] as const)("%s", (_name, account, expected) => {
         expect(canEditCapacity(account)).toBe(expected)
     })
-
-    it.each([
-        ["active member", member, true],
-        ["applicant who left", null, false],
-        ["the owner's own application", { ...member, role: "ADMIN" }, false],
-        ["trainer", trainer, false],
-        ["suspended member", { ...member, status: "BANNED" }, false],
-        ["unknown role", { ...member, role: "UNKNOWN" }, false],
-    ] as const)("approves an application from: %s", (_name, applicant, allowed) => {
-        expect(approvalBlock({ applicant }) === null).toBe(allowed)
-    })
-
-    it("asks for an identity check only when more than one login is linked", () => {
-        expect(identityCaution(["google"])).toBeUndefined()
-        expect(identityCaution(undefined)).toBeUndefined()
-        expect(identityCaution(["google", "kakao"])).toContain("Google, 카카오")
-    })
 })
 
 describe("decisionOutcome", () => {
-    it("does not claim that a capacity was saved when nothing changed", () => {
-        expect(decisionOutcome("approve", true, "곰").title).toBe("신청을 승인했어요")
-        expect(decisionOutcome("approve", false, "곰").body).toContain("저장되지 않았을 수 있어요")
-        expect(decisionOutcome("suspend", false, "곰").body).not.toContain("정원")
+    it("names the target when something changed, and claims nothing otherwise", () => {
+        expect(decisionOutcome("grantAdmin", true, "곰")).toEqual({ title: "관리자로 바꿨어요", body: "곰" })
+        expect(decisionOutcome("suspend", false, "곰").title).toBe("이미 처리된 상태예요")
     })
 })
 

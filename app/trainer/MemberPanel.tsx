@@ -18,15 +18,7 @@ import { type StartKind, startOwnedRoutine } from "./startRoutine"
 
 const SAVED_ROUTINES_PATH = "/workout#saved"
 
-export function MemberPanel({
-    accountId,
-    applicationPending,
-    onForbidden,
-}: {
-    accountId: string
-    applicationPending: boolean
-    onForbidden: () => void
-}) {
+export function MemberPanel({ accountId, onForbidden }: { accountId: string; onForbidden: () => void }) {
     const router = useRouter()
     const [flow, dispatch] = useReducer(memberFlowReducer, INITIAL_MEMBER_FLOW)
     const [input, setInput] = useState("")
@@ -128,10 +120,6 @@ export function MemberPanel({
     return (
         <div className="page-grid">
             <div ref={stepRef} tabIndex={-1} className="page-stack outline-none">
-                {applicationPending && (
-                    <Notice title="트레이너 신청을 검토하고 있어요">승인되기 전에는 회원 기능만 쓸 수 있어요.</Notice>
-                )}
-
                 {approvalNeeded && flow.step === "enter" && <ApprovalNeededNotice />}
 
                 {flow.step === "enter" && (

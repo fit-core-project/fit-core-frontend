@@ -46,8 +46,8 @@ export function MembershipEntry({ viewer }: { viewer: Viewer }) {
 export function ManualRecordNotice() {
     return (
         <Notice title="직접 기록은 승인 없이 무료예요">
-            운동과 식단을 직접 입력하는 기능은 신청하지 않아도, 거절되거나 연결이 끊겨도 비용 없이 그대로 쓸 수 있어요. AI 기능은 승인된 회원에게만, 열려
-            있을 때 하루 한도 안에서 제공돼요.
+            운동과 식단을 직접 입력하는 기능은 신청하지 않아도, 거절되거나 연결이 끊겨도 비용 없이 그대로 쓸 수 있어요. AI 기능도 회원 승인과
+            상관없이, 열려 있을 때 하루 한도 안에서 쓸 수 있어요.
         </Notice>
     )
 }

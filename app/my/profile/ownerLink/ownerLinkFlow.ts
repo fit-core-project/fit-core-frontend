@@ -1,5 +1,6 @@
 /**
- * The parts of the owner link that outlive a render: the pending request, the trip to the backend and the refresh after a link.
+ * The parts of the account link that outlive a render: the pending request, the trip to the backend, the refresh after a
+ * link and an unlink on its way. "Owner" is whoever proves to own both accounts, not a role.
  *
  * The ticket exists in three places only: the sessionStorage record of this tab, the body of the form POST and the body
  * of the confirm request. It is never put in React state, a URL, a log or an error, and the form leaves the page at once.
@@ -9,17 +10,21 @@ import { decodeSession, readRequestAccountId, subscribeAccount } from "@/app/tra
 import { isDemoMode } from "@/utils/demoMode"
 import { normalizeAccountId } from "@/utils/accountScopedStorage"
 import { useAuthStore } from "@/store/authStore"
+import { rememberReturnPath } from "@/lib/axios/authRedirect"
 import { getBackendBaseUrl } from "@/utils/backendBaseUrl"
+import { rememberOAuthIntent } from "@/utils/oauthIntent"
 import {
+    deleteLink,
     failureOf,
     isOwnerProvider,
+    isTicket,
     OWNER_LINK_API,
     postConfirmation,
     requestTicket,
     type OwnerLinkFailure,
     type OwnerProvider,
 } from "./ownerLinkApi"
-import { linkedText } from "./ownerLinkCopy"
+import { linkedText, unlinkedText } from "./ownerLinkCopy"
 
 export const PENDING_KEY = "fitcore_owner_link"
 export const RESULT_PARAM = "ownerLink"
@@ -38,7 +43,7 @@ export function readPending(): PendingOwnerLink | null {
     try {
         const value = JSON.parse(window.sessionStorage.getItem(PENDING_KEY) ?? "null") as Partial<PendingOwnerLink> | null
         if (!value || !isOwnerProvider(value.provider)) return null
-        if (typeof value.ticket !== "string" || !value.ticket) return null
+        if (!isTicket(value.ticket)) return null
         if (typeof value.accountId !== "string" || normalizeAccountId(value.accountId) !== value.accountId) return null
         return { accountId: value.accountId, ticket: value.ticket, provider: value.provider }
     } catch {
@@ -149,8 +154,9 @@ export async function beginOwnerLink(accountId: string, provider: OwnerProvider,
         const action = `${getBackendBaseUrl()}${OWNER_LINK_API}/open`
         const ticket = await requestTicket(accountId, provider, signal)
         if (signal.aborted) return "canceled"
-        // Without the record the way back could not be checked, so do not leave.
-        if (!savePending({ accountId, ticket, provider })) return "storage"
+        // The mark makes the OAuth callback refuse a sign-in that comes back instead of our answer, which could otherwise
+        // replace this login. Without it, or without the record, the way back could not be checked, so do not leave.
+        if (!rememberOAuthIntent("link") || !savePending({ accountId, ticket, provider })) return "storage"
         submitTicket(action, ticket)
         return "leaving"
     } catch (error) {
@@ -209,4 +215,50 @@ export function refreshProfile(accountId: string): void {
     linked = null
     if (readRequestAccountId() !== accountId || decodeSession(useAuthStore.getState().token)?.accountId !== accountId) return
     window.location.replace("/my")
+}
+
+export type UnlinkOutcome = "unlinked" | OwnerLinkFailure
+
+let unlinking: { accountId: string; outcome: Promise<UnlinkOutcome> } | null = null
+
+/** This account's unlink that is on its way, if any. A status read before it ends would be out of date at once. */
+export const currentUnlink = (accountId: string): Promise<UnlinkOutcome> | null =>
+    unlinking?.accountId === accountId ? unlinking.outcome : null
+
+/**
+ * Call it from the user's confirming click only. The login stays as it is, and the server itself refuses to unlink the
+ * current and the last login.
+ */
+export function unlinkProvider(accountId: string, provider: OwnerProvider): Promise<UnlinkOutcome> {
+    const run = {
+        accountId,
+        outcome: runUnlink(accountId, provider).finally(() => {
+            if (unlinking === run) unlinking = null
+        }),
+    }
+    unlinking = run
+    return run.outcome
+}
+
+async function runUnlink(accountId: string, provider: OwnerProvider): Promise<UnlinkOutcome> {
+    try {
+        await deleteLink(accountId, provider)
+    } catch (error) {
+        return failureOf(error)
+    }
+    // Told here, because the profile may be off screen by now.
+    toast.success(unlinkedText(provider), { id: "owner-link" })
+    return "unlinked"
+}
+
+/**
+ * To the login page, for a login that is too old or for the other account. Nothing is signed out: the login in use stays
+ * until a new one replaces it. The way back goes to storage and not to `?next=`, because with that the login page sends a
+ * signed-in user straight back here.
+ */
+export function goToLogin(accountId: string): void {
+    if (readRequestAccountId() !== accountId) return
+    clearPending()
+    rememberReturnPath("/my")
+    window.location.assign("/login")
 }

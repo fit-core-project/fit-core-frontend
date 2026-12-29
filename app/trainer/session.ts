@@ -21,8 +21,8 @@ export interface TrainerSession {
 export function decodeSession(token: string | null | undefined): TrainerSession | null {
     if (!token) return null
     try {
-        const claims = jwtDecode<{ sub?: string; demo?: boolean }>(token)
-        const accountId = normalizeAccountId(claims.sub)
+        const claims = jwtDecode<{ uid?: string; sub?: string; demo?: boolean }>(token)
+        const accountId = normalizeAccountId(claims.uid ?? claims.sub)
         return accountId ? { accountId, demo: claims.demo === true } : null
     } catch {
         return null

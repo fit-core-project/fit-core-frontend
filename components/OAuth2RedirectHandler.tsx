@@ -7,6 +7,9 @@ import { toast } from "sonner"
 import { useAuthStore } from "@/store/authStore"
 import { consumeReturnPath, peekReturnPath } from "@/lib/axios/authRedirect"
 import { finishLoginIntent, resolveOAuthCallback } from "@/utils/oauthIntent"
+import { clearOnboardingFlags } from "@/lib/api/profile/onboardingFlag"
+import { carryTickedConsent } from "@/store/agreementStore"
+import { clearSignInNotice, takePendingConsent } from "@/store/signupState"
 
 export default function OAuth2RedirectHandler() {
     const router = useRouter()
@@ -28,6 +31,7 @@ export default function OAuth2RedirectHandler() {
 
         // Keep the stashed return path on failure so the next login attempt still returns there.
         const returnPath = peekReturnPath()
+        const ticked = takePendingConsent()
 
         // Decided before setToken: that call already replaces the account and clears its data on this device.
         const currentToken = useAuthStore.getState().token
@@ -59,6 +63,8 @@ export default function OAuth2RedirectHandler() {
 
         let isAdmin = false
         try {
+            // Sent to the server by the check that follows a new token. A linked login never carries consent.
+            if (ticked && result === "login") carryTickedConsent(token)
             setToken(token)
             isAdmin = hasAdminRole(useAuthStore.getState().user?.role)
         } catch {
@@ -75,6 +81,10 @@ export default function OAuth2RedirectHandler() {
             router.replace("/my")
             return
         }
+
+        clearSignInNotice()
+        // The same address can be a new account by now, so OnboardingGate has to ask the server again.
+        clearOnboardingFlags()
 
         router.replace(returnPath ?? (isAdmin ? "/admin" : "/"))
     }, [router, setToken])

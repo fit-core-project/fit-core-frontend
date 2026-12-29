@@ -60,7 +60,11 @@ function VerifiedAccess({ requireAdmin, children }: { requireAdmin: boolean; chi
         return () => window.removeEventListener("storage", onStorage)
     }, [recheck])
 
-    // Coming back to an open admin screen: confirm the role again and lock if that fails for any reason.
+    const access = remote.phase === "ready" ? remote.data : null
+    const confirmedOwner = access?.owner
+
+    // Coming back to an open admin screen: confirm the role again and lock if that fails for any reason. If the account
+    // became the owner or stopped being it, start over so no screen keeps the old answer.
     useEffect(() => {
         if (!requireAdmin) return
         let pending: AbortController | null = null
@@ -70,8 +74,10 @@ function VerifiedAccess({ requireAdmin, children }: { requireAdmin: boolean; chi
             const controller = new AbortController()
             pending = controller
             loadAccess(controller.signal).then(
-                ({ role }) => {
-                    if (!controller.signal.aborted && role !== "ADMIN") setLockedBy(new TrainerAdminError("forbidden"))
+                ({ role, owner }) => {
+                    if (controller.signal.aborted) return
+                    if (role !== "ADMIN") setLockedBy(new TrainerAdminError("forbidden"))
+                    else if (confirmedOwner !== undefined && owner !== confirmedOwner) recheck()
                 },
                 (cause: unknown) => {
                     if (!controller.signal.aborted) setLockedBy(toTrainerAdminError(cause))
@@ -83,9 +89,8 @@ function VerifiedAccess({ requireAdmin, children }: { requireAdmin: boolean; chi
             document.removeEventListener("visibilitychange", onVisible)
             pending?.abort()
         }
-    }, [requireAdmin])
+    }, [requireAdmin, confirmedOwner, recheck])
 
-    const access = remote.phase === "ready" ? remote.data : null
     const session = useMemo(() => (access ? { access, lock: setLockedBy, recheck } : null), [access, recheck])
 
     if (lockedBy) return <GateFailure error={lockedBy} onRetry={recheck} />

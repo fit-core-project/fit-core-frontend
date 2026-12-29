@@ -202,7 +202,7 @@ export function createHelpSession(accountId: string): HelpSession {
             "access",
             async (signal) => {
                 const me = await helpApi.me(accountId, signal)
-                return me.role === "TRAINER" && me.applicationStatus === "APPROVED" ? helpApi.links(accountId, signal) : null
+                return me.role === "TRAINER" ? helpApi.links(accountId, signal) : null
             },
             (links) => {
                 if (links === null) return wipe("denied")

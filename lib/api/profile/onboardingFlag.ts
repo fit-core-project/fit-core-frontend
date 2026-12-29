@@ -15,7 +15,7 @@ function defaultStorage(): FlagStorage | null {
     }
 }
 
-/** Per-account key; the JWT subject (email) identifies the account. */
+/** Per-account key. The JWT `uid` identifies the account, not the email: a rejoined account can share that. */
 export function onboardingFlagKey(accountId: string): string {
     return `${ONBOARDING_DONE_PREFIX}${accountId.trim().toLowerCase()}`
 }

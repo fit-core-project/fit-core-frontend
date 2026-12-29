@@ -12,21 +12,18 @@ vi.mock("@/app/admin/accounts/_lib/trainerAdminClient", () => ({
     get TRAINER_ENABLED() {
         return env.enabled
     },
-    default: { getAccess: env.request, getMyApplication: env.request },
+    default: { getAccess: env.request },
 }))
 vi.mock("@/store/authStore", () => ({ useAuthStore: (select: (state: typeof env.auth) => unknown) => select(env.auth) }))
 vi.mock("@/utils/demoMode", () => ({ isDemoMode: () => false }))
 vi.mock("@/lib/axios/authRedirect", () => ({ buildLoginUrl: (path: string) => `/login?next=${encodeURIComponent(path)}` }))
-vi.mock("next/navigation", () => ({ usePathname: () => "/trainer/apply" }))
+vi.mock("next/navigation", () => ({ usePathname: () => "/admin/accounts" }))
 vi.mock("next/link", () => ({ default: (props: AnchorHTMLAttributes<HTMLAnchorElement>) => createElement("a", props) }))
 
 import AccessGate from "@/app/admin/accounts/_components/AccessGate"
 import { AccountActions } from "@/app/admin/accounts/_components/AccountDetail"
-import { ApplicationCard } from "@/app/admin/accounts/_components/ApplicationsPanel"
 import { DecisionSheet, type Decision } from "@/app/admin/accounts/_components/DecisionSheet"
-import { AccessContext } from "@/app/admin/accounts/_lib/accessSession"
-import type { AccountDetail, AdminApplication, TrainerAccess } from "@/app/admin/accounts/_lib/trainerAdminApi"
-import { ApplicationView } from "@/app/trainer/apply/_components/TrainerApply"
+import type { AccountSummary } from "@/app/admin/accounts/_lib/trainerAdminApi"
 
 const noop = () => {}
 
@@ -53,44 +50,8 @@ describe("AccessGate", () => {
 
     it("offers a login that returns to the page when signed out", () => {
         env.auth = { token: null, isLoading: false }
-        expect(render()).toContain("/login?next=%2Ftrainer%2Fapply")
+        expect(render()).toContain("/login?next=%2Fadmin%2Faccounts")
         expect(render()).not.toContain("관리자 전용 내용")
-    })
-})
-
-describe("trainer application page", () => {
-    const render = (access: TrainerAccess) =>
-        renderToStaticMarkup(
-            createElement(
-                AccessContext.Provider,
-                { value: { access, lock: noop, recheck: noop } },
-                createElement(ApplicationView, { onSettled: noop }),
-            ),
-        )
-
-    it("shows an unconfirmed form to a member without an application", () => {
-        const html = render({ role: "MEMBER", applicationStatus: "NONE" })
-        expect(html).toContain("<form")
-        expect(html).toContain('type="checkbox"')
-        expect(html).not.toContain('checked=""')
-    })
-
-    it("lets a pending member withdraw before the details have loaded", () => {
-        const html = render({ role: "MEMBER", applicationStatus: "PENDING" })
-        expect(html).toContain("신청 취소")
-        expect(html).not.toContain("<form")
-    })
-
-    it.each<TrainerAccess>([
-        { role: "ADMIN", applicationStatus: "NONE" },
-        { role: "TRAINER", applicationStatus: "APPROVED" },
-        { role: "TRAINER", applicationStatus: "PENDING" },
-        { role: "MEMBER", applicationStatus: "APPROVED" },
-        { role: "MEMBER", applicationStatus: "REVOKED" },
-    ])("offers neither a form nor a withdrawal to %j", (access) => {
-        const html = render(access)
-        expect(html).not.toContain("<form")
-        expect(html).not.toContain("신청 취소")
     })
 })
 
@@ -106,54 +67,70 @@ describe("DecisionSheet", () => {
         )
 
     it("names the target and starts without a reason", () => {
-        const html = render({ kind: "suspend", targetLabel: "운동하는곰 (be***)" })
+        const html = render({ kind: "suspend", currentRole: "MEMBER", targetLabel: "운동하는곰 (be***)" })
         expect(html).toContain("운동하는곰 (be***)")
         expect(html).toMatch(/<option value="" selected="">사유를 선택하세요/)
         expect(html).not.toContain('type="checkbox"')
     })
 
     it("does not restore the trainer status unless asked", () => {
-        const html = render({ kind: "restore", targetLabel: "곰", offerTrainerRestore: true })
+        const html = render({ kind: "restore", currentRole: "MEMBER", targetLabel: "곰", offerTrainerRestore: true })
         expect(html).toContain("트레이너 자격도 함께 복구")
         expect(html).not.toContain('checked=""')
+    })
+
+    it.each([
+        ["grant", "MEMBER", "회원 → 트레이너"],
+        ["grantAdmin", "MEMBER", "회원 → 관리자"],
+        ["grantAdmin", "TRAINER", "트레이너 → 관리자"],
+        ["demote", "TRAINER", "트레이너 → 회원"],
+        ["demote", "ADMIN", "관리자 → 회원"],
+        ["grant", "ADMIN", "관리자 → 트레이너"],
+    ] as const)("%s from %s names the target and the change, and starts unconfirmed", (kind, currentRole, change) => {
+        const html = render({ kind, currentRole, targetLabel: "운동하는곰 (be***)" })
+        expect(html).toContain("대상: 운동하는곰 (be***)")
+        expect(html).toContain(change)
+        expect(html).toContain('type="checkbox"')
+        expect(html).not.toContain('checked=""')
+        expect(html.includes("믿을 수 있는 운영자에게만 주세요")).toBe(kind === "grantAdmin")
     })
 })
 
 describe("decision buttons", () => {
-    const account: AccountDetail = {
+    const account: AccountSummary = {
         accountId: "account-1",
         nickname: "곰",
         maskedEmail: "be***@example.invalid",
         status: "ACTIVE",
-        role: "ADMIN",
+        role: "MEMBER",
         trainerStatus: null,
+        owner: false,
         activeLinkCount: 0,
         createdAt: null,
-        links: [],
     }
-    const application: AdminApplication = {
-        applicationId: "app-1",
-        displayName: "곰트레이너",
-        introduction: "<img src=x onerror=alert(1)>",
-        status: "PENDING",
-        reasonCode: null,
-        submittedAt: null,
-        decidedAt: null,
-        accountId: null,
-        nickname: null,
-        maskedEmail: null,
-    }
+    const render = (owner: boolean, patch: Partial<AccountSummary> = {}) =>
+        renderToStaticMarkup(
+            createElement(AccountActions, { actor: { accountId: "actor-1", owner }, account: { ...account, ...patch }, onDecide: noop }),
+        )
 
-    it("offers nothing for the owner's account", () => {
-        expect(renderToStaticMarkup(createElement(AccountActions, { account, onDecide: noop }))).not.toContain("<button")
+    it("offers both roles to the owner", () => {
+        const html = render(true)
+        for (const label of ["트레이너로 변경", "관리자로 변경", "계정 정지"]) expect(html).toContain(label)
+        expect(render(true, { role: "ADMIN" })).toContain("일반 회원으로 변경")
     })
 
-    it("offers approval only while pending, and shows the introduction as text", () => {
-        const card = (patch: Partial<AdminApplication>) =>
-            renderToStaticMarkup(createElement(ApplicationCard, { application: { ...application, ...patch }, onDecide: noop }))
-        expect(card({})).toContain("곰트레이너 신청 승인")
-        expect(card({})).not.toContain("<img")
-        expect(card({ status: "APPROVED" })).not.toContain("<button")
-        expect(card({ status: "UNKNOWN" })).not.toContain("<button")
+    it("offers another admin the suspension only, and says who changes roles", () => {
+        for (const role of ["MEMBER", "TRAINER"] as const) {
+            expect(render(false, { role }).match(/<button/g)).toHaveLength(1)
+            expect(render(false, { role })).toContain("계정 정지")
+            expect(render(false, { role })).toContain("역할은 소유자만 바꿀 수 있어요.")
+        }
+        expect(render(false, { role: "ADMIN" })).not.toContain("<button")
+    })
+
+    it("offers nothing for the owner's account or an unconfirmed one", () => {
+        for (const isOwner of [true, false]) {
+            for (const owner of [true, null]) expect(render(isOwner, { role: "ADMIN", owner })).not.toContain("<button")
+        }
     })
 })

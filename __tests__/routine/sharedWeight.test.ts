@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { demoRoutineFinals } from "@/utils/demoMode"
+import { demoRoutineFinals } from "../fixtures/demoRoutine"
 import { finalRoutineToDraft } from "@/utils/routinePlay"
 import { buildSetsPayload, formatWeight, isBodyweightSet, targetActual } from "@/utils/workoutSets"
 

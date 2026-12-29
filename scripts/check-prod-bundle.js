@@ -15,9 +15,7 @@ const path = require("path")
 const BUILD_DIR = path.join(__dirname, "..", ".next")
 
 // Strings that must never appear in a production bundle.
-// Note: "테스트 모드 로그인" and "PORTFOLIO DEMO" are intentionally allowed in prod
-// when NEXT_PUBLIC_ENABLE_DEMO_LOGIN is not 'false' (demo deployment use case).
-const FORBIDDEN = ["/api/dev/logs", "/api/dev/"]
+const FORBIDDEN = ["/api/dev/logs", "/api/dev/", "테스트 모드 로그인", "PORTFOLIO DEMO", "포트폴리오 데모"]
 
 // MSW must not ship in a chunk the app can load. Kept specific: a bare "msw" substring
 // false-positives in minified code.

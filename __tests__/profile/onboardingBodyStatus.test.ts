@@ -7,7 +7,7 @@ import {
     togglePainArea,
     withTodayWeight,
 } from "@/app/onboarding/bodyStatus"
-import { buildDemoProfile, mergeProfileUpdate } from "@/utils/demoMode"
+import { buildDemoProfile, mergeProfileUpdate } from "../fixtures/demoProfile"
 import { PAIN_AREA_SLUGS } from "@/utils/displayLabels"
 
 const TODAY = "2026-11-17"

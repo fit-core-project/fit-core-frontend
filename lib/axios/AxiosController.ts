@@ -126,10 +126,11 @@ AxiosController.interceptors.request.use(
 
         if (config.method === "post" && isAiRequestUrl(config.url)) {
             const session = decodeSession(token)
-            if (isDemoMode() || session?.demo) throw new AiAccessError("approvalRequired")
+            if (isDemoMode() || session?.demo) throw new AiAccessError("paidUnavailable")
             if (!isTrainerEnabled()) throw new AiAccessError("paidUnavailable")
             if (!session || token !== useAuthStore.getState().token) throw new AiAccessError("paidUnavailable")
-            // Only the access query leaves the device before approval. Never reuse an earlier decision.
+            // The same check for every role. Only this query leaves the device before the server allows AI, and an
+            // earlier answer is never reused.
             const budget = await AxiosController.get<unknown>("/api/trainer/ai-budget/me", { signal: config.signal })
                 .catch((error: unknown) => {
                     if (isCanceledError(error)) throw error

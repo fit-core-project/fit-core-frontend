@@ -9,7 +9,7 @@ import type { BudgetFeature, MemberBudget } from "./contract"
 import { dayLabel, FEATURE_LABEL, isSupported, LOCK_COPY, MANUAL_GUIDE, memberLock, remainingLabel } from "./memberBudget"
 import { useBudget, type BudgetView } from "./useBudget"
 
-/** The member's remaining AI requests for today. Renders nothing while the feature flag is off. */
+/** The signed-in account's remaining AI requests for today, whatever its role. Renders nothing while the feature flag is off. */
 export function AiBudgetCard() {
     const { view, reload } = useBudget(loadMemberBudget)
     if (!isTrainerEnabled()) return null

@@ -1,5 +1,6 @@
-import ApplicationsPanel from "../_components/ApplicationsPanel"
+import { notFound } from "next/navigation"
 
-export default function AdminTrainerApplicationsPage() {
-    return <ApplicationsPanel />
+/** Retired: nobody applies for the trainer role any more. The owner gives it in the account detail. */
+export default function RetiredApplicationsPage() {
+    notFound()
 }

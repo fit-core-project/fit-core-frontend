@@ -42,7 +42,7 @@ const sections = [
         icon: ShieldCheck,
         points: [
             "통증 부위, DOMS, unavailable equipment에 걸리는 운동은 제외 또는 강도 조절 대상이에요.",
-            "set cap과 time budget으로 세트 수와 총 운동 시간을 데모 조건 안에 묶어요.",
+            "set cap과 time budget으로 세트 수와 총 운동 시간을 요청한 조건 안에 묶어요.",
             "무리한 볼륨보다 수행 가능한 루틴을 우선해요.",
         ],
     },
@@ -60,7 +60,7 @@ const sections = [
         icon: CheckCircle2,
         points: [
             "생성 후 Rule Critic이 후보 외 운동, 장비 위반, 세트 제한 초과를 다시 검사해요.",
-            "데모 성공 기준은 hard_violation_count=0이에요.",
+            "성공 기준은 hard_violation_count=0이에요.",
             "가드가 위험한 항목을 발견하면 보정하거나 fallback 경로로 넘겨요.",
         ],
     },
@@ -78,14 +78,14 @@ const sections = [
         icon: Gauge,
         points: [
             "latency, candidate count, fallback 여부, hard violation 수를 요약해 품질을 확인해요.",
-            "면접 데모에서는 fallback=false, hard_violation_count=0, 생성 성공 여부를 빠르게 설명해요.",
+            "fallback=false, hard_violation_count=0, 생성 성공 여부로 결과를 판단해요.",
             "raw prompt, raw output, API key, env dump는 노출하지 않아요.",
         ],
     },
 ]
 
 export default function PromptExplainPage() {
-    // Interview/demo explainer: dev only, like app/dev/ui.
+    // Design explainer: dev only, like app/dev/ui.
     if (process.env.NODE_ENV === "production") notFound()
 
     return (
@@ -105,7 +105,7 @@ export default function PromptExplainPage() {
                 <div className="flex flex-col gap-2">
                     <h1 className="text-title font-bold text-ink">AI 루틴 프롬프트는 이렇게 설계했어요</h1>
                     <p className="text-body-sm text-ink-2">
-                        실제 프롬프트 전문은 공개하지 않아요. 입력 맥락, 안전 가드, 출력 스키마, 평가 지표만 데모용으로
+                        실제 프롬프트 전문은 공개하지 않아요. 입력 맥락, 안전 가드, 출력 스키마, 평가 지표만
                         요약했어요.
                     </p>
                 </div>

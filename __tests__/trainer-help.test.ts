@@ -288,7 +288,10 @@ describe("flags and entry", () => {
         auth.token = null
         expect(html(createElement(HelpClient))).toContain('href="/login?next=%2Ftrainer%2Fhelp"')
         auth.token = tokenFor(TRAINER, { demo: true })
-        expect(html(createElement(HelpClient))).toContain("테스트 모드에서는 쓸 수 없어요")
+        const refused = html(createElement(HelpClient))
+        expect(refused).toContain("다시 로그인해 주세요")
+        expect(refused).toContain('href="/login?next=%2Ftrainer%2Fhelp"')
+        expect(refused).not.toContain("테스트 모드")
     })
 })
 
@@ -297,14 +300,17 @@ describe("role", () => {
         ["MEMBER", "NONE"],
         ["MEMBER", "APPROVED"],
         ["ADMIN", "NONE"],
-        ["TRAINER", "REVOKED"],
-        ["TRAINER", "PENDING"],
     ])("%s/%s sees no help and nothing else is requested", async (role, applicationStatus) => {
         server.me = () => ({ role, applicationStatus })
         const session = await open()
         expect(session.getState().access).toBe("denied")
         expect(http.get.mock.calls.map(([url]) => url)).toEqual(["/api/trainer/me"])
         expect(markup(session)).not.toMatch(/하늘|승인하기|질문/)
+    })
+
+    it.each(["NONE", "REVOKED"])("opens for a trainer whose role was given directly, with the old application state %s", async (applicationStatus) => {
+        server.me = () => ({ role: "TRAINER", applicationStatus })
+        expect((await open()).getState().access).toBe("ready")
     })
 
     it("closes everything when the role is lost while the screen is open", async () => {

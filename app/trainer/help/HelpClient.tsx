@@ -7,6 +7,7 @@ import { useAuthStore } from "@/store/authStore"
 import { isDemoMode } from "@/utils/demoMode"
 import { trainerErrorMessage } from "../errors"
 import { TRAINER_PATH } from "../flag"
+import { SignInAgain } from "../members/SignInAgain"
 import { decodeSession, readRequestAccountId, resolveGate, subscribeAccount } from "../session"
 import { GateMessage } from "../TrainerClient"
 import { GuideLibrary } from "./GuideLibrary"
@@ -45,6 +46,8 @@ export default function HelpClient() {
                         </ButtonLink>
                     }
                 />
+            ) : gate === "demo" ? (
+                <SignInAgain returnPath={HELP_PATH} />
             ) : (
                 <GateMessage gate={gate} />
             )}

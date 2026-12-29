@@ -2,7 +2,7 @@
 
 import { useCallback, useState, type FormEvent } from "react"
 import { Button, Surface, Tag, TextField } from "@/components/ui"
-import { useFocusTarget, useRemote } from "../_lib/accessSession"
+import { useAccess, useFocusTarget, useRemote } from "../_lib/accessSession"
 import { ACCOUNT_STATUSES, ROLES, type AccountSearch, type AccountSummary } from "../_lib/trainerAdminApi"
 import trainerAdminApi from "../_lib/trainerAdminClient"
 import {
@@ -29,6 +29,7 @@ const QUERY_TYPES: { value: AccountSearchDraft["queryType"]; label: string }[] =
 
 /** The search text and the opened account stay in component state: never in the URL, storage or a shared cache. */
 export default function AccountsPanel() {
+    const { access } = useAccess()
     const [draft, setDraft] = useState<AccountSearchDraft>(EMPTY_SEARCH)
     const [queryError, setQueryError] = useState<string>()
     const [search, setSearch] = useState<AccountSearch>({ page: 0 })
@@ -74,6 +75,12 @@ export default function AccountsPanel() {
 
     return (
         <div className="flex flex-col gap-6">
+            <p className="text-body-sm text-ink-2">
+                새로 가입한 계정은 모두 일반 회원이에요.{" "}
+                {access.owner
+                    ? "계정 상세에서 트레이너나 관리자로 바꾸거나 회원으로 되돌릴 수 있어요."
+                    : "역할은 소유자만 바꿀 수 있어요. 계정 상세에서 회원과 트레이너의 이용 상태와 정원을 관리하세요."}
+            </p>
             <Surface tone="sunken">
                 <form onSubmit={submit} noValidate aria-label="계정 검색" className="flex flex-col gap-4">
                     <div className="grid gap-4 sm:grid-cols-2">
@@ -156,6 +163,7 @@ export function AccountRow({ account, onOpen }: { account: AccountSummary; onOpe
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                     <Tag>{labelOf(ROLE_LABEL, account.role)}</Tag>
+                    {account.owner && <Tag>소유자</Tag>}
                     <Tag tone={account.status === "BANNED" ? "danger" : "neutral"}>계정 {labelOf(ACCOUNT_STATUS_LABEL, account.status)}</Tag>
                     {account.trainerStatus && <Tag>트레이너 {labelOf(TRAINER_STATUS_LABEL, account.trainerStatus)}</Tag>}
                     {account.activeLinkCount !== null && <Tag>활성 연결 {countLabel(account.activeLinkCount, "개")}</Tag>}

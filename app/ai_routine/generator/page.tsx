@@ -8,7 +8,6 @@ import { ArrowLeft, RefreshCw } from "lucide-react"
 import AnatomyModel from "@/app/components/AnatomyModel"
 import { RoutineFormState, WEIGHTED_EQUIPMENT, assembleRoutineRequest } from "@/utils/requestAssembler"
 import { isTrainerEnabled } from "@/app/trainer/flag"
-import { isDemoMode } from "@/utils/demoMode"
 import { getUserPreferences } from "@/services/userDataService"
 import { generateRoutine } from "@/services/aiRoutineService"
 import { GenerateState } from "@/types/state"
@@ -75,8 +74,7 @@ const normalizeTimeAvailable = (value: unknown): number => {
 export default function RoutineGenerator() {
     const router = useRouter()
     const budget = useAiBudget()
-    const metered = !isDemoMode()
-    const allowed = !metered || budget.canUse("ROUTINE")
+    const allowed = budget.canUse("ROUTINE")
     const [status, setStatus] = useState<GenerateState>("idle")
     const [isPrefsLoading, setIsPrefsLoading] = useState(true)
     const [isUsingDefaultEquipment, setIsUsingDefaultEquipment] = useState(false)
@@ -260,11 +258,10 @@ export default function RoutineGenerator() {
             setErrorKind(classifyGenerateError(err))
             setStatus("retryableFailed")
         } finally {
-            if (metered) budget.reload()
+            budget.reload()
         }
     }
 
-    const demo = isDemoMode()
     const hasTargets = formData.targetMuscles.length > 0
     const errorCopy = generateErrorCopy(errorKind)
 
@@ -287,12 +284,8 @@ export default function RoutineGenerator() {
 
             <div className="grid flex-1 content-start gap-6 py-5 min-[896px]:grid-cols-2 min-[896px]:gap-x-12">
                 <div className="flex min-w-0 flex-col gap-4">
-                    {metered && <AiBudgetStatus budget={budget} features={["ROUTINE"]} />}
-                    {demo ? (
-                        <Notice title="테스트 모드에서는 예시 루틴을 사용해요">
-                            고른 부위와 가까운 예시를 열어요. 통증, 장비, 시간과 메모는 반영되지 않아요.
-                        </Notice>
-                    ) : isPrefsLoading ? (
+                    <AiBudgetStatus budget={budget} features={["ROUTINE"]} />
+                    {isPrefsLoading ? (
                         <div aria-busy="true" className="flex flex-col gap-2">
                             <span className="sr-only">내 운동 설정을 불러오는 중이에요</span>
                             <Skeleton className="h-4 w-2/3" />
@@ -400,16 +393,14 @@ export default function RoutineGenerator() {
                         </div>
                     </Section>
 
-                    {!demo && (
-                        <TextAreaField
-                            label="AI 코치에게 남길 말"
-                            optional
-                            rows={4}
-                            value={formData.userNote}
-                            onChange={(e) => setFormData({ ...formData, userNote: e.target.value })}
-                            placeholder="예: 무릎이 안 좋으니 스쿼트는 빼 주세요."
-                        />
-                    )}
+                    <TextAreaField
+                        label="AI 코치에게 남길 말"
+                        optional
+                        rows={4}
+                        value={formData.userNote}
+                        onChange={(e) => setFormData({ ...formData, userNote: e.target.value })}
+                        placeholder="예: 무릎이 안 좋으니 스쿼트는 빼 주세요."
+                    />
 
                     <p className="text-caption text-ink-2">
                         루틴과 중량은 참고용 안내예요. 의학적 진단이나 치료를 대신하지 않아요. 운동 중 통증이나 이상이 느껴지면

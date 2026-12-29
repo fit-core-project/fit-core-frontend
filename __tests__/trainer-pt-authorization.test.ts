@@ -281,7 +281,7 @@ describe("route guard", () => {
     ])("does not even mount the page for %s", async (_name, start) => {
         start()
         await open()
-        expect(text()).toContain("테스트 모드에서는 쓸 수 없어요")
+        expect(text()).toContain("다시 로그인해 주세요")
         expect(text()).not.toContain("PROBE")
         await rerender(h(PtCalendarClient))
         expect(http.get).not.toHaveBeenCalled()
@@ -345,7 +345,7 @@ describe("a calendar in a hidden tab", () => {
         await tab("hidden")
         demo.on = true
         await tab("visible")
-        expect(text()).toContain("테스트 모드에서는 쓸 수 없어요")
+        expect(text()).toContain("다시 로그인해 주세요")
         expect(text()).not.toMatch(PRIVATE)
     })
 

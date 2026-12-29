@@ -48,7 +48,7 @@ export default function AuditPanel() {
                         <TextField
                             label="대상 계정 ID"
                             optional
-                            hint="계정 ID 전체를 입력하세요. 신청 승인과 거절도 신청한 계정 ID로 찾을 수 있어요."
+                            hint="계정 ID 전체를 입력하세요. 계정 상세에서 확인할 수 있어요."
                             value={draft.targetId}
                             error={targetError}
                             maxLength={64}

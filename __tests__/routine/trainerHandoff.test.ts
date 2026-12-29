@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { demoRoutineFinals } from "@/utils/demoMode"
+import { demoRoutineFinals } from "../fixtures/demoRoutine"
 import { draftInvalidReason } from "@/app/routine/draft/draftEditing"
 import { finalRoutineToDraft } from "@/utils/routinePlay"
 import { buildSetsPayload, formatWeight, isBodyweightSet } from "@/utils/workoutSets"

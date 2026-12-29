@@ -4,6 +4,7 @@ import "./globals.css"
 import Header from "@/app/components/Header"
 import AppShell from "@/app/components/AppShell"
 import AuthInitializer from "@/app/components/AuthInitializer"
+import AgreementGate from "@/components/AgreementGate"
 import { ProtectedContent } from "@/components/AuthProvider"
 import MainLayout from "@/app/components/MainLayout"
 import Providers from "@/components/Providers"
@@ -42,7 +43,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             <a href="#content" className="sr-only z-[100] bg-ground focus:not-sr-only focus:absolute focus:p-3">본문 바로가기</a>
             <Header />
             <AppShell>
-                <ProtectedContent>{children}</ProtectedContent>
+                <ProtectedContent>
+                    <AgreementGate>{children}</AgreementGate>
+                </ProtectedContent>
             </AppShell>
         </Providers>
     )

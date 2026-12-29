@@ -1,29 +1,39 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { jwtDecode } from "jwt-decode"
-import { buildDemoProfile, createDemoToken } from "@/utils/demoMode"
-import { isDemoLoginEnabled } from "@/utils/demoLoginFlag"
+import * as demoMode from "@/utils/demoMode"
+import { installLegacyDemoSession, removeSession } from "../fixtures/legacyDemoSession"
 
-afterEach(() => vi.unstubAllEnvs())
+afterEach(() => {
+    vi.unstubAllEnvs()
+    removeSession()
+})
 
-describe("demo accounts", () => {
-    it.each(["", "false", "true"])("never grants privileges, even with the old flag %s", (flag) => {
-        vi.stubEnv("NEXT_PUBLIC_DEMO_ADMIN", flag)
-        expect(jwtDecode(createDemoToken())).toMatchObject({ auth: "ROLE_USER", demo: true })
-        expect(buildDemoProfile().roles).toEqual(["ROLE_USER"])
+describe("the removed demo", () => {
+    it.each(["true", "false", ""])("cannot be switched back on with the old login flag %j", (flag) => {
+        for (const env of ["production", "development"] as const) {
+            vi.stubEnv("NEXT_PUBLIC_ENABLE_DEMO_LOGIN", flag)
+            vi.stubEnv("NODE_ENV", env)
+            expect(demoMode).not.toHaveProperty("seedDemoSession")
+            expect(demoMode).not.toHaveProperty("createDemoToken")
+        }
+    })
+
+    it("offers only detection and cleanup", () => {
+        expect(Object.keys(demoMode).sort()).toEqual(["DEMO_MODE_STORAGE_KEY", "clearDemoSession", "isDemoMode"])
     })
 })
 
-describe("demo login flag", () => {
-    it.each([
-        ["true", "production", true],
-        ["false", "development", false],
-        [undefined, "production", false],
-        ["", "production", false],
-        [undefined, "development", true],
-        [undefined, "test", true],
-    ] as const)("flag=%s env=%s -> %s", (flag, nodeEnv, expected) => {
-        // An explicit undefined argument falls back to the deploy environment.
-        vi.stubEnv("NEXT_PUBLIC_ENABLE_DEMO_LOGIN", flag)
-        expect(isDemoLoginEnabled(flag, nodeEnv)).toBe(expected)
+describe("a session left over from the old demo", () => {
+    it("is recognised, and wiped completely by the logout cleanup", () => {
+        const { store } = installLegacyDemoSession()
+        store.set("fitcore_active_routine", "{}")
+        store.set("fitcore_theme", "dark")
+        expect(demoMode.isDemoMode()).toBe(true)
+        demoMode.clearDemoSession()
+        expect(demoMode.isDemoMode()).toBe(false)
+        expect([...store.keys()]).toEqual(["fitcore_theme"])
+    })
+
+    it("is not assumed on the server", () => {
+        expect(demoMode.isDemoMode()).toBe(false)
     })
 })

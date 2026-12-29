@@ -9,6 +9,7 @@ import SchedulePanel from "@/app/coaching/SchedulePanel"
 import { noticeLabel, parseThreadHash, timeLabel } from "@/app/coaching/coachingLogic"
 import type { CoachingNotice, CoachingRole, TrainerLink } from "@/app/coaching/coachingTypes"
 import { useCoachingResource } from "@/app/coaching/useCoachingResource"
+import { SignInAgain } from "@/app/trainer/members/SignInAgain"
 import { Button, ButtonLink, EmptyState, Notice, Section, Skeleton, Tag, ToggleChip } from "@/components/ui"
 import { buildLoginUrl } from "@/lib/axios/authRedirect"
 import { useAuthStore } from "@/store/authStore"
@@ -40,7 +41,7 @@ export default function CoachingHome() {
                     action={<ButtonLink href={buildLoginUrl("/coaching")} variant="primary">로그인하기</ButtonLink>}
                 />
             ) : isDemoMode() ? (
-                <Notice title="테스트 모드에서는 쓸 수 없어요">코칭은 실제 계정끼리 연결한 뒤 사용할 수 있어요.</Notice>
+                <SignInAgain returnPath="/coaching" />
             ) : (
                 // Remounting on a new token drops the previous account's content.
                 <CoachingContent key={token} />

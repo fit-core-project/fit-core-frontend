@@ -3,8 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ArrowLeft } from "lucide-react"
 import { Button, Notice, Section, Surface } from "@/components/ui"
-import { shownAccount, useFocusTarget, useRemote } from "../_lib/accessSession"
-import { toTrainerAdminError, type AccountLink, type AccountSummary, type ActionResult } from "../_lib/trainerAdminApi"
+import { decodeSession } from "@/app/trainer/session"
+import { useAuthStore } from "@/store/authStore"
+import { shownAccount, useAccess, useFocusTarget, useRemote } from "../_lib/accessSession"
+import { changeRoleAs } from "../_lib/roleChange"
+import { TrainerAdminError, toTrainerAdminError, type AccountLink, type AccountSummary, type ActionResult } from "../_lib/trainerAdminApi"
 import trainerAdminApi from "../_lib/trainerAdminClient"
 import {
     ACCOUNT_STATUS_LABEL,
@@ -14,12 +17,15 @@ import {
     TRAINER_STATUS_LABEL,
     UNCONFIRMED,
     accountName,
+    actionsNote,
     availableActions,
     canEditCapacity,
     countLabel,
     formatDateTime,
+    isRoleAction,
     labelOf,
-    type AccountAction,
+    type Actor,
+    type DecisionKind,
 } from "../_lib/trainerAdminModel"
 import AuditLogList from "./AuditLogList"
 import CapacitySection from "./CapacitySection"
@@ -35,6 +41,10 @@ type AccountDetailProps = {
 
 export default function AccountDetail({ summary, onBack }: AccountDetailProps) {
     const { accountId } = summary
+    /** The login that opened this screen. A role change is sent only while requests still run as it. */
+    const token = useAuthStore((state) => state.token)
+    const { access } = useAccess()
+    const actor: Actor = { accountId: decodeSession(token)?.accountId ?? null, owner: access.owner }
     const load = useCallback((signal: AbortSignal) => trainerAdminApi.getAccount(accountId, signal), [accountId])
     const { remote, reload } = useRemote(load)
     /** Stands in for the detail endpoint. Null after a decision whose result is unclear, so nothing stale is acted on. */
@@ -54,26 +64,37 @@ export default function AccountDetail({ summary, onBack }: AccountDetailProps) {
         focusOutcome()
     })
 
-    const send = (kind: AccountAction, { reasonCode, restoreTrainer }: DecisionInput): Promise<ActionResult> => {
-        if (kind === "suspend") return trainerAdminApi.suspendAccount(accountId, reasonCode)
-        if (kind === "restore") return trainerAdminApi.restoreAccount(accountId, reasonCode, restoreTrainer)
-        return trainerAdminApi.revokeTrainer(accountId, reasonCode)
+    const send = async (
+        account: AccountSummary,
+        kind: DecisionKind,
+        { reasonCode, restoreTrainer }: DecisionInput,
+    ): Promise<ActionResult> => {
+        if (isRoleAction(kind)) {
+            await changeRoleAs(actor, account, kind)
+            // 204 describes no account, so nothing is shown as confirmed until the detail has loaded again.
+            return { changed: true }
+        }
+        if (!reasonCode) throw new TrainerAdminError("invalid")
+        return kind === "suspend"
+            ? trainerAdminApi.suspendAccount(accountId, reasonCode)
+            : trainerAdminApi.restoreAccount(accountId, reasonCode, restoreTrainer)
     }
 
-    const decide = (account: AccountSummary, kind: AccountAction) =>
+    const decide = (account: AccountSummary, kind: DecisionKind) =>
         ask({
             kind,
             targetLabel: `${accountName(account)} (${account.maskedEmail ?? "이메일 비공개"})`,
+            currentRole: account.role,
             offerTrainerRestore: kind === "restore" && account.trainerStatus === "SUSPENDED",
             submit: async (input) => {
                 try {
-                    const result = await send(kind, input)
+                    const result = await send(account, kind, input)
                     // The decision ended links, so an earlier count no longer holds.
                     setConfirmed(result.account ? { ...account, ...result.account, activeLinkCount: null } : null)
                     return result
                 } catch (cause) {
                     const { kind: failure } = toTrainerAdminError(cause)
-                    if (failure !== "invalid" && failure !== "rate-limited") setConfirmed(null)
+                    if (failure !== "rate-limited" && (failure !== "invalid" || isRoleAction(kind))) setConfirmed(null)
                     throw cause
                 }
             },
@@ -103,7 +124,7 @@ export default function AccountDetail({ summary, onBack }: AccountDetailProps) {
                 <>
                     <Surface className="flex flex-col gap-5">
                         <AccountFacts account={shown.account} />
-                        <AccountActions account={shown.account} onDecide={(kind) => decide(shown.account, kind)} />
+                        <AccountActions actor={actor} account={shown.account} onDecide={(kind) => decide(shown.account, kind)} />
                     </Surface>
 
                     {shown.account.role === "TRAINER" && (
@@ -145,7 +166,7 @@ export function AccountFacts({ account }: { account: AccountSummary }) {
                 ["닉네임", accountName(account)],
                 ["이메일", account.maskedEmail ?? "비공개"],
                 ["계정 상태", labelOf(ACCOUNT_STATUS_LABEL, account.status)],
-                ["역할", labelOf(ROLE_LABEL, account.role)],
+                ["역할", `${labelOf(ROLE_LABEL, account.role)}${account.owner ? " (소유자)" : ""}`],
                 ["트레이너 자격", labelOf(TRAINER_STATUS_LABEL, account.trainerStatus)],
                 ...(account.activeLinkCount === null
                     ? []
@@ -157,30 +178,41 @@ export function AccountFacts({ account }: { account: AccountSummary }) {
     )
 }
 
-export function AccountActions({ account, onDecide }: { account: AccountSummary; onDecide: (kind: AccountAction) => void }) {
-    const actions = availableActions(account)
-    if (actions.length === 0) {
-        return (
-            <p className="text-body-sm text-ink-2">
-                {account.role === "ADMIN" ? "관리자 계정은 이 화면에서 바꿀 수 없어요." : "지금 상태에서는 할 수 있는 작업이 없어요."}
-            </p>
-        )
-    }
+type AccountActionsProps = {
+    actor: Actor
+    account: AccountSummary
+    onDecide: (kind: DecisionKind) => void
+}
+
+export function AccountActions({ actor, account, onDecide }: AccountActionsProps) {
+    const actions = availableActions(actor, account)
+    const note = actionsNote(actor, account)
     return (
-        <div className="flex flex-wrap gap-2">
-            {actions.map((kind) => (
-                <Button key={kind} variant={DECISION[kind].danger ? "danger-ghost" : "secondary"} onClick={() => onDecide(kind)}>
-                    {ACTION_LABEL[kind]}
-                </Button>
-            ))}
+        <div className="flex flex-col gap-2">
+            {actions.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                    {actions.map((kind) => (
+                        <Button
+                            key={kind}
+                            variant={kind === "grant" ? "primary" : DECISION[kind].danger ? "danger-ghost" : "secondary"}
+                            onClick={() => onDecide(kind)}
+                        >
+                            {ACTION_LABEL[kind]}
+                        </Button>
+                    ))}
+                </div>
+            )}
+            {note && <p className="text-body-sm text-ink-2">{note}</p>}
         </div>
     )
 }
 
-const ACTION_LABEL: Record<AccountAction, string> = {
+const ACTION_LABEL: Record<DecisionKind, string> = {
+    grant: "트레이너로 변경",
+    grantAdmin: "관리자로 변경",
+    demote: "일반 회원으로 변경",
     suspend: "계정 정지",
     restore: "계정 복구",
-    revoke: "트레이너 자격 취소",
 }
 
 function LinkList({ links }: { links: AccountLink[] }) {

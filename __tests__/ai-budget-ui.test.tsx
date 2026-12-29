@@ -6,9 +6,10 @@ import { AdminEntryView, AiBudgetAdminEntry } from "@/app/admin/ai-budget/AiBudg
 import AdminAiBudgetPage from "@/app/admin/ai-budget/page"
 import { AiBudgetCard, MemberBudgetView } from "@/app/ai-budget/AiBudgetCard"
 import { AiBudgetStatus, useAiBudget } from "@/app/ai-budget/AiBudgetStatus"
+import { loadMemberBudget } from "@/app/ai-budget/budgetApi"
 import { parseAdminBudget, parseMemberBudget, type BudgetFeature } from "@/app/ai-budget/contract"
 import AiBudgetPage from "@/app/ai-budget/page"
-import type { BudgetView } from "@/app/ai-budget/useBudget"
+import { resolveView, type BudgetView } from "@/app/ai-budget/useBudget"
 import AxiosController from "@/lib/axios/AxiosController"
 import { adminAnswer, memberAnswer, NOW, pool } from "./ai-budget-fixtures"
 
@@ -89,12 +90,12 @@ describe("paid screens", () => {
         expect(markup).toContain('href="/nutrition"')
     })
 
-    it("stay locked in demo mode, and say so only where the demo has no built-in answer", () => {
+    it.each<BudgetFeature>(["ROUTINE", "DIET", "WORKOUT", "SUPPLEMENT"])("stay locked for a leftover demo session: %s", (feature) => {
         auth.token = token({ sub: "demo@example.invalid", demo: true })
-        expect(html(<Screen features={["DIET"]} />)).toBe('<button disabled="">보내기</button>')
-        const routine = html(<Screen features={["ROUTINE"]} />)
-        expect(routine).toContain("테스트 모드에서는 쓸 수 없어요: AI 루틴 만들기")
-        expect(routine).toContain('<button disabled="">')
+        const markup = html(<Screen features={[feature]} />)
+        expect(markup).toContain("실제 계정으로 로그인해 주세요")
+        expect(markup).toContain('<button disabled="">')
+        expect(markup).not.toMatch(/테스트 모드|데모|예시/)
     })
 
     it("show what is left, and name what ran out", () => {
@@ -113,6 +114,14 @@ describe("paid screens", () => {
         expect(paused).not.toMatch(/BUDGET_STOP|9회/)
     })
 
+    it("never send anyone to a trainer for AI, connected or not", () => {
+        const unconnected = status(ready(parseMemberBudget(memberAnswer({ approved: false }))))
+        expect(unconnected).toContain("식단 분석 9회")
+        const refused = status(ready(parseMemberBudget(memberAnswer({ approved: false, blockReason: "AI_APPROVAL_REQUIRED" }))))
+        expect(refused).toContain("지금은 AI를 쓸 수 없어요")
+        for (const markup of [unconnected, refused]) expect(markup).not.toMatch(/승인|트레이너|회원|\/trainer/)
+    })
+
     it("offer a retry after a failure", () => {
         const failed = status({ status: "failed", error: "unavailable" })
         expect(failed).toContain('role="alert"')
@@ -121,8 +130,36 @@ describe("paid screens", () => {
     })
 })
 
-describe("member overview", () => {
+describe("own allowance", () => {
     const view = (patch: object = {}) => html(<MemberBudgetView view={ready(parseMemberBudget(memberAnswer(patch)))} />)
+
+    it.each([
+        ["MEMBER", "NONE"],
+        ["TRAINER", "APPROVED"],
+        ["ADMIN", "NONE"],
+    ])("opens at /ai-budget for a real %s account", async (role, applicationStatus) => {
+        const accountId = "a@example.invalid"
+        const stored = JSON.stringify({ state: { token: token({ sub: accountId, auth: "ROLE_USER" }) } })
+        vi.stubGlobal("window", { localStorage: { getItem: () => stored } })
+        vi.mocked(AxiosController.get).mockImplementation(async (url: string) =>
+            url === "/api/trainer/me" ? { role, applicationStatus } : memberAnswer({ approved: false }),
+        )
+        try {
+            const budget = await loadMemberBudget(accountId, new AbortController().signal)
+            const markup = html(<MemberBudgetView view={resolveView(true, "ready", { error: null, budget, checkedAt: NOW })} />)
+            expect(markup).toContain("3회 남음")
+            expect(markup).not.toMatch(/이 계정으로는 볼 수 없어요|승인|트레이너/)
+        } finally {
+            vi.unstubAllGlobals()
+            vi.mocked(AxiosController.get).mockReset()
+        }
+    })
+
+    it("does not present the page as part of the trainer connection", () => {
+        const page = html(<AiBudgetPage />)
+        expect(page).toContain('href="/my"')
+        expect(page).not.toMatch(/트레이너|승인|href="\/trainer/)
+    })
 
     it("shows daily requests, never money", () => {
         const markup = view()
@@ -131,7 +168,7 @@ describe("member overview", () => {
     })
 
     it.each([
-        [{ approved: false }, "승인을 받으면 AI를 쓸 수 있어요"],
+        [{ blockReason: "AI_RATE_LIMIT" }, "오늘의 AI 한도에 도달했어요"],
         [{ enabled: false }, "지금은 AI를 쓸 수 없어요"],
     ])("locks the counts for %j and keeps manual recording", (patch, title) => {
         const markup = view(patch)
@@ -141,7 +178,7 @@ describe("member overview", () => {
         expect(markup).toContain('href="/nutrition"')
     })
 
-    it("keeps manual recording when the check fails, and shows nothing to another role", () => {
+    it("keeps manual recording when the check fails, and shows no counts without an answer", () => {
         expect(html(<MemberBudgetView view={{ status: "failed", error: "notFound" }} />)).toContain('href="/workout"')
         const other = html(<MemberBudgetView view={{ status: "wrongRole" }} />)
         expect(other).toContain("이 계정으로는 볼 수 없어요")

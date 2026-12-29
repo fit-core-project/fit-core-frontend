@@ -216,7 +216,7 @@ describe("off by default", () => {
         ["TRAINER", "APPROVED", ["TRAINER_PT"], ["/pt-calendar"]],
         ["TRAINER", "APPROVED", ["TRAINER_HELP"], ["/trainer/help"]],
         ["TRAINER", "APPROVED", [], []],
-        ["TRAINER", "REVOKED", ["TRAINER_PT", "TRAINER_HELP"], ["/pt-calendar"]],
+        ["TRAINER", "NONE", ["TRAINER_PT", "TRAINER_HELP"], ["/pt-calendar", "/trainer/help"]],
         ["MEMBER", "NONE", ["TRAINER_PT", "TRAINER_HELP"], ["/pt-calendar"]],
         ["ADMIN", "NONE", ["TRAINER_PT", "TRAINER_HELP"], []],
     ])("links %s/%s with %j to %j", async (role, applicationStatus, flags, expected) => {

@@ -1,7 +1,6 @@
 import React, { useRef, useState } from "react"
 import { BodyComposition } from "@/types/project"
 import { useSettingsStore } from "@/store/settingsStore"
-import { isDemoMode } from "@/utils/demoMode"
 import ReportPhoto from "./ReportPhoto"
 import { duplicateMeasurement } from "./bodyCompositionList"
 import { NUMERIC_RANGES, validateNumericRange, toDisplayBound } from "@/utils/numericValidation"
@@ -31,7 +30,7 @@ type props = {
 
 export const BodyCompositionEditPage = ({ onCancel, onSave, initialValue, records, editingIndex }: props) => {
     const { weightUnit } = useSettingsStore()
-    const scoreEnabled = isDemoMode() || process.env.NEXT_PUBLIC_INBODY_SCORE_ENABLED === "true"
+    const scoreEnabled = process.env.NEXT_PUBLIC_INBODY_SCORE_ENABLED === "true"
     const [initialDisplay] = useState<Partial<BodyComposition>>(() =>
         initialValue ? toDisplayValues(initialValue, weightUnit) : { measuredAt: getKstTodayDateString() }
     )

@@ -1,6 +1,7 @@
 "use client"
 
 import { Fragment, useEffect, type ReactNode } from "react"
+import { SignInAgain } from "@/app/trainer/members/SignInAgain"
 import { ButtonLink, EmptyState, Skeleton } from "@/components/ui"
 import { buildLoginUrl } from "@/lib/axios/authRedirect"
 import { useAuthStore } from "@/store/authStore"
@@ -38,6 +39,6 @@ export default function SignedInOnly({ returnPath, children }: { returnPath: str
             />
         )
     }
-    if (isDemoMode()) return <EmptyState title="테스트 모드에서는 쓸 수 없어요" body="실제 계정으로 로그인해 주세요." />
+    if (isDemoMode()) return <SignInAgain returnPath={returnPath} />
     return <Fragment key={token}>{children}</Fragment>
 }
