@@ -206,7 +206,7 @@ export function openPersonaSession({ owner, persona, onClosed, onWrite, send = s
         close: () => ended.abort(),
         confirm,
         call,
-        getBudget: () => read(PATHS.budget, parsePersonaBudget),
+        getBudget: () => read(PATHS.budget, (data) => parsePersonaBudget(data, persona)),
         /** Call only from a button press: it reaches the real AI, counts for this persona and costs real money. */
         parseDiet: (text, signal) => call("POST", PATHS.parseDiet, parseDietAnswer, { body: { text }, signal, ai: true }),
         revokeLink: (linkId) => call("DELETE", PATHS.link(linkId), nothing),

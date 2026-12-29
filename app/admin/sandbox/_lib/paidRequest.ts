@@ -46,7 +46,7 @@ async function requirePaidAccess({ path, token, persona, signal }: SandboxReques
     ).catch((cause: unknown) => {
         throw isUnanswered(cause) ? new AiAccessError("paidUnavailable") : cause
     })
-    requireAllowance(path, budget, parsePersonaBudget)
+    requireAllowance(path, budget, (data) => parsePersonaBudget(data, persona))
 }
 
 /**

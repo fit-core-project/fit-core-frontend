@@ -17,7 +17,7 @@ import { parsePersonaBudget, PATHS } from "../_lib/sandboxContract"
 import type { PersonaSession } from "../_lib/sandboxSession"
 import { isRoutineId, ROUTINE_PATHS } from "./allow"
 
-export type Session = Pick<PersonaSession, "id" | "call">
+export type Session = Pick<PersonaSession, "id" | "call"> & Partial<Pick<PersonaSession, "persona">>
 
 export interface SavedRoutine {
     finalId: string
@@ -118,7 +118,7 @@ function parsePage(data: unknown): SavedRoutines {
     return { items: list(d.content, "content").map(parseSaved), hasMore: d.last === false }
 }
 
-export const loadBudget = (session: Session): Promise<MemberBudget> => session.call("GET", PATHS.budget, parsePersonaBudget)
+export const loadBudget = (session: Session): Promise<MemberBudget> => session.call("GET", PATHS.budget, (value) => parsePersonaBudget(value, session.persona))
 
 /** Reads the first `pages` pages again each time, so nothing on screen is older than the last answer. */
 export async function loadSaved(session: Session, pages: number): Promise<SavedRoutines> {
@@ -150,7 +150,7 @@ export async function generateDraft(
     signal: AbortSignal,
     onSend: () => void,
 ): Promise<RoutineDraft> {
-    requireAllowance(ROUTINE_PATHS.generate, await session.call("GET", PATHS.budget, (data) => data, { signal }), parsePersonaBudget)
+    requireAllowance(ROUTINE_PATHS.generate, await session.call("GET", PATHS.budget, (data) => data, { signal }), (value) => parsePersonaBudget(value, session.persona))
     signal.throwIfAborted()
     onSend()
     const draft = await session.call("POST", ROUTINE_PATHS.generate, parseDraft, { body: request, signal, ai: true })

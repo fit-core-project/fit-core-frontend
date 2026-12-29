@@ -1,3 +1,4 @@
+import { parsePersonaBudget, PERSONAS } from "@/app/admin/sandbox/_lib/sandboxContract"
 import { describe, expect, it } from "vitest"
 import { formatUsd, percentLevel, summarize } from "@/app/admin/ai-budget/adminBudget"
 import { parseAdminBudget, parseMemberBudget } from "@/app/ai-budget/contract"
@@ -93,6 +94,33 @@ describe("whose counts they are", () => {
     const PAID = ["ROUTINE", "DIET", "WORKOUT", "SUPPLEMENT"] as const
     const master = (patch: object = {}) => parseMemberBudget(masterAnswer(patch))
     const row = (used: number, remaining: number) => ({ limits: [{ feature: "ROUTINE", limit: 5, used, remaining }] })
+
+    it("supports all ten isolated members without extending the exemption to a real or legacy account", () => {
+        const input = sandboxAnswer({ quotaScope: "SANDBOX_MEMBER", unlimited: true, ...row(19, 5) })
+        for (const key of PERSONAS) {
+            if (key === "TRAINER") continue
+            const member = parsePersonaBudget(input, key)
+            expect(canUse(member, ["ROUTINE"])).toBe(true)
+            expect(remainingLabel(member, "ROUTINE")).toBe("무제한")
+            expect(canUse({ ...member, enabled: false }, ["ROUTINE"])).toBe(false)
+        }
+        expect(() => parsePersonaBudget(input, "TRAINER")).toThrow()
+        expect(() => parsePersonaBudget(input)).toThrow()
+        for (const quotaScope of ["SANDBOX", "ACCOUNT"]) {
+            expect(parseMemberBudget({ ...input, ...row(5, 0), quotaScope }).unlimited).toBe(false)
+        }
+    })
+
+    it("only exempts the sandbox trainer when the server explicitly grants it", () => {
+        const input = sandboxAnswer({ quotaScope: "SANDBOX_TRAINER", unlimited: true, ...row(16, 5) })
+        const trainer = parsePersonaBudget(input, "TRAINER")
+        expect(canUse(trainer, ["ROUTINE"])).toBe(true)
+        expect(remainingLabel(trainer, "ROUTINE")).toBe("무제한")
+        expect(canUse({ ...trainer, blockReason: "AI_RATE_LIMIT" }, ["ROUTINE"])).toBe(false)
+        expect(() => parsePersonaBudget(input, "MEMBER_1")).toThrow()
+        expect(() => parsePersonaBudget(input)).toThrow()
+        expect(parseMemberBudget({ ...input, ...row(5, 0), unlimited: false }).unlimited).toBe(false)
+    })
 
     it("reads the contract's example, where 5 used of 5 leave 5", () => {
         expect(master(row(5, 5))).toMatchObject({ unlimited: true, quotaScope: "MASTER", limits: [{ limit: 5, used: 5, remaining: 5 }] })

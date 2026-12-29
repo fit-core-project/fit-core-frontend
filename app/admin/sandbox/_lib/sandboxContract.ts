@@ -97,11 +97,12 @@ function count(value: unknown, min: number, field: string): number {
 const amount = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null)
 
 /**
- * A persona has its own standard daily counts. Any other answer, the owner's unlimited one included, is not about the
+ * An exemption must belong to the current isolated role. Any other answer, the owner's unlimited one included, is not about the
  * persona and unlocks nothing.
  */
-export function parsePersonaBudget(data: unknown): MemberBudget {
+export function parsePersonaBudget(data: unknown, persona?: Persona): MemberBudget {
     const budget = parseMemberBudget(data)
+    if (persona && budget.quotaScope === `SANDBOX_${personaRole(persona)}` && budget.unlimited) return budget
     if (budget.quotaScope !== "SANDBOX") throw new ContractError("sandbox quotaScope")
     return budget
 }

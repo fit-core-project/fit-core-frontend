@@ -75,7 +75,7 @@ export function AiSection({ session, visit }: { session: PersonaSession; visit: 
 
     return (
         <div className="page-stack">
-            <Section title={`${label}의 오늘 남은 AI 횟수`} action={<RefreshButton resource={budget} label="AI 횟수" />}>
+            <Section title={budget.data?.unlimited ? `${label}의 오늘 쓴 AI 횟수` : `${label}의 오늘 남은 AI 횟수`} action={<RefreshButton resource={budget} label="AI 횟수" />}>
                 <ResourceView resource={budget} errorTitle="AI 횟수를 확인하지 못했어요">
                     {(data) => {
                         if (budget.error) return null
@@ -90,7 +90,7 @@ export function AiSection({ session, visit }: { session: PersonaSession; visit: 
                                                 <span className="min-w-0">
                                                     <span className="block font-bold text-ink">{FEATURE_LABEL[feature]}</span>
                                                     <span className="text-ink-2">
-                                                        하루 {limit}회 중 {used}회 사용
+                                                        {data.unlimited ? `오늘 ${used}회 사용` : `하루 ${limit}회 중 ${used}회 사용`}
                                                     </span>
                                                 </span>
                                                 <span className="shrink-0 font-bold text-ink">{remainingLabel(data, feature)}</span>
@@ -99,7 +99,7 @@ export function AiSection({ session, visit }: { session: PersonaSession; visit: 
                                     </ul>
                                 </Surface>
                                 <p className="text-body-sm text-ink-2">
-                                    {dayLabel(data.dayKst)} 기준, {label}의 실제 횟수예요. 하루 횟수는 역할마다 따로 세고, 초기화해도 늘지 않아요. 실제 선불 공용
+                                    {dayLabel(data.dayKst)} 기준, {label}의 실제 횟수예요. {data.unlimited ? "개인 횟수 제한은 없어요." : "하루 횟수는 역할마다 따로 세고, 초기화해도 늘지 않아요."} 실제 선불 공용
                                     예산은 모두 함께 써요.
                                 </p>
                             </>
@@ -121,7 +121,7 @@ export function AiSection({ session, visit }: { session: PersonaSession; visit: 
                             onChange={(event) => setText(event.target.value)}
                         />
                         <p className="text-body-sm text-ink">
-                            누르면 실제 AI에 보내고, {label}의 하루 횟수와 실제 선불 공용 예산을 써요.{" "}
+                            누르면 실제 AI에 보내고, 실제 선불 공용 예산을 써요.{" "}
                             {member ? "분석만으로는 저장되지 않아요. 결과를 확인한 뒤 직접 저장해요." : "이 화면에서는 결과를 저장하지 않아요."}
                         </p>
                         {book.unsure && <p className="text-body-sm text-ink">앞서 보낸 식단이 저장됐는지 아래에서 확인하면 다시 분석할 수 있어요.</p>}
