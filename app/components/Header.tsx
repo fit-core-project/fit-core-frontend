@@ -8,7 +8,7 @@ import Wordmark from "./Wordmark"
 import BottomNav from "./BottomNav"
 import { User } from "lucide-react"
 import { useAuthStore } from "@/store/authStore"
-import { isTrainerEnabled } from "@/app/trainer/flag"
+import { isSandboxPath, isTrainerEnabled } from "@/app/trainer/flag"
 import AiStatusIndicator from "@/components/AiStatusIndicator"
 
 function shouldHideHeader(pathname: string): boolean {
@@ -19,7 +19,9 @@ function shouldHideHeader(pathname: string): boolean {
         pathname.startsWith("/ai_supplement") ||
         pathname.startsWith("/routine") ||
         pathname.startsWith("/oauth2") ||
-        pathname.startsWith("/onboarding")
+        pathname.startsWith("/onboarding") ||
+        // Its links and AI status belong to the real account.
+        isSandboxPath(pathname)
     )
 }
 

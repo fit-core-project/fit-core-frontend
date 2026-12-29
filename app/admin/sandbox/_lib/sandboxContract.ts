@@ -1,0 +1,185 @@
+/**
+ * The only file that knows the sandbox endpoints, the header and the answer shapes ("Owner role sandbox: backend
+ * contract"). A contract change should stay in here.
+ *
+ * - The JWT never changes: the header alone decides who a request acts as, and no header means the real owner.
+ * - An applied header is echoed on the response (checked in sandboxTransport.ts). The echo comes after a write has
+ *   happened, so before a write GET /api/trainer/me has to answer as the persona too (see isPersonaAnswer).
+ */
+import { ContractError, NEUTRAL_ALIAS, utcInstant } from "@/app/trainer/contract"
+import type { Capacity, Membership, MembershipStatus, ParticipationCode } from "@/app/trainer/members/membersApi"
+import { permits as permitsPt } from "../pt/allow"
+import { permits as permitsRoutines } from "../routines/allow"
+
+export const SANDBOX_HEADER = "X-FitCore-Sandbox"
+
+export const PERSONAS = ["TRAINER", "MEMBER_1", "MEMBER_2"] as const
+export type Persona = (typeof PERSONAS)[number]
+
+export const PERSONA_LABEL: Record<Persona, string> = { TRAINER: "트레이너", MEMBER_1: "회원 1", MEMBER_2: "회원 2" }
+
+export const personaRole = (persona: Persona): "TRAINER" | "MEMBER" => (persona === "TRAINER" ? "TRAINER" : "MEMBER")
+
+export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
+
+/** Sent as the owner, without the header. `reset` goes out only after the owner ticked the confirmation. */
+export const CONTROL = {
+    status: { method: "GET", path: "/api/v1/admin/sandbox" },
+    prepare: { method: "POST", path: "/api/v1/admin/sandbox" },
+    reset: { method: "POST", path: "/api/v1/admin/sandbox/reset", body: { confirmed: true } },
+} as const satisfies Record<string, { method: Method; path: string; body?: unknown }>
+
+/** Existing endpoints, sent with the header. */
+export const PATHS = {
+    me: "/api/trainer/me",
+    budget: "/api/trainer/ai-budget/me",
+    parseDiet: "/api/ai/parse-diet",
+    link: (linkId: string) => `/api/trainer/links/${linkId}`,
+    members: "/api/trainer/members",
+    capacity: "/api/trainer/members/capacity",
+    code: "/api/trainer/members/code",
+    decision: (applicationId: string, decision: "approve" | "reject") => `/api/trainer/members/${applicationId}/${decision}`,
+    applications: "/api/trainer/members/applications",
+    application: (applicationId: string) => `/api/trainer/members/applications/${applicationId}`,
+}
+
+type Route = readonly [Method, string]
+
+const COMMON: Route[] = [
+    ["GET", PATHS.me],
+    ["GET", PATHS.budget],
+    ["POST", PATHS.parseDiet],
+    ["DELETE", PATHS.link(":id")],
+]
+
+const ALLOWED: Record<ReturnType<typeof personaRole>, Route[]> = {
+    TRAINER: [
+        ...COMMON,
+        ["GET", PATHS.members],
+        ["GET", PATHS.capacity],
+        ["POST", PATHS.code],
+        ["DELETE", PATHS.code],
+        ["POST", PATHS.decision(":id", "approve")],
+        ["POST", PATHS.decision(":id", "reject")],
+    ],
+    MEMBER: [...COMMON, ["GET", PATHS.applications], ["POST", PATHS.applications], ["DELETE", PATHS.application(":id")]],
+}
+
+/** Whole-path match, so an id cannot add a segment, a query or another host. The PT and routine screens list their own. */
+export function isAllowed(persona: Persona, method: Method, path: string): boolean {
+    const own = ALLOWED[personaRole(persona)].some(
+        ([allowed, pattern]) => allowed === method && new RegExp(`^${pattern.replace(":id", "[A-Za-z0-9_-]{1,64}")}$`).test(path),
+    )
+    return own || permitsPt(method, path, persona) || permitsRoutines(method, path, persona)
+}
+
+function record(value: unknown, field: string): Record<string, unknown> {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) throw new ContractError(`sandbox ${field}`)
+    return value as Record<string, unknown>
+}
+
+function text(value: unknown, field: string): string {
+    if (typeof value !== "string" || value.trim() === "") throw new ContractError(`sandbox ${field}`)
+    return value
+}
+
+function count(value: unknown, min: number, field: string): number {
+    if (typeof value !== "number" || !Number.isInteger(value) || value < min) throw new ContractError(`sandbox ${field}`)
+    return value
+}
+
+const amount = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null)
+
+/** True only for the answer of the persona itself. The real owner is ADMIN with `owner: true`. */
+export function isPersonaAnswer(data: unknown, persona: Persona): boolean {
+    if (typeof data !== "object" || data === null) return false
+    const { role, owner } = data as Record<string, unknown>
+    return role === personaRole(persona) && owner === false
+}
+
+export interface SandboxState {
+    /** False until the three accounts were created. */
+    ready: boolean
+}
+
+/** Ready means exactly the three known personas with their roles. Anything else is not used. */
+export function parseState(data: unknown): SandboxState {
+    const { ready, personas } = record(data, "state")
+    if (typeof ready !== "boolean" || !Array.isArray(personas)) throw new ContractError("sandbox state")
+    const expected = ready ? PERSONAS : []
+    const matches = personas.length === expected.length && expected.every((key, index) => {
+        const persona = record(personas[index], "personas[]")
+        return persona.key === key && persona.role === personaRole(key)
+    })
+    if (!matches) throw new ContractError("sandbox personas")
+    return { ready }
+}
+
+const STATUSES: readonly MembershipStatus[] = ["PENDING", "ACTIVE", "REJECTED", "CANCELED", "RELEASED"]
+
+/* Same rules as members/membersApi.ts, which cannot be imported here: it brings the real account's HTTP client along. */
+
+export function parseMembership(data: unknown): Membership {
+    const d = record(data, "membership")
+    const status = STATUSES.find((item) => item === d.status)
+    if (!status) throw new ContractError("sandbox status")
+    return {
+        applicationId: text(d.applicationId, "applicationId"),
+        status,
+        partnerAlias: (typeof d.partnerAlias === "string" && d.partnerAlias.trim()) || NEUTRAL_ALIAS,
+        linkId: status === "ACTIVE" ? text(d.linkId, "linkId") : null,
+        createdAt: utcInstant(d.createdAt, "sandbox createdAt"),
+    }
+}
+
+export function parseMemberships(data: unknown): Membership[] {
+    if (!Array.isArray(data)) throw new ContractError("sandbox memberships")
+    return data.map(parseMembership)
+}
+
+/** An answer about someone else must never be shown as this member's approval. */
+export const parseDecided =
+    (applicationId: string) =>
+    (data: unknown): Membership => {
+        const updated = parseMembership(data)
+        if (updated.applicationId !== applicationId) throw new ContractError("sandbox applicationId")
+        return updated
+    }
+
+export function parseCapacity(data: unknown): Capacity {
+    const d = record(data, "capacity")
+    return {
+        maxMembers: d.maxMembers === null ? null : count(d.maxMembers, 1, "maxMembers"),
+        activeCount: count(d.activeCount, 0, "activeCount"),
+        remaining: count(d.remaining, 0, "remaining"),
+    }
+}
+
+export function parseCode(data: unknown): ParticipationCode {
+    const d = record(data, "code")
+    return { code: text(d.code, "code"), expiresAt: utcInstant(d.expiresAt, "sandbox expiresAt") }
+}
+
+export interface DietItem {
+    name: string
+    kcal: number | null
+    proteinG: number | null
+}
+
+export interface DietAnswer {
+    items: DietItem[]
+    /** The AI did not answer and the server used its substitute. Shown, never hidden. */
+    fallback: boolean
+}
+
+export function parseDietAnswer(data: unknown): DietAnswer {
+    const d = record(data, "diet")
+    if (!Array.isArray(d.items)) throw new ContractError("sandbox items")
+    return {
+        items: d.items.map((value) => {
+            const item = record(value, "items[]")
+            return { name: text(item.food_name, "food_name"), kcal: amount(item.kcal), proteinG: amount(item.protein_g) }
+        }),
+        fallback: d.status === "fallback",
+    }
+}
