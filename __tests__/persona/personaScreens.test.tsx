@@ -542,10 +542,7 @@ describe("the ten members", () => {
     it("stay in one row that starts at the open role", async () => {
         const size = { offsetLeft: 700, offsetWidth: 70, clientWidth: 200 }
         Object.assign(FakeElement.prototype, size)
-        browser.server.sent = []
-        await press("회원 10")
-        await ready()
-        await follow()
+        await enter("회원 10")
         const row = all("DIV").find((el) => el.getAttribute("aria-label") === "테스트 역할 바꾸기") as unknown as { scrollLeft: number }
         expect(row.scrollLeft).toBe(635)
         for (const key of Object.keys(size)) Reflect.deleteProperty(FakeElement.prototype, key)
