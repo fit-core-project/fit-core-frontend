@@ -8,7 +8,14 @@ import qs from "qs"
 import { toast } from "sonner"
 import { decodeSession } from "@/app/trainer/session"
 import { isTrainerEnabled } from "@/app/trainer/flag"
-import { AiAccessError, requireAllowance } from "@/lib/axios/paidAccess"
+import {
+    AI_NOT_READY_COPY,
+    AI_READINESS_PATH,
+    AI_READINESS_TIMEOUT_MS,
+    readinessFromError,
+    readReadiness,
+} from "@/lib/axios/aiReadiness"
+import { AiAccessError, isAiNotReady, readinessFeature, requireAllowance } from "@/lib/axios/paidAccess"
 import { isDemoMode } from "@/utils/demoMode"
 import { isNotEmpty } from "@/lib/utill/DataUtil"
 import { useAuthStore } from "@/store/authStore"
@@ -129,17 +136,35 @@ AxiosController.interceptors.request.use(
             if (isDemoMode() || session?.demo) throw new AiAccessError("paidUnavailable")
             if (!isTrainerEnabled()) throw new AiAccessError("paidUnavailable")
             if (!session || token !== useAuthStore.getState().token) throw new AiAccessError("paidUnavailable")
-            // The same check for every role. Only this query leaves the device before the server allows AI, and an
-            // earlier answer is never reused.
+            const requireSameLogin = () => {
+                if (token !== useAuthStore.getState().token || authStorage !== localStorage.getItem("auth-storage") || isDemoMode()) {
+                    throw new AiAccessError("paidUnavailable")
+                }
+            }
+            // The same checks for every role. Only these two queries leave the device before the server allows AI, and
+            // an earlier answer is never reused.
             const budget = await AxiosController.get<unknown>("/api/trainer/ai-budget/me", { signal: config.signal })
                 .catch((error: unknown) => {
                     if (isCanceledError(error)) throw error
                     throw new AiAccessError("paidUnavailable")
                 })
-            if (token !== useAuthStore.getState().token || authStorage !== localStorage.getItem("auth-storage") || isDemoMode()) {
-                throw new AiAccessError("paidUnavailable")
+            requireSameLogin()
+            const path = toApiPath(config.url).split(/[?#]/)[0].replace(/\/+$/, "")
+            requireAllowance(path, budget)
+
+            const feature = readinessFeature(path)
+            if (feature) {
+                const readiness = await AxiosController.get<unknown>(AI_READINESS_PATH, { signal: config.signal, timeout: AI_READINESS_TIMEOUT_MS })
+                    .then((data) => readReadiness(data, feature), (error: unknown) => {
+                        if (isCanceledError(error)) throw error
+                        return readinessFromError(error)
+                    })
+                requireSameLogin()
+                // A server without this endpoint still enforces the budget itself, so it keeps working as before.
+                if (readiness !== "ready" && readiness !== "legacy") {
+                    throw new AiAccessError("paidUnavailable", readiness === "notReady")
+                }
             }
-            requireAllowance(toApiPath(config.url).split(/[?#]/)[0].replace(/\/+$/, ""), budget)
         }
 
         config.timeout = timeoutFor(config.url, config.timeout)
@@ -194,12 +219,17 @@ AxiosController.interceptors.response.use(
     async (error) => {
         if (isCanceledError(error)) return Promise.reject(error)
 
+        // Reached by a refused preflight as well as a late server answer. The caller still gets the error and its draft.
+        if (typeof window !== "undefined" && isAiNotReady(error)) toast.error(AI_NOT_READY_COPY, { id: "ai-not-ready" })
+
         if (error?.response?.status === 401 && typeof window !== "undefined") {
             error[AUTH_EXPIRED_FLAG] = true
             const hadToken = Boolean(error.config?.headers?.Authorization)
             // Workout save, or any call made from the player: keep the token and stay on the page so
             // the player keeps its payload and offers re-login (see redirectToLogin / isAuthExpiredError).
+            // Readiness: an older server can answer 401 for a route it does not have, which says nothing about the login.
             const keepSession =
+                error.config?.url === AI_READINESS_PATH ||
                 isWorkoutSaveRequest(error.config?.method, error.config?.url) ||
                 isUnsavedWorkPath(window.location.pathname)
             if (hadToken && !keepSession) {

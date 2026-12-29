@@ -1,5 +1,6 @@
 import { parseMemberBudget, type BudgetFeature, type MemberBudget } from "@/app/ai-budget/contract"
 import { canUse, memberLock } from "@/app/ai-budget/memberBudget"
+import { AI_NOT_READY_COPY, isNotReadyResponse } from "@/lib/axios/aiReadiness"
 import { getKstToday } from "@/utils/date"
 
 const features = {
@@ -10,6 +11,11 @@ const features = {
     "/api/ai/stt": "WORKOUT",
     "/api/ai/supplement-chat": "SUPPLEMENT",
 } as const
+
+/** Speech-to-text uses no paid model, so it has no readiness to ask for and an outage must not stop it. */
+export function readinessFeature(path: string): BudgetFeature | undefined {
+    return path === "/api/ai/stt" ? undefined : features[path as keyof typeof features]
+}
 
 /**
  * "approvalRequired" is never reported any more: AI does not depend on a trainer's approval. The name stays only while
@@ -25,13 +31,19 @@ export const blockCopy = {
 } satisfies Record<AiBlock, string>
 
 export class AiAccessError extends Error {
-    constructor(readonly reason: ReportedBlock) {
-        super(blockCopy[reason])
+    constructor(readonly reason: ReportedBlock, readonly notReady = false) {
+        super(notReady ? AI_NOT_READY_COPY : blockCopy[reason])
     }
+}
+
+/** The only two cases that may show AI_NOT_READY_COPY: the check said not ready, or the server said AI_NOT_READY. */
+export function isAiNotReady(error: unknown): boolean {
+    return error instanceof AiAccessError ? error.notReady : isNotReadyResponse(error)
 }
 
 export function aiBlock(error: unknown): ReportedBlock | undefined {
     if (error instanceof AiAccessError) return error.reason
+    if (isNotReadyResponse(error)) return "paidUnavailable"
     const code = (error as { response?: { data?: { code?: unknown } } } | null)?.response?.data?.code
     switch (code) {
         case "AI_RATE_LIMIT": return "dailyLimit"

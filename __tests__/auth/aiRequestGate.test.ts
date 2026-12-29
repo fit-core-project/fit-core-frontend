@@ -1,6 +1,7 @@
 import type { InternalAxiosRequestConfig } from "axios"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import AxiosController from "@/lib/axios/AxiosController"
+import { AI_READINESS_PATH } from "@/lib/axios/aiReadiness"
 import { aiBlock } from "@/lib/axios/paidAccess"
 import { getKstToday } from "@/utils/date"
 import { DEMO_MODE_STORAGE_KEY } from "@/utils/demoMode"
@@ -47,7 +48,9 @@ beforeEach(() => {
     login(token({}))
     AxiosController.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
         sent.push(`${config.method} ${config.url}`)
-        return { data: config.url === BUDGET ? answer() : "ok", status: 200, statusText: "", headers: {}, config }
+        const data = config.url === BUDGET ? answer()
+            : config.url === AI_READINESS_PATH ? { paidReady: true, readyFeatures: ["ROUTINE"] } : "ok"
+        return { data, status: 200, statusText: "", headers: {}, config }
     }
 })
 afterEach(() => {
@@ -56,16 +59,19 @@ afterEach(() => {
 })
 
 describe("AI request gate", () => {
+    const allowed = [`get ${BUDGET}`, `get ${AI_READINESS_PATH}`, `post ${ROUTINE}`]
+
     it.each(["ROLE_USER", "ROLE_TRAINER", "ROLE_ADMIN"])("asks for the allowance before every request of a %s account", async (role) => {
         login(token({ auth: role }))
         await expect(generate()).resolves.toBe("ok")
         await generate()
-        expect(sent).toEqual([`get ${BUDGET}`, `post ${ROUTINE}`, `get ${BUDGET}`, `post ${ROUTINE}`])
+        expect(sent).toEqual([...allowed, ...allowed])
     })
 
     it("does not need a trainer's approval", async () => {
         answer = () => allowance({ approved: false })
         expect(await refusal()).toBe("sent")
+        expect(sent).toEqual(allowed)
     })
 
     it.each<[string, unknown, string]>([
