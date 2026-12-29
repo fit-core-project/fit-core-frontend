@@ -332,6 +332,43 @@ describe("the question box", () => {
     })
 })
 
+describe("the conversation belongs to one login", () => {
+    const tokenOf = (claims: object) => `${encode({ alg: "none" })}.${encode({ sub: ME, auth: "ROLE_USER", ...claims })}.sig`
+    const signIn = (token: string) => {
+        auth.token = token
+        storage.set("auth-storage", JSON.stringify({ state: { token } }))
+    }
+    const withConversation = async () => {
+        signIn(tokenOf({ iat: 1 }))
+        server.ask = { answer: "이번 달에 6회 왔어요.", topic: "ATTENDANCE", period: "THIS_MONTH", mode: "LOCAL", sources: [], rows: [], suggestions: [] }
+        await mount(h(HelpClient))
+        await click(people()[0])
+        await type("질문", "이번 달 출석은?")
+        await press("질문하기")
+        await type("질문", "튼튼 지난달은?")
+        expect([pressed().length, chat().textContent.includes("6회 왔어요"), text().includes("이어서 묻는 주제")]).toEqual([1, true, true])
+    }
+    const again = async () => {
+        await act(async () => root!.render(h(HelpClient)))
+        await settle()
+    }
+
+    it("starts over when the same account is in another role", async () => {
+        await withConversation()
+        signIn(tokenOf({ iat: 2, auth: "ROLE_ADMIN" }))
+        await again()
+        expect([pressed(), named("TEXTAREA", "질문").value, text().includes("6회 왔어요"), text().includes("이어서 묻는 주제")]).toEqual([[], "", false, false])
+        expect(questions()).toHaveLength(1)
+    })
+
+    it("goes on when only the token was renewed", async () => {
+        await withConversation()
+        signIn(tokenOf({ iat: 2 }))
+        await again()
+        expect([pressed().length, named("TEXTAREA", "질문").value, text().includes("6회 왔어요"), text().includes("이어서 묻는 주제")]).toEqual([1, "튼튼 지난달은?", true, true])
+    })
+})
+
 describe("on a narrow screen", () => {
     /** What the class names say is visible below the wide layout. */
     const shown = (label: string) => {

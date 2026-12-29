@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import { Button, ButtonLink, EmptyState, Notice } from "@/components/ui"
 import { buildLoginUrl } from "@/lib/axios/authRedirect"
+import { loginKeyOf } from "@/lib/session/token"
 import { useAuthStore } from "@/store/authStore"
 import { isDemoMode } from "@/utils/demoMode"
 import { trainerErrorMessage } from "../errors"
@@ -17,6 +18,7 @@ import { createHelpSession, type HelpSession, type HelpState } from "./helpSessi
 export default function HelpClient() {
     const token = useAuthStore((s) => s.token)
     const isLoading = useAuthStore((s) => s.isLoading)
+    const login = useAuthStore(loginKeyOf)
     const session = useMemo(() => decodeSession(token), [token])
     const requestAccountId = useSyncExternalStore(subscribeAccount, readRequestAccountId, () => null)
     const demoMode = useSyncExternalStore(subscribeAccount, isDemoMode, () => false)
@@ -26,7 +28,8 @@ export default function HelpClient() {
         // As high as the space between the headers, so that only the conversation scrolls. On a very low screen the page does.
         <main className="page-width flex min-h-[26rem] flex-1 flex-col gap-3 pt-2 max-lg:px-4 lg:gap-5 lg:py-6">
             {gate === "ready" && session ? (
-                <HelpHome key={session.accountId} accountId={session.accountId} />
+                // The same account in another role is another conversation. A renewed token goes on with the one on screen.
+                <HelpHome key={login} accountId={session.accountId} />
             ) : (
                 <>
                     <HelpHeader />

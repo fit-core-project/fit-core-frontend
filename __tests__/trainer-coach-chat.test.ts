@@ -411,6 +411,13 @@ describe("an answer to several things at once", () => {
 })
 
 describe("an answer that looked nothing up", () => {
+    it("is a guide of two paragraphs too: no lookup and no member's name on it", async () => {
+        const session = await open(SKY.linkId)
+        await ask(session, "승인은 어디서 해?", answer({ answer: "회원 관리에서 해요.\n\n정원이 차면 할 수 없어요.", topic: "GUIDE", mode: "GUIDE", rows: [], sources: [{ title: GUIDE.title, path: GUIDE.source }] }))
+        expect(chat(session)).toContain("기능 안내")
+        expect(chat(session)).not.toMatch(/여러 항목|조회|하늘/)
+    })
+
     it("claims neither a lookup nor a missing source", async () => {
         const session = await open()
         await ask(session, "출석은?", answer({ answer: "어느 회원인지 골라 주세요.", mode: "CLARIFY", rows: [], sources: [] }))

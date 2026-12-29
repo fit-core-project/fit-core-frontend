@@ -258,12 +258,13 @@ function Target({ state: { links, member, followUp }, session, onChange }: Props
                     type="button"
                     aria-label={`이어서 묻는 주제 ${topic}, 새 주제로 묻기`}
                     onClick={session.dropFollowUp}
-                    className="-mt-2 flex min-h-11 w-full items-center gap-1 px-3 text-left text-caption text-ink-2 hover:text-ink"
+                    className="flex min-h-11 w-full items-center gap-3 px-3 text-left text-caption text-ink-2 hover:text-ink"
                 >
                     <span className="min-w-0 flex-1">
                         이어서 묻는 주제 <b className="font-semibold text-ink">{topic}</b>
                     </span>
-                    <X className="size-4 shrink-0" aria-hidden />
+                    {/* In words: the cross above it ends the whole conversation. */}
+                    <span className="shrink-0 font-semibold underline underline-offset-4">새 주제로</span>
                 </button>
             )}
         </div>

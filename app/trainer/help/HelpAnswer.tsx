@@ -162,7 +162,7 @@ function CoachReply({ turnId, reply: { answer, scoped, at }, state, session }: A
     const { cited, screens, withheld } = coachSources(answer.sources, guides)
     const compound = isCompound(answer)
     // Nothing was looked up for a question that has to be asked more clearly. The topic of several answers is only that of the last.
-    const basis = answer.mode === "CLARIFY" ? null : compound ? "여러 항목" : coachBasis(answer)
+    const basis = answer.mode === "CLARIFY" ? null : compound && answer.mode !== "GUIDE" ? "여러 항목" : coachBasis(answer)
     const aboutMember = scoped && basis !== null && (compound || !isRoster(answer.topic))
     const about = aboutMember && state.links && state.member ? memberLabels(state.links).get(state.member.linkId) : undefined
     const rows = all ? answer.rows : answer.rows.slice(0, FIRST_ROWS)
