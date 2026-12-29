@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { Sparkles, Trash2 } from "lucide-react"
 import Link from "next/link"
 import { toast } from "sonner"
+import { DietSaveCheck, useDietSave, type DietSaveResult } from "@/app/components/DietSaveCheck"
 import dietApiClient from "@/lib/api/diet/dietApiClient"
 import type { DietLogRequest, DietLogResponse } from "@/types/project"
 import { mealLabel } from "@/utils/displayLabels"
@@ -47,7 +48,10 @@ export default function ManualEntryModal({ onClose, onSaved, editItem, defaultDa
     const [kcal, setKcal] = useState(editItem?.kcal != null ? String(editItem.kcal) : "")
     // Edit: macro changes recompute kcal unless the user typed kcal in this edit.
     const [kcalTouched, setKcalTouched] = useState(false)
-    const [isSaving, setIsSaving] = useState(false)
+    const [isEditSaving, setIsSaving] = useState(false)
+    const dietSave = useDietSave()
+    const { unconfirmed } = dietSave
+    const isSaving = isEditSaving || dietSave.isSaving
     const [validationMsg, setValidationMsg] = useState("")
     const [confirmOpen, setConfirmOpen] = useState(false)
     const foodNameRef = useRef<HTMLInputElement>(null)
@@ -96,23 +100,40 @@ export default function ManualEntryModal({ onClose, onSaved, editItem, defaultDa
             return
         }
         setValidationMsg("")
-        setIsSaving(true)
+        if (!isEdit) {
+            finishCreate(await dietSave.save([buildReq()]))
+            return
+        }
 
+        // An edit replaces the same row, so sending it again is safe.
+        setIsSaving(true)
         try {
-            if (isEdit) {
-                await dietApiClient.update(editItem!.id, buildReq())
-                toast.success("식단을 수정했어요.")
-            } else {
-                await dietApiClient.save([buildReq()])
-                toast.success("식단을 저장했어요.")
-            }
+            await dietApiClient.update(editItem!.id, buildReq())
+            toast.success("식단을 수정했어요.")
             onSaved()
             onClose()
         } catch {
-            toast.error(isEdit ? "수정하지 못했어요. 잠시 후 다시 시도해 주세요." : "저장하지 못했어요. 잠시 후 다시 시도해 주세요.")
+            toast.error("수정하지 못했어요. 잠시 후 다시 시도해 주세요.")
         } finally {
             setIsSaving(false)
         }
+    }
+
+    const finishCreate = (result: DietSaveResult) => {
+        if (result.kind === "refused") toast.error("저장하지 못했어요. 잠시 후 다시 시도해 주세요.")
+        // Also said here, because the form may have been closed while the request was running.
+        if (result.kind === "unknown") toast.warning("식단이 저장됐는지 확인하지 못했어요. 식단 기록을 확인해 주세요.")
+        if (result.kind !== "saved") return
+        toast.success("식단을 저장했어요.")
+        onSaved()
+        onClose()
+    }
+
+    /** The unanswered row may be in the list by now, so the list behind is read again. */
+    const closeUnconfirmed = () => {
+        dietSave.settle()
+        onSaved()
+        onClose()
     }
 
     const handleDelete = async () => {
@@ -149,6 +170,20 @@ export default function ManualEntryModal({ onClose, onSaved, editItem, defaultDa
             </Button>
         </div>
     )
+
+    if (unconfirmed) {
+        return (
+            <Sheet open onClose={closeUnconfirmed} title="식단 직접 기록">
+                <DietSaveCheck
+                    unconfirmed={unconfirmed}
+                    isSaving={isSaving}
+                    onCheck={dietSave.check}
+                    onAlreadySaved={closeUnconfirmed}
+                    onSaveAgain={async () => finishCreate(await dietSave.saveAgain())}
+                />
+            </Sheet>
+        )
+    }
 
     return (
         <>

@@ -4,16 +4,19 @@ import ChatPrompts from "@/app/components/ChatPrompts"
 
 import { useState, useEffect, useRef, useCallback } from "react"
 import { AiBudgetStatus, useAiBudget } from "@/app/ai-budget/AiBudgetStatus"
+import { AiOutageNotice } from "@/app/ai-budget/AiOutageNotice"
+import { DietSaveCheck, useDietSave, type DietSaveResult } from "@/app/components/DietSaveCheck"
 import { useRouter } from "next/navigation"
 import { Loader2, Mic, NotebookPen, Pencil, Save, Send, StopCircle, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 import AxiosController from "@/lib/axios/AxiosController"
-import dietApiClient from "@/lib/api/diet/dietApiClient"
 import nutritionTargetApiClient from "@/lib/api/nutrition/nutritionTargetApiClient"
+import { httpStatusOf } from "@/utils/activeWorkout"
 import { mealLabel } from "@/utils/displayLabels"
 import { getKstToday } from "@/utils/date"
 import { AI_REQUEST_TIMEOUT_MS, STT_REQUEST_TIMEOUT_MS, aiErrorMessage, micErrorMessage } from "@/utils/aiRequestError"
 import { discardRecorder, stopStreamTracks } from "@/utils/mediaRecorderCleanup"
+import { AI_CANCEL_NOTE, aiCountNote, requestOutcome } from "@/utils/requestOutcome"
 import {
     defaultMealTypeByKstHour,
     draftItemKcal,
@@ -83,8 +86,10 @@ export default function QuickLogPage() {
     const [inputText, setInputText] = useState("")
     const [isLoading, setIsLoading] = useState(false)
     const [loadingMsgIndex, setLoadingMsgIndex] = useState(0)
-    const [parseError, setParseError] = useState<string | null>(null)
+    const [parseError, setParseError] = useState<{ message: string; countNote: string | null } | null>(null)
     const [voiceError, setVoiceError] = useState<string | null>(null)
+    /** The user stopped waiting for an analysis or a transcription. */
+    const [stopped, setStopped] = useState(false)
     const [parsedStatus, setParsedStatus] = useState<ParsedDietData["status"] | null>(null)
     const [items, setItems] = useState<QuicklogDraftItem[] | null>(null)
     const [logDate, setLogDate] = useState(today)
@@ -96,7 +101,8 @@ export default function QuickLogPage() {
     const audioChunksRef = useRef<BlobPart[]>([])
     const parseAbortRef = useRef<AbortController | null>(null)
     const sttAbortRef = useRef<AbortController | null>(null)
-    const [isSaving, setIsSaving] = useState(false)
+    const dietSave = useDietSave()
+    const { isSaving, unconfirmed } = dietSave
     const mountedRef = useRef(true)
 
     useEffect(() => {
@@ -140,6 +146,7 @@ export default function QuickLogPage() {
     const startRecording = async () => {
         if (!voiceAllowed) return
         setVoiceError(null)
+        setStopped(false)
         let stream: MediaStream
         try {
             stream = await navigator.mediaDevices.getUserMedia({ audio: true })
@@ -184,7 +191,8 @@ export default function QuickLogPage() {
                     }
                 } catch (err) {
                     const message = aiErrorMessage(err, "stt")
-                    if (message) setVoiceError(message)
+                    if (message) setVoiceError([message, aiCountNote(requestOutcome(err))].filter(Boolean).join(" "))
+                    else setStopped(true)
                 } finally {
                     budget.reload()
                     if (sttAbortRef.current === controller) sttAbortRef.current = null
@@ -220,14 +228,14 @@ export default function QuickLogPage() {
 
     const handleParse = async () => {
         const text = inputText.trim()
-        if (!allowed || !text || isLoading) return
+        // The ref closes the gap before the next render: Enter and the button in one frame are one request.
+        if (!allowed || !text || parseAbortRef.current || isSaving || unconfirmed) return
         const controller = new AbortController()
         parseAbortRef.current = controller
         setIsLoading(true)
         setParseError(null)
         setVoiceError(null)
-        setItems(null)
-        setParsedStatus(null)
+        setStopped(false)
 
         try {
             const data = await AxiosController.post<ParsedDietData>(
@@ -235,12 +243,16 @@ export default function QuickLogPage() {
                 { text },
                 { timeout: AI_REQUEST_TIMEOUT_MS, signal: controller.signal },
             )
-            setItems(toDraftItems(data?.items ?? [], defaultMealTypeByKstHour()))
-            setParsedStatus(data?.status ?? null)
+            // An unreadable answer is a failure, not "no food found".
+            if (!Array.isArray(data?.items)) throw new Error("[Runtime Guard] parse-diet answer has no items")
+            // Only a new result replaces the one on screen: a failed resend must not throw away an analysis already used up.
+            setItems(toDraftItems(data.items, defaultMealTypeByKstHour()))
+            setParsedStatus(data.status ?? null)
             setLogDate(getKstToday())
         } catch (err) {
             const message = aiErrorMessage(err, "parse")
-            if (message) setParseError(message)
+            if (message) setParseError({ message, countNote: aiCountNote(requestOutcome(err)) })
+            else setStopped(true)
         } finally {
             budget.reload()
             if (parseAbortRef.current === controller) parseAbortRef.current = null
@@ -298,9 +310,16 @@ export default function QuickLogPage() {
             return
         }
 
-        setIsSaving(true)
-        try {
-            await dietApiClient.save(saveable.map((item) => draftItemToRequest(item, logDate)))
+        finishSave(await dietSave.save(saveable.map((item) => draftItemToRequest(item, logDate))), saveable, excluded)
+    }
+
+    // From the first press on, the review is inert or hidden, so `items` still are what was sent.
+    const handleSaveAgain = async () => {
+        finishSave(await dietSave.saveAgain(), items?.filter(isDraftItemSaveable) ?? [], items?.filter((item) => !isDraftItemSaveable(item)) ?? [])
+    }
+
+    const finishSave = (result: DietSaveResult, saveable: QuicklogDraftItem[], excluded: QuicklogDraftItem[]) => {
+        if (result.kind === "saved") {
             if (excluded.length > 0) {
                 const names = excluded.map((i) => `"${i.foodName}"`).join(", ")
                 toast.warning(`${saveable.length}건을 저장했어요. ${names}은(는) 영양 정보가 없어 빠졌어요.`, { duration: 7000 })
@@ -314,20 +333,28 @@ export default function QuickLogPage() {
             }
             resetReview()
             setInputText("")
-        } catch (err) {
-            const index = rejectedDietItemIndex(err, saveable.length)
+        } else if (result.kind === "refused") {
+            const index = rejectedDietItemIndex(result.error, saveable.length)
             const rejected = index != null ? saveable[index] : null
             if (rejected) {
                 toast.error(`"${rejected.foodName}"의 값을 저장할 수 없어요. 고친 뒤 다시 저장해 주세요.`, { duration: 7000 })
                 setEditingKey(rejected.key)
-            } else if ((err as { response?: { status?: number } } | null)?.response?.status === 400) {
+            } else if (httpStatusOf(result.error) === 400) {
                 toast.error("저장할 수 없는 값이 있어요. 음식의 양과 영양 정보를 확인해 주세요.", { duration: 7000 })
             } else {
                 toast.error("저장하지 못했어요. 잠시 후 다시 시도해 주세요.")
             }
-        } finally {
-            setIsSaving(false)
+        } else if (result.kind === "unknown") {
+            // Also said here, because the page may have been left while the request was running.
+            toast.warning("식단이 저장됐는지 확인하지 못했어요. 식단 기록을 확인해 주세요.")
         }
+    }
+
+    const handleAlreadySaved = () => {
+        dietSave.settle()
+        resetReview()
+        setInputText("")
+        toast.success("이미 저장된 기록이라 다시 보내지 않았어요.")
     }
 
     const totals = items ? draftTotals(items) : null
@@ -337,7 +364,7 @@ export default function QuickLogPage() {
     const hasExcluded = items?.some((item) => !isDraftItemSaveable(item)) ?? false
     const saveButton = quicklogSaveLabel(logDate, today)
     const dateError = !logDate ? "날짜를 골라 주세요." : logDate > today ? "오늘이나 지난 날짜로 골라 주세요." : undefined
-    const canSend = allowed && !isLoading && inputText.trim().length > 0 && !isRecording && !isSttLoading
+    const canSend = allowed && !isLoading && inputText.trim().length > 0 && !isRecording && !isSttLoading && !isSaving && !unconfirmed
     const showExamples = !items && !isLoading && inputText.length === 0
 
     return (
@@ -376,10 +403,23 @@ export default function QuickLogPage() {
             {/* 콘텐츠 */}
             <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
                 <AiBudgetStatus budget={budget} features={["DIET", "WORKOUT"]} />
+                <AiOutageNotice view={budget.view} features={["DIET", "WORKOUT"]} />
                 {parseError && (
                     <Notice tone="danger" title="분석하지 못했어요">
-                        {parseError}
+                        <p>{parseError.message}</p>
+                        {parseError.countNote && <p className="mt-1">{parseError.countNote}</p>}
+                        {items && <p className="mt-1">이전에 분석한 결과는 아래에 그대로 있어요.</p>}
                     </Notice>
+                )}
+                {stopped && <Notice>{AI_CANCEL_NOTE}</Notice>}
+                {unconfirmed && (
+                    <DietSaveCheck
+                        unconfirmed={unconfirmed}
+                        isSaving={isSaving}
+                        onCheck={dietSave.check}
+                        onAlreadySaved={handleAlreadySaved}
+                        onSaveAgain={handleSaveAgain}
+                    />
                 )}
 
                 {allowed && !items && !isLoading && !parseError && (
@@ -405,8 +445,8 @@ export default function QuickLogPage() {
                     </Surface>
                 )}
 
-                {items && (
-                    <div ref={focusResults} tabIndex={-1} role="region" aria-label="식단 분석 결과" className="flex flex-col gap-4 pb-2">
+                {items && !isLoading && !unconfirmed && (
+                    <div ref={focusResults} inert={isSaving} tabIndex={-1} role="region" aria-label="식단 분석 결과" className="flex flex-col gap-4 pb-2">
                         {parsedStatus === "fallback" && (
                             <Notice title="AI 서버에 연결하지 못해 간단 분석으로 정리했어요">
                                 음식 이름과 양이 맞는지 한 번 확인해 주세요.
@@ -569,7 +609,7 @@ export default function QuickLogPage() {
                     <button
                         type="button"
                         onClick={isRecording ? stopRecording : startRecording}
-                        disabled={isSttLoading || isLoading || (!isRecording && !voiceAllowed)}
+                        disabled={isSttLoading || isLoading || (!isRecording && (!voiceAllowed || unconfirmed !== null))}
                         aria-label={isRecording ? "녹음 멈추기" : "음성으로 입력"}
                         aria-pressed={isRecording}
                         className={cx(
@@ -593,8 +633,8 @@ export default function QuickLogPage() {
                                 if (canSend) handleParse()
                             }
                         }}
-                        placeholder={!allowed ? "지금은 보낼 수 없어요" : isSttLoading ? "음성을 글자로 바꾸는 중" : "먹은 음식을 적어 주세요"}
-                        disabled={!allowed || isSttLoading || isLoading || isRecording}
+                        placeholder={unconfirmed ? "먼저 저장됐는지 확인해 주세요" : !allowed ? "지금은 보낼 수 없어요" : isSttLoading ? "음성을 글자로 바꾸는 중" : "먹은 음식을 적어 주세요"}
+                        disabled={!allowed || isSttLoading || isLoading || isRecording || unconfirmed !== null}
                         rows={1}
                         className="field-sizing-content min-h-11 max-h-32 min-w-0 flex-1 resize-none overflow-y-auto rounded-control border border-rail bg-ground px-3 py-2.5 text-body leading-6 text-ink [scrollbar-width:thin] placeholder:text-ink-2 hover:border-ink-3 focus:border-ink focus:outline-none disabled:bg-surface"
                     />

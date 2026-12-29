@@ -46,7 +46,7 @@ const MESSAGES: Record<AiTask, Record<Exclude<AiErrorKind, "canceled">, string>>
     },
     stt: {
         timeout: "음성 인식이 너무 오래 걸려 멈췄어요. 다시 말하거나 글로 적어 주세요.",
-        network: "인터넷 연결이 불안정해 음성을 보내지 못했어요. 글로 적어 주세요.",
+        network: "인터넷 연결이 불안정해 음성 인식 결과를 받지 못했어요. 글로 적어 주세요.",
         busy: "음성 인식 서버가 바빠요. 잠시 후 다시 말하거나 글로 적어 주세요.",
         rate_limited: "음성 인식 요청이 너무 많아요. 잠시 후 다시 시도해 주세요.",
         invalid: "음성을 알아듣지 못했어요. 다시 말하거나 글로 적어 주세요.",

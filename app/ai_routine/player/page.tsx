@@ -45,12 +45,14 @@ import {
     unitLabel,
 } from "@/utils/workoutSets"
 import { getCachedRecentRecord } from "@/utils/recentRecordCache"
+import { requestOutcome } from "@/utils/requestOutcome"
 import { playRestCue, primeRestCue } from "@/utils/restCue"
 import type { RecentRecord } from "@/services/mockDataFactory"
 import { Button, EmptyState, LineBadge, Notice, Route, Sheet, Skeleton, type StationData, TextAreaField } from "@/components/ui"
 import { SetLogger } from "./SetLogger"
 import { useWakeLock } from "./useWakeLock"
 import { WorkoutSummaryScreen } from "./WorkoutSummaryScreen"
+import { isWorkoutSaved } from "@/utils/workoutSaveCheck"
 import { buildWorkoutSummary, type WorkoutSummary } from "@/utils/workoutSummary"
 import type { PrResponse } from "@/types/project"
 
@@ -71,6 +73,22 @@ const EFFORT_OPTIONS = [
     { score: 2, label: "적당했어요", hint: "지금 강도를 유지해요" },
     { score: 3, label: "힘들었어요", hint: "다음엔 볼륨을 줄여요" },
 ]
+
+/** auth: 401. refused: the server said no. unknown: no answer. unchecked: the records could not be read before a resend. */
+type SaveFailure = "auth" | "refused" | "unknown" | "unchecked"
+
+const SAVE_FAILURE_COPY: Record<SaveFailure, { title: string; body: string }> = {
+    auth: { title: "기록을 저장하지 못했어요", body: "로그인이 만료됐어요. 다시 로그인하면 홈에서 이번 기록을 그대로 저장할 수 있어요." },
+    refused: { title: "기록을 저장하지 못했어요", body: "서버가 이번 기록을 받지 않았어요. 기록은 이 기기에 남아 있으니 잠시 뒤 다시 시도해 주세요." },
+    unknown: {
+        title: "저장됐는지 확인하지 못했어요",
+        body: "이미 저장됐을 수 있어요. 다시 저장을 누르면 운동 기록을 먼저 확인하고, 없을 때만 다시 보내요.",
+    },
+    unchecked: {
+        title: "저장됐는지 확인하지 못했어요",
+        body: "운동 기록을 불러오지 못해 다시 보내지 않았어요. 인터넷 연결을 확인하고 다시 눌러 주세요.",
+    },
+}
 
 function readJsonArray(key: string): string[] {
     try {
@@ -113,7 +131,10 @@ export default function WorkoutPlayer() {
     const [recentRecords, setRecentRecords] = useState<Record<string, RecentRecord | null>>({})
 
     const [workoutStatus, setWorkoutStatus] = useState<WorkoutState>("idle")
-    const [failReason, setFailReason] = useState<"auth" | "network">("network")
+    const [failReason, setFailReason] = useState<SaveFailure>("unknown")
+    const [isRetrying, setIsRetrying] = useState(false)
+    /** One save at a time, also for two taps in the same frame. */
+    const savingRef = useRef(false)
     const pendingPayload = useRef<WorkoutSaveRequest | null>(null)
     const [sessionNote, setSessionNote] = useState("")
     const pendingProgramContext = useRef<ProgramPlayerContext | null>(null)
@@ -188,8 +209,8 @@ export default function WorkoutPlayer() {
         if (failed && failed.routineId !== null && failed.routineId === currentId) {
             pendingPayload.current = failed.payload
             pendingProgramContext.current = savedProgramContext
-            // Reopened (e.g. after re-login): offer a plain retry; a new 401 switches back to the login prompt.
-            setFailReason("network")
+            // Reopened (e.g. after re-login): the backup does not tell whether the save arrived, so the retry checks first.
+            setFailReason("unknown")
             setWorkoutStatus("saveFailed")
             return
         }
@@ -378,7 +399,7 @@ export default function WorkoutPlayer() {
     }
 
     const handleFinishRPE = async (effortScore: number) => {
-        if (doneCount === 0) return
+        if (doneCount === 0 || savingRef.current) return
         setWorkoutStatus("saving")
         setRest(null)
 
@@ -419,8 +440,12 @@ export default function WorkoutPlayer() {
         await trySave(finalWorkoutData, validProgramContext)
     }
 
-    const trySave = async (payload: WorkoutSaveRequest, contextSnapshot: ProgramPlayerContext | null = pendingProgramContext.current) => {
-        setWorkoutStatus("saving")
+    /** `retry`: an earlier attempt may have arrived, so the server's records are read before anything is sent again. */
+    const trySave = async (payload: WorkoutSaveRequest, contextSnapshot: ProgramPlayerContext | null, retry = false) => {
+        if (savingRef.current) return
+        savingRef.current = true
+        if (retry) setIsRetrying(true)
+        else setWorkoutStatus("saving")
         // Written before the request: a 401 makes the axios interceptor navigate to /login immediately.
         // The backup carries the account that did the workout, read once here (auth state may change after a 401).
         const ownerSub = normalizeAccountId(useAuthStore.getState().user?.email) ?? readAccountOwner()
@@ -440,8 +465,14 @@ export default function WorkoutPlayer() {
             priorPrsPromise,
             new Promise<null>((resolve) => setTimeout(() => resolve(null), PR_LOOKUP_WAIT_MS)),
         ])
+        let sent = false
         try {
-            await workoutApiClient.save(payload)
+            const alreadySaved = retry && (await isWorkoutSaved(payload))
+            if (!alreadySaved) {
+                sent = true
+                await workoutApiClient.save(payload)
+            }
+            if (alreadySaved) toast.success("이미 저장된 운동 기록이라 다시 보내지 않았어요.")
             const redirectToProgram = contextSnapshot?.programId
             stopPersistingRef.current = true
             clearWorkoutStorage()
@@ -453,15 +484,18 @@ export default function WorkoutPlayer() {
             setWorkoutStatus("saved")
         } catch (err) {
             console.error("[player] POST /api/workouts failed:", err)
-            const reason = httpStatusOf(err) === 401 ? "auth" : "network"
-            writeOwnedFailedSave({ ...failedEntry, reason }, ownerSub)
-            setFailReason(reason)
+            const isAuth = httpStatusOf(err) === 401
+            writeOwnedFailedSave({ ...failedEntry, reason: isAuth ? "auth" : "network" }, ownerSub)
+            setFailReason(isAuth ? "auth" : !sent ? "unchecked" : requestOutcome(err) === "refused" ? "refused" : "unknown")
             setWorkoutStatus("saveFailed")
+        } finally {
+            savingRef.current = false
+            setIsRetrying(false)
         }
     }
 
     const handleRetry = () => {
-        if (pendingPayload.current) trySave(pendingPayload.current, pendingProgramContext.current)
+        if (pendingPayload.current) trySave(pendingPayload.current, pendingProgramContext.current, true)
     }
 
     const handleLoginToSave = () => {
@@ -504,25 +538,25 @@ export default function WorkoutPlayer() {
         return (
             <main className="work-area absolute inset-0 flex flex-col justify-center gap-6 bg-ground p-6">
                 <div>
-                    <h1 className="text-headline font-bold text-ink">기록을 저장하지 못했어요</h1>
-                    <p className="mt-2 text-body text-ink-2">
-                        {isAuth
-                            ? "로그인이 만료됐어요. 다시 로그인하면 홈에서 이번 기록을 그대로 저장할 수 있어요."
-                            : "네트워크 문제로 저장이 실패했어요. 다시 시도하면 지금 기록이 그대로 저장돼요."}
-                    </p>
+                    <h1 className="text-headline font-bold text-ink">{SAVE_FAILURE_COPY[failReason].title}</h1>
+                    <p className="mt-2 text-body text-ink-2">{SAVE_FAILURE_COPY[failReason].body}</p>
                 </div>
-                <Notice tone="danger">저장하지 않고 나가면 이번 운동 기록은 남지 않아요.</Notice>
+                <Notice tone="danger">
+                    {isAuth || failReason === "refused"
+                        ? "저장하지 않고 나가면 이번 운동 기록은 남지 않아요."
+                        : "저장하지 않고 나가면 이 기기에 남은 기록은 지워져요. 이미 서버에 저장됐다면 그 기록은 그대로 남아요."}
+                </Notice>
                 <div className="flex flex-col gap-2">
                     {isAuth ? (
                         <Button variant="primary" size="lg" block line={line} onClick={handleLoginToSave}>
                             다시 로그인 후 저장
                         </Button>
                     ) : (
-                        <Button variant="primary" size="lg" block line={line} loading={isSaving} onClick={handleRetry}>
+                        <Button variant="primary" size="lg" block line={line} loading={isRetrying} onClick={handleRetry}>
                             다시 저장
                         </Button>
                     )}
-                    <Button variant="ghost" size="lg" block disabled={isSaving} onClick={handleDiscardWorkout}>
+                    <Button variant="ghost" size="lg" block disabled={isRetrying} onClick={handleDiscardWorkout}>
                         저장하지 않고 나가기
                     </Button>
                 </div>

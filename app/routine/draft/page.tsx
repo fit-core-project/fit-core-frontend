@@ -23,6 +23,7 @@ import { useSettingsStore } from "@/store/settingsStore"
 import { getExerciseCatalog, getRecentRecord } from "@/services/exerciseService"
 import { ExerciseCatalogItem } from "@/services/mockDataFactory"
 import routineApiClient from "@/lib/api/routine/routineApiClient"
+import { requestOutcome } from "@/utils/requestOutcome"
 import { generateEditSummary } from "@/utils/routineDiff"
 import { getKstToday } from "@/utils/date"
 import { FinalizeState } from "@/types/state"
@@ -89,6 +90,11 @@ const MUSCLE_KR: Record<string, string[]> = {
     "승모": ["trapezius"],
 }
 
+/** Draft id of a finalize request that has not been answered. */
+const UNANSWERED_FINALIZE_KEY = "fitcore_unanswered_finalize"
+const FINALIZE_UNKNOWN = "저장됐는지 확인하지 못했어요. 다시 누르면 저장한 루틴을 먼저 확인하고, 없을 때만 다시 저장해요."
+const FINALIZE_UNCHECKED = "저장한 루틴을 불러오지 못해 다시 보내지 않았어요. 인터넷 연결을 확인하고 다시 눌러 주세요."
+
 // Fetch recent record for exerciseId and apply default weight/reps to all sets.
 async function applyRecentRecordDefaults(block: RoutineBlock, exerciseId: string): Promise<RoutineBlock> {
     const record = await getRecentRecord(exerciseId)
@@ -113,6 +119,8 @@ export default function RoutineReviewPage() {
     const [displayUnit, setDisplayUnit] = useState<"kg" | "lbs">(weightUnit)
     const initialDraftRef = useRef<RoutineDraft | null>(null)
     const postSaveNavigationRef = useRef(false)
+    const finalizingRef = useRef(false)
+    const [finalizeError, setFinalizeError] = useState("")
     const [isManualMode, setIsManualMode] = useState(false)
 
     useEffect(() => {
@@ -407,7 +415,8 @@ export default function RoutineReviewPage() {
 
     // Both paths share the same hidden write. Direct starts skip the save-only confirmation.
     const handleFinalize = async (start: boolean) => {
-        if (!draft || finalizeStatus === "loading" || finalizeStatus === "finalized") return
+        if (!draft || finalizingRef.current || finalizeStatus === "loading" || finalizeStatus === "finalized") return
+        finalizingRef.current = true
         postSaveNavigationRef.current = false
         setFinalizeStatus("loading")
 
@@ -433,15 +442,30 @@ export default function RoutineReviewPage() {
             userEditSummary,
         }
 
+        // An earlier attempt on this draft had no answer, also one from before a reload: look for it before sending again.
+        const unanswered = localStorage.getItem(UNANSWERED_FINALIZE_KEY) === draft.routineDraftId
+        let sent = false
         try {
-            const finalId = await routineApiClient.finalize(draft.routineDraftId, payload)
-            if (finalId) localStorage.setItem("fitcore_routine_final_id", finalId)
+            let finalId = unanswered ? await routineApiClient.findFinalized(draft.routineDraftId, payload) : null
+            if (!finalId) {
+                localStorage.setItem(UNANSWERED_FINALIZE_KEY, draft.routineDraftId)
+                sent = true
+                finalId = await routineApiClient.finalize(draft.routineDraftId, payload)
+            }
+            localStorage.removeItem(UNANSWERED_FINALIZE_KEY)
+            localStorage.setItem("fitcore_routine_final_id", finalId)
             if (start) startSavedRoutine()
             else setFinalizeStatus("finalized")
         } catch (err) {
             console.error("[draft] finalize failed:", err)
+            const refused = sent && requestOutcome(err) === "refused"
+            // A refused resend does not tell what became of the unanswered request before it.
+            if (refused && !unanswered) localStorage.removeItem(UNANSWERED_FINALIZE_KEY)
             localStorage.removeItem("fitcore_routine_final_id")
+            setFinalizeError(refused ? "저장하지 못했어요. 다시 시도하세요." : sent ? FINALIZE_UNKNOWN : FINALIZE_UNCHECKED)
             setFinalizeStatus("failed")
+        } finally {
+            finalizingRef.current = false
         }
     }
 
@@ -630,7 +654,7 @@ export default function RoutineReviewPage() {
                 )}
                 {finalizeStatus === "failed" && (
                     <p role="alert" className="mb-2 text-caption text-danger-ink">
-                        저장하지 못했어요. 다시 시도하세요.
+                        {finalizeError}
                     </p>
                 )}
                 <div className="grid grid-cols-[.85fr_1.15fr] gap-2">

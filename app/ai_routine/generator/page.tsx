@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo, useRef } from "react"
 import Link from "next/link"
 import { AiBudgetStatus, useAiBudget } from "@/app/ai-budget/AiBudgetStatus"
+import { AiOutageNotice } from "@/app/ai-budget/AiOutageNotice"
 import { useRouter } from "next/navigation"
 import { ArrowLeft, RefreshCw } from "lucide-react"
 import AnatomyModel from "@/app/components/AnatomyModel"
@@ -22,6 +23,7 @@ import {
     muscleLabel,
     type GenerateErrorKind,
 } from "@/utils/displayLabels"
+import { aiCountNote, requestOutcome, type RequestOutcome } from "@/utils/requestOutcome"
 import type { RouteLine } from "@/utils/routeLine"
 import { Button, Notice, Section, Sheet, Skeleton, Surface, TextAreaField, ToggleChip } from "@/components/ui"
 
@@ -84,7 +86,10 @@ export default function RoutineGenerator() {
     /** The user already chose to replace the unfinished workout; retries don't ask again. */
     const overwriteConfirmedRef = useRef(false)
     const cancelledRef = useRef(false)
+    /** Held from the press until the request ends, and kept after a success while the next page opens. */
+    const submittingRef = useRef(false)
     const [errorKind, setErrorKind] = useState<GenerateErrorKind>("unknown")
+    const [errorOutcome, setErrorOutcome] = useState<RequestOutcome>("unknown")
     const [hardFailReasonCode, setHardFailReasonCode] = useState<string | null>(null)
 
     const [formData, setFormData] = useState<RoutineFormState>({
@@ -147,6 +152,14 @@ export default function RoutineGenerator() {
                 }))
             })
             .finally(() => setIsPrefsLoading(false))
+    }, [])
+
+    // The browser's back button leaves without the sheet below: a late result must not replace the active routine.
+    useEffect(() => {
+        cancelledRef.current = false
+        return () => {
+            cancelledRef.current = true
+        }
     }, [])
 
     useEffect(() => {
@@ -232,7 +245,7 @@ export default function RoutineGenerator() {
 
     // `confirmed` is true only from the overwrite sheet; click handlers pass an event here.
     const handleSubmit = async (confirmed?: unknown) => {
-        if (!allowed) return
+        if (!allowed || submittingRef.current) return
         if (confirmed === true) overwriteConfirmedRef.current = true
         if (!overwriteConfirmedRef.current && needsOverwriteConfirm()) {
             setOverwriteConfirmOpen(true)
@@ -240,6 +253,7 @@ export default function RoutineGenerator() {
         }
         setOverwriteConfirmOpen(false)
         cancelledRef.current = false
+        submittingRef.current = true
         setStatus("loading")
         try {
             const payload = assembleRoutineRequest(formData)
@@ -247,6 +261,7 @@ export default function RoutineGenerator() {
             const outcome = await generateAndCommitRoutine(payload, generateRoutine, () => cancelledRef.current)
             if (outcome.kind === "cancelled") return
             if (outcome.kind === "hardFailed") {
+                submittingRef.current = false
                 setHardFailReasonCode(outcome.reasonCode)
                 setStatus("hardFailed")
                 return
@@ -254,8 +269,11 @@ export default function RoutineGenerator() {
             setStatus(outcome.draft.isFallback ? "fallback" : "success")
             router.push("/routine/draft")
         } catch (err) {
+            submittingRef.current = false
             if (cancelledRef.current) return
             setErrorKind(classifyGenerateError(err))
+            setErrorOutcome(requestOutcome(err))
+            setLeaveConfirmOpen(false)
             setStatus("retryableFailed")
         } finally {
             budget.reload()
@@ -263,7 +281,14 @@ export default function RoutineGenerator() {
     }
 
     const hasTargets = formData.targetMuscles.length > 0
-    const errorCopy = generateErrorCopy(errorKind)
+    const errorCopy =
+        errorKind === "paidUnavailable" && errorOutcome === "notSent"
+            ? { ...generateErrorCopy(errorKind), title: "요청을 보내지 않았어요", description: "AI를 쓸 수 있는지 확인하지 못했거나, 지금은 쓸 수 없어요." }
+            : generateErrorCopy(errorKind)
+    const isBlocked = errorKind === "approvalRequired" || errorKind === "dailyLimit" || errorKind === "paidUnavailable"
+    // The check before sending can fail for a moment. The server's own refusal stays final.
+    const canRetry = isBlocked ? errorOutcome === "notSent" && allowed : errorCopy.retryable
+    const countNote = aiCountNote(errorOutcome)
 
     return (
         <main className="page-width flex min-h-full flex-col bg-ground">
@@ -285,6 +310,7 @@ export default function RoutineGenerator() {
             <div className="grid flex-1 content-start gap-6 py-5 min-[896px]:grid-cols-2 min-[896px]:gap-x-12">
                 <div className="flex min-w-0 flex-col gap-4">
                     <AiBudgetStatus budget={budget} features={["ROUTINE"]} />
+                    <AiOutageNotice view={budget.view} features={["ROUTINE"]} />
                     {isPrefsLoading ? (
                         <div aria-busy="true" className="flex flex-col gap-2">
                             <span className="sr-only">내 운동 설정을 불러오는 중이에요</span>
@@ -411,7 +437,7 @@ export default function RoutineGenerator() {
 
             <div className="sticky bottom-0 z-10 mx-auto mt-auto w-full max-w-xl border-t border-hairline bg-ground pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
                 {!hasTargets && <p className="mb-2 text-caption text-ink-2">운동할 부위를 하나 이상 고르세요.</p>}
-                <Button variant="primary" size="lg" block onClick={handleSubmit} disabled={!hasTargets || !allowed} loading={status === "loading"}>
+                <Button variant="primary" size="lg" block onClick={handleSubmit} disabled={!hasTargets || !allowed} loading={status === "loading" || status === "success" || status === "fallback"}>
                     루틴 만들기
                 </Button>
             </div>
@@ -422,8 +448,13 @@ export default function RoutineGenerator() {
                 title={errorCopy.title}
                 description={errorCopy.description}
                 footer={
-                    errorKind === "approvalRequired" || errorKind === "dailyLimit" || errorKind === "paidUnavailable" ? (
+                    isBlocked ? (
                         <div className="grid gap-2">
+                            {canRetry && (
+                                <Button variant="primary" size="lg" block onClick={handleSubmit} icon={<RefreshCw className="size-4" aria-hidden />}>
+                                    다시 시도하기
+                                </Button>
+                            )}
                             {isTrainerEnabled() && errorKind === "approvalRequired" && (
                                 <Button variant="primary" size="lg" block onClick={() => router.push("/trainer/members")}>
                                     회원 신청과 상태 보기
@@ -433,7 +464,7 @@ export default function RoutineGenerator() {
                                 내 운동으로 이동
                             </Button>
                         </div>
-                    ) : errorCopy.retryable ? (
+                    ) : canRetry ? (
                         <Button
                             variant="primary"
                             size="lg"
@@ -451,7 +482,16 @@ export default function RoutineGenerator() {
                     )
                 }
             >
-                <p className="text-body-sm text-ink-2">고른 조건은 그대로 남아 있어요.</p>
+                <div className="flex flex-col gap-3">
+                    <p className="text-body-sm text-ink-2">고른 조건은 그대로 남아 있어요.{countNote && ` ${countNote}`}</p>
+                    {/* The page behind the sheet is inert, so the current count and its "다시 확인" are repeated here. */}
+                    {status === "retryableFailed" && (
+                        <>
+                            <AiBudgetStatus budget={budget} features={["ROUTINE"]} />
+                            <AiOutageNotice view={budget.view} features={["ROUTINE"]} />
+                        </>
+                    )}
+                </div>
             </Sheet>
 
             <Sheet
@@ -472,7 +512,7 @@ export default function RoutineGenerator() {
                 open={leaveConfirmOpen}
                 onClose={() => setLeaveConfirmOpen(false)}
                 title="루틴 만들기를 그만둘까요?"
-                description="지금 나가면 만들던 루틴은 저장되지 않아요."
+                description="지금 나가면 만들던 루틴은 저장되지 않아요. 이미 보낸 요청은 횟수에 포함될 수 있어요."
                 footer={
                     <div className="flex gap-2">
                         <Button variant="secondary" size="lg" block onClick={() => setLeaveConfirmOpen(false)}>

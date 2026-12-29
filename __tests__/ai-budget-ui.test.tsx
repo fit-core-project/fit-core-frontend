@@ -8,8 +8,10 @@ import { AiBudgetCard, MemberBudgetView } from "@/app/ai-budget/AiBudgetCard"
 import { AiBudgetStatus, useAiBudget } from "@/app/ai-budget/AiBudgetStatus"
 import { loadMemberBudget } from "@/app/ai-budget/budgetApi"
 import { parseAdminBudget, parseMemberBudget, type BudgetFeature } from "@/app/ai-budget/contract"
+import { OutageView } from "@/app/ai-budget/AiOutageNotice"
 import AiBudgetPage from "@/app/ai-budget/page"
 import { resolveView, type BudgetView } from "@/app/ai-budget/useBudget"
+import type { AiStatus } from "@/components/AiStatusIndicator"
 import AxiosController from "@/lib/axios/AxiosController"
 import { adminAnswer, memberAnswer, NOW, pool, prepaidAnswer, reservedAnswer } from "./ai-budget-fixtures"
 
@@ -130,6 +132,21 @@ describe("paid screens", () => {
     })
 })
 
+describe("outage notice", () => {
+    it.each<[AiStatus, string]>([
+        ["down", "AI 서버가 응답하지 않아요"],
+        ["limited", "AI가 일부만 동작하고 있어요"],
+    ])("explains %s, warns about the count and points to manual recording", (status, title) => {
+        const markup = html(<OutageView status={status} features={["DIET"]} />)
+        for (const text of [title, "횟수에 포함될 수 있어요", 'href="/nutrition"']) expect(markup).toContain(text)
+        expect(markup).not.toMatch(/\$|USD|결제|승인|트레이너|회원/)
+    })
+
+    it.each<AiStatus>(["up", "checking"])("stays away while the status is %s", (status) => {
+        expect(html(<OutageView status={status} features={["DIET"]} />)).toBe("")
+    })
+})
+
 describe("own allowance", () => {
     const view = (patch: object = {}) => html(<MemberBudgetView view={ready(parseMemberBudget(memberAnswer(patch)))} />)
 
@@ -165,6 +182,12 @@ describe("own allowance", () => {
         const markup = view()
         for (const text of ["3회 남음", "하루 5회 중 2회 사용", "오늘은 다 썼어요", "12월 29일 기준", "한국 시간 자정"]) expect(markup).toContain(text)
         expect(markup).not.toMatch(/\$|USD|결제/)
+    })
+
+    it("says when the server gave the counts, and that the budget left is not known here", () => {
+        const markup = view()
+        expect(markup).toMatch(/12월 29일[^<]*에 서버에서 확인한 횟수예요/)
+        expect(markup).toContain("남은 예산이 얼마인지는 이 화면에서 알 수 없어요")
     })
 
     it.each([

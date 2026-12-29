@@ -2,6 +2,7 @@
 
 import Link from "next/link"
 import { isTrainerEnabled } from "@/app/trainer/flag"
+import { formatKstDateTime } from "@/app/trainer/format"
 import { Notice, Section, Surface } from "@/components/ui"
 import { AI_BUDGET_PATH, loadMemberBudget } from "./budgetApi"
 import { BudgetClosed, BudgetRefresh } from "./BudgetClosed"
@@ -24,7 +25,7 @@ export function MemberBudgetView({ view }: { view: BudgetView<MemberBudget> }) {
     return (
         <>
             {view.status === "ready" ? (
-                <FeatureCounts budget={view.budget} />
+                <FeatureCounts budget={view.budget} checkedAt={view.checkedAt} />
             ) : (
                 <BudgetClosed view={view} loginPath={AI_BUDGET_PATH} />
             )}
@@ -37,7 +38,7 @@ export function MemberBudgetView({ view }: { view: BudgetView<MemberBudget> }) {
     )
 }
 
-function FeatureCounts({ budget }: { budget: MemberBudget }) {
+function FeatureCounts({ budget, checkedAt }: { budget: MemberBudget; checkedAt: number }) {
     const lock = memberLock(budget)
     return (
         <>
@@ -61,8 +62,9 @@ function FeatureCounts({ budget }: { budget: MemberBudget }) {
             )}
             <p className="text-body-sm text-ink-2">
                 {dayLabel(budget.dayKst)} 기준이고, 한국 시간 자정에 새로 시작해요. 횟수는 AI에 보낸 요청 수예요. 횟수가 남아 있어도 전체 AI 예산이
-                다 되면 AI가 멈출 수 있어요.
+                다 되면 AI가 멈출 수 있어요. 남은 예산이 얼마인지는 이 화면에서 알 수 없어요.
             </p>
+            <p className="text-caption tabular-nums text-ink-2">{formatKstDateTime(new Date(checkedAt).toISOString())}에 서버에서 확인한 횟수예요.</p>
         </>
     )
 }

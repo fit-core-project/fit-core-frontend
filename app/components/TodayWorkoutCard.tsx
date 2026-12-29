@@ -2,7 +2,7 @@
 
 import { isTrainerEnabled } from "@/app/trainer/flag"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import TrainingPhoto from "./TrainingPhoto"
 import { useRouter } from "next/navigation"
 import { Clock3, Check, Dumbbell, PenLine, Play, RotateCcw } from "lucide-react"
@@ -17,6 +17,8 @@ import { getKstToday } from "@/utils/date"
 import { splitTitle } from "@/utils/displayLabels"
 import { lineForRoutine, ROUTE_LINE_COLOR_VAR } from "@/utils/routeLine"
 import { PLAYER_PATH, prepareFinalRoutineForPlay } from "@/utils/routinePlay"
+import { requestOutcome } from "@/utils/requestOutcome"
+import { isWorkoutSaved } from "@/utils/workoutSaveCheck"
 import { useAuthStore } from "@/store/authStore"
 import {
     confirmFailedSaveOwnership,
@@ -97,6 +99,7 @@ export default function TodayWorkoutCard() {
     const [failedSave, setFailedSave] = useState<FailedWorkoutSave | null>(null)
     const [failedNeedsConfirm, setFailedNeedsConfirm] = useState(false)
     const [isRetryingSave, setIsRetryingSave] = useState(false)
+    const retryingRef = useRef(false)
     const [discardFailedOpen, setDiscardFailedOpen] = useState(false)
     /** A start action waiting for the user to confirm replacing the unfinished workout. */
     const [pendingStart, setPendingStart] = useState<(() => void) | null>(null)
@@ -163,17 +166,23 @@ export default function TodayWorkoutCard() {
     }
 
     const handleRetryFailedSave = async () => {
-        if (!failedSave || isRetryingSave) return
+        if (!failedSave || retryingRef.current) return
+        retryingRef.current = true
         setIsRetryingSave(true)
+        let sent = false
         try {
-            await workoutApiClient.save(failedSave.payload)
+            const alreadySaved = await isWorkoutSaved(failedSave.payload)
+            if (!alreadySaved) {
+                sent = true
+                await workoutApiClient.save(failedSave.payload)
+            }
             if (failedSaveMatchesUnfinished(failedSave)) {
                 clearWorkoutStorage()
                 setUnfinished(null)
             }
             clearFailedSave()
             setFailedSave(null)
-            toast.success("지난 운동 기록을 저장했어요.")
+            toast.success(alreadySaved ? "이미 저장된 운동 기록이라 다시 보내지 않았어요." : "지난 운동 기록을 저장했어요.")
             if (failedSave.programId) {
                 router.push(`/workout/programs/${failedSave.programId}`)
                 return
@@ -184,10 +193,15 @@ export default function TodayWorkoutCard() {
             if (httpStatusOf(err) === 401) {
                 toast.error("로그인이 만료됐어요. 다시 로그인하면 이 기록을 저장할 수 있어요.")
                 redirectToLogin("/")
-            } else {
+            } else if (!sent) {
+                toast.error("운동 기록을 불러오지 못해 다시 보내지 않았어요. 연결을 확인하고 다시 눌러 주세요.")
+            } else if (requestOutcome(err) === "refused") {
                 toast.error("아직 저장하지 못했어요. 잠시 뒤 다시 시도하세요.")
+            } else {
+                toast.error("저장됐는지 확인하지 못했어요. 다시 누르면 기록을 먼저 확인해요.")
             }
         } finally {
+            retryingRef.current = false
             setIsRetryingSave(false)
         }
     }
@@ -282,6 +296,7 @@ export default function TodayWorkoutCard() {
                     {failedSave.reason === "auth" && (
                         <p className="mt-1 text-body-sm text-ink-2">로그인이 만료돼서 저장하지 못했어요. 이제 다시 저장할 수 있어요.</p>
                     )}
+                    <p className="mt-1 text-body-sm text-ink-2">다시 저장을 누르면 이미 저장됐는지 먼저 확인하고, 기록에 없을 때만 보내요.</p>
                 </div>
                 <div className="grid grid-cols-[1fr_auto] gap-2">
                     <Button

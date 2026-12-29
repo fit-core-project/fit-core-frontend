@@ -29,6 +29,18 @@ function normalizeManualDraft(data: RoutineDraft, title?: string): RoutineDraft 
     }
 }
 
+/** What the user can edit, in order. Texts and candidates are left out: they do not change the workout. */
+const routineShape = (blocks: RoutineBlock[]): string =>
+    JSON.stringify(
+        blocks.map((block) => [
+            block.exerciseId,
+            block.prescription.map((set) => [set.targetReps, Math.round((set.targetWeightKg ?? 0) * 100), set.targetRestSec]),
+        ])
+    )
+
+const isSameRoutine = (saved: RoutineBlock[] | undefined, sent: RoutineBlock[]): boolean =>
+    Array.isArray(saved) && saved.every((block) => Array.isArray(block.prescription)) && routineShape(saved) === routineShape(sent)
+
 const routineApiClient = {
     generate: async (request: RoutineGenerateRequest): Promise<RoutineDraft> => {
         const data = await AxiosController.post<unknown>("/api/routines/generate", request)
@@ -47,6 +59,24 @@ const routineApiClient = {
             localStorage.setItem("fitcore_split_label", result.targetSplitLabel)
         }
         return finalId
+    },
+
+    /**
+     * The id of the routine an unanswered `finalize` saved, or null when it is not in the newest saved routines.
+     * Only the same draft with the same sets counts: one draft can be edited and saved again on purpose.
+     */
+    findFinalized: async (draftId: string, payload: FinalizePayload): Promise<string | null> => {
+        const page = await routineApiClient.getMyFinals(0, 20)
+        if (!Array.isArray(page?.content)) throw new Error("[Runtime Guard] saved routines answer has no content")
+        const saved = page.content.find(
+            (item) =>
+                item.routineDraftId === draftId &&
+                isSameRoutine(item.finalRoutinePayload?.routineBlocks, payload.finalRoutinePayload.routineBlocks)
+        )
+        if (!saved) return null
+        guardFinalizeResponse(saved.routineFinalId)
+        if (saved.targetSplitLabel) localStorage.setItem("fitcore_split_label", saved.targetSplitLabel)
+        return saved.routineFinalId
     },
 
     getMyFinals: async (page = 0, size = 20): Promise<Page<RoutineFinalResponse>> => {

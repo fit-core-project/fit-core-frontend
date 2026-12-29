@@ -4,6 +4,7 @@ import ChatPrompts from "@/app/components/ChatPrompts"
 
 import { useState, useRef, useEffect } from "react"
 import { AiBudgetStatus, useAiBudget } from "@/app/ai-budget/AiBudgetStatus"
+import { AiOutageNotice } from "@/app/ai-budget/AiOutageNotice"
 import { useRouter } from "next/navigation"
 import { ChevronDown, ExternalLink, Loader2, Mic, Pill, RotateCcw, Send, SquarePen, StopCircle, X } from "lucide-react"
 import AxiosController from "@/lib/axios/AxiosController"
@@ -11,6 +12,7 @@ import { aiBlock } from "@/lib/axios/paidAccess"
 import { Button, cx, Notice } from "@/components/ui"
 import { AI_REQUEST_TIMEOUT_MS, STT_REQUEST_TIMEOUT_MS, aiErrorMessage, micErrorMessage } from "@/utils/aiRequestError"
 import { discardRecorder, stopStreamTracks } from "@/utils/mediaRecorderCleanup"
+import { AI_CANCEL_NOTE, aiCountNote, requestOutcome, type RequestOutcome } from "@/utils/requestOutcome"
 import { restoreCanceledQuestion } from "@/utils/supplementChatInput"
 import { buildSupplementHistory, WELCOME_MESSAGE_ID } from "@/utils/supplementHistory"
 import {
@@ -52,6 +54,7 @@ interface Message {
     retryText?: string
     retryOfId?: string
     isError?: boolean
+    outcome?: RequestOutcome
 }
 
 const WELCOME_MESSAGE: Message = {
@@ -240,10 +243,30 @@ function MessageSources({
     )
 }
 
+/** Next to "다시 보내기": what this failure means for the daily count. */
+function CountNote({ outcome }: { outcome: RequestOutcome }) {
+    const note = aiCountNote(outcome)
+    return note && <p className="mt-1 whitespace-normal text-body-sm text-ink-2">{note}</p>
+}
+
 function restoreMessages(): Message[] | null {
     const stored = loadSupplementChat()
     if (!stored) return null
-    return stored.map((m) => ({ ...m, sources: normalizeSources(m.sources) }))
+    const messages: Message[] = stored.map((m) => ({ ...m, sources: normalizeSources(m.sources) }))
+    const last = messages[messages.length - 1]
+    // Left or refreshed while waiting: the answer is gone, and nothing is sent again without a press.
+    if (last.role === "user") {
+        messages.push({
+            id: newId(),
+            role: "ai",
+            content: "답변을 받기 전에 화면을 나갔어요.",
+            isError: true,
+            outcome: "unknown",
+            retryText: last.content,
+            retryOfId: last.id,
+        })
+    }
+    return messages
 }
 
 export default function SupplementChatPage() {
@@ -255,6 +278,8 @@ export default function SupplementChatPage() {
     const [inputText, setInputText] = useState("")
     const [isLoading, setIsLoading] = useState(false)
     const [voiceError, setVoiceError] = useState<string | null>(null)
+    /** The user stopped waiting. Kept out of `messages`, which are stored and sent as history. */
+    const [stopped, setStopped] = useState(false)
     const chatAbortRef = useRef<AbortController | null>(null)
     const sttAbortRef = useRef<AbortController | null>(null)
     const messagesEndRef = useRef<HTMLDivElement>(null)
@@ -304,6 +329,7 @@ export default function SupplementChatPage() {
     const startRecording = async () => {
         if (!voiceAllowed) return
         setVoiceError(null)
+        setStopped(false)
         let stream: MediaStream
         try {
             stream = await navigator.mediaDevices.getUserMedia({ audio: true })
@@ -350,7 +376,8 @@ export default function SupplementChatPage() {
                     }
                 } catch (err) {
                     const message = aiErrorMessage(err, "stt")
-                    if (message) setVoiceError(message)
+                    if (message) setVoiceError([message, aiCountNote(requestOutcome(err))].filter(Boolean).join(" "))
+                    else setStopped(true)
                 } finally {
                     budget.reload()
                     if (sttAbortRef.current === controller) sttAbortRef.current = null
@@ -387,7 +414,8 @@ export default function SupplementChatPage() {
         excludeFromHistory: readonly (string | undefined)[] = [],
     ) => {
         const question = textToSubmit.trim()
-        if (!allowed || !question || isLoading) return
+        // The ref closes the gap before the next render: two taps in one frame are one request.
+        if (!allowed || !question || chatAbortRef.current) return
 
         // Turns before this question; `messages` is the state this render saw, without the new bubble.
         const history = buildSupplementHistory(messages, excludeFromHistory)
@@ -395,6 +423,7 @@ export default function SupplementChatPage() {
         setMessages((prev) => [...prev, { id: userMsgId, role: "user", content: question }])
         if (fromInput) setInputText("")
         setVoiceError(null)
+        setStopped(false)
         setIsLoading(true)
         const controller = new AbortController()
         chatAbortRef.current = controller
@@ -407,6 +436,7 @@ export default function SupplementChatPage() {
             )
             // "새 대화" (or leaving) detached this request: the answer belongs to a chat that no longer exists.
             if (chatAbortRef.current !== controller) return
+            if (typeof data?.answer !== "string" || !data.answer.trim()) throw new Error("[Runtime Guard] supplement answer is empty")
             const newAiMsg: Message = {
                 id: newId(),
                 role: "ai",
@@ -424,10 +454,14 @@ export default function SupplementChatPage() {
                 // User canceled: drop the unanswered question and put it back, unless they already typed something new.
                 setMessages((prev) => prev.filter((m) => m.id !== userMsgId))
                 setInputText((prev) => restoreCanceledQuestion(prev, question))
+                setStopped(true)
             } else {
+                const outcome = requestOutcome(error)
+                // The server's own "no" is final for now. A question that never left can go once AI is confirmed again.
+                const retryText = outcome !== "notSent" && aiBlock(error) ? undefined : question
                 setMessages((prev) => [
                     ...prev,
-                    { id: newId(), role: "ai", content: message, isError: true, retryText: aiBlock(error) ? undefined : question, retryOfId: userMsgId },
+                    { id: newId(), role: "ai", content: message, isError: true, outcome, retryText, retryOfId: userMsgId },
                 ])
             }
         } finally {
@@ -444,7 +478,7 @@ export default function SupplementChatPage() {
     }
 
     const resend = (errorMsg: Message) => {
-        if (!allowed || !errorMsg.retryText || isLoading) return
+        if (!allowed || !errorMsg.retryText || chatAbortRef.current) return
         setMessages((prev) => prev.filter((m) => m.id !== errorMsg.id && m.id !== errorMsg.retryOfId))
         void handleSendMessage(errorMsg.retryText, false, [errorMsg.id, errorMsg.retryOfId])
     }
@@ -468,6 +502,7 @@ export default function SupplementChatPage() {
         setExpandedSourceMessageIds(new Set())
         setInputText("")
         setVoiceError(null)
+        setStopped(pendingChat !== null || pendingStt !== null)
     }
 
     const handleClose = () => {
@@ -530,6 +565,7 @@ export default function SupplementChatPage() {
                 aria-live="polite"
             >
                 <AiBudgetStatus budget={budget} features={["SUPPLEMENT", "WORKOUT"]} />
+                <AiOutageNotice view={budget.view} features={["SUPPLEMENT", "WORKOUT"]} />
                 {messages.length === 1 && messages[0].id === WELCOME_MESSAGE.id ? allowed && (
                     <ChatPrompts image="supplements" title="무엇이 궁금하세요?" description={messages[0].content}
                         examples={SUGGESTED_QUESTIONS} onSelect={(q) => handleSendMessage(q, false)} />
@@ -550,6 +586,7 @@ export default function SupplementChatPage() {
                                 </Notice>
                             )}
                             <div className={cx(msg.isError && "text-danger-ink")}>{msg.content}</div>
+                            {msg.isError && <CountNote outcome={msg.outcome ?? "unknown"} />}
                             {msg.isError && msg.retryText && (
                                 <Button
                                     variant="secondary"
@@ -599,6 +636,7 @@ export default function SupplementChatPage() {
                             {voiceError}
                         </Notice>
                     )}
+                    {stopped && <Notice className="mb-3">{AI_CANCEL_NOTE}</Notice>}
                     <div className="chat-composer">
                         <button
                             type="button"

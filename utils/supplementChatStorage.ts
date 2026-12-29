@@ -1,3 +1,5 @@
+import type { RequestOutcome } from "@/utils/requestOutcome"
+
 /** Per-tab supplement chat history (sessionStorage): survives a refresh, not a new tab. */
 export const SUPPLEMENT_CHAT_STORAGE_KEY = "fitcore_supplement_chat_v1"
 const MAX_STORED_MESSAGES = 60
@@ -15,6 +17,8 @@ export interface StoredChatMessage {
     /** Set on an error bubble: the question to resend. */
     retryText?: string
     isError?: boolean
+    /** Set on an error bubble: whether its question may have been counted. Missing on older chats. */
+    outcome?: RequestOutcome
 }
 
 function isStoredMessage(value: unknown): value is StoredChatMessage {
