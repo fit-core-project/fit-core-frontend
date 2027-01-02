@@ -1,9 +1,9 @@
 import { AxiosError, type InternalAxiosRequestConfig } from "axios"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { getKstToday } from "@/utils/date"
-import { A, B, finish, HOUR, MINUTE, openBrowser, pass, sleep, tokenFor, uidOf, type Behaviour } from "./sessionHarness"
+import { A, B, finish, HOUR, openBrowser, pass, sleep, tokenFor, uidOf, type Behaviour } from "./sessionHarness"
 
-/* The app's real HTTP client and the sandbox's own, with the real login and renewal. Only the network is fake. */
+/* The app's real HTTP client, with the real login and renewal. Only the network is fake. */
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }))
 vi.mock("sonner", () => ({ toast }))
@@ -269,67 +269,5 @@ describe("after a 401", () => {
         const cause = await failure(api.get("/api/logs"))
         expect(policy.isAuthExpiredError(cause)).toBe(true)
         expect([sent.length, browser.server.calls, tab.login().token]).toEqual([1, [], null])
-    })
-})
-
-describe("the sandbox of the owner", () => {
-    type Request = import("@/app/admin/sandbox/_lib/sandboxTransport").SandboxRequest
-    const open = async (send: (request: Request) => Promise<unknown>) => {
-        const { openPersonaSession } = await import("@/app/admin/sandbox/_lib/sandboxSession")
-        const { SandboxRequestError } = await import("@/app/admin/sandbox/_lib/sandboxTransport")
-        const closed = vi.fn()
-        const owner = {
-            accountId: A,
-            token: async () => (await tab.tokenForRequest().catch(() => null)) ?? Promise.reject(new SandboxRequestError("ERR_NETWORK")),
-        }
-        return { closed, persona: openPersonaSession({ owner, persona: "TRAINER", onClosed: closed, send }) }
-    }
-
-    it("stays in a role for longer than a token lasts, each request with the token of now and the role's header", async () => {
-        const requests: Request[] = []
-        const { persona, closed } = await open(async (request) => (requests.push(request), []))
-        await finish(persona.listMembers())
-        sleep(3 * HOUR)
-        await finish(persona.listMembers())
-        expect(requests.map((request) => [expired(request.token), request.persona])).toEqual([[true, "TRAINER"], [false, "TRAINER"]])
-        expect([refreshes(), closed.mock.calls]).toEqual([1, []])
-        // Nothing of the sandbox reaches the session server.
-        for (const { init } of browser.server.calls) expect(JSON.stringify(init.headers)).not.toMatch(/sandbox/i)
-    })
-
-    it("sends nothing and closes nothing while the login cannot be confirmed", async () => {
-        const send = vi.fn(async () => [])
-        const { persona, closed } = await open(send)
-        sleep(3 * HOUR)
-        browser.server.always.refresh = "offline"
-        await expect(finish(persona.listMembers())).rejects.toMatchObject({ code: "ERR_NETWORK" })
-        expect([send.mock.calls, closed.mock.calls]).toEqual([[], []])
-    })
-
-    it("closes the role and sends nothing when somebody else signed in during the renewal", async () => {
-        const send = vi.fn(async () => [])
-        const { persona, closed } = await open(send)
-        sleep(3 * HOUR)
-        browser.server.next.refresh = [{ after: 3_000 }]
-        const list = persona.listMembers()
-        list.catch(() => {})
-        await pass(1_000)
-        tab.login().setToken(tokenFor(B))
-        await expect(finish(list)).rejects.toMatchObject({ name: "SandboxClosedError" })
-        expect([send.mock.calls, closed.mock.calls]).toEqual([[], [["account"]]])
-    })
-
-    it("sends nothing after the role was left during the renewal", async () => {
-        const send = vi.fn(async () => [])
-        const { persona } = await open(send)
-        sleep(3 * HOUR)
-        browser.server.next.refresh = [{ after: 3_000 }]
-        const list = persona.listMembers()
-        list.catch(() => {})
-        await pass(1_000)
-        persona.close()
-        await expect(finish(list)).rejects.toMatchObject({ name: "SandboxClosedError" })
-        await pass(MINUTE)
-        expect(send).not.toHaveBeenCalled()
     })
 })

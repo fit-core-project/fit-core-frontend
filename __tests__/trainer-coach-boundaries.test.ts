@@ -27,10 +27,14 @@ vi.mock("@/utils/activeWorkout", () => ({
 vi.mock("@/utils/routeLine", () => ({ lineForRoutine: () => "" }))
 vi.mock("@/utils/displayLabels", () => ({ setTypeLabel: (value: string) => value }))
 vi.mock("jwt-decode", () => ({ jwtDecode: (token: string) => JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()) }))
+vi.mock("next/link", async () => {
+    const { createElement } = await import("react")
+    return { default: ({ href, children }: { href: string; children: ReactNode }) => createElement("a", { href }, children) }
+})
 vi.mock("next/navigation", () => ({ notFound: () => null, useRouter: () => ({ push: () => {} }) }))
 vi.mock("lucide-react", () => {
     const Icon = () => null
-    return { BookOpen: Icon, CalendarDays: Icon, Check: Icon, ChevronDown: Icon, ChevronLeft: Icon, ChevronRight: Icon, Copy: Icon, Send: Icon, X: Icon }
+    return { ArrowLeft: Icon, BookOpen: Icon, CalendarDays: Icon, Check: Icon, ChevronDown: Icon, ChevronLeft: Icon, ChevronRight: Icon, Copy: Icon, Send: Icon, X: Icon }
 })
 vi.mock("@/app/admin/ai-budget/AiBudgetAdminEntry", () => ({ AiBudgetAdminEntry: () => null }))
 vi.mock("@/app/trainer/MemberPanel", () => ({ MemberPanel: () => null }))

@@ -1,8 +1,9 @@
 "use client"
 
 import { AppInstallRow } from "@/components/AppInstall"
-import { usePersonaPage } from "@/components/persona/usePersonaPage"
-import RoleMenu from "@/app/components/RoleMenu"
+import AiStatusIndicator from "@/components/AiStatusIndicator"
+import ModeSwitch from "@/app/components/ModeSwitch"
+import { isTrainerEnabled } from "@/app/trainer/flag"
 import { markManualLogout } from "@/lib/axios/authRedirect"
 import { useState } from "react"
 import Link from "next/link"
@@ -17,21 +18,10 @@ import { Button, Notice, Section, Sheet, ToggleChip } from "@/components/ui"
 const APP_VERSION = "0.1.0"
 const CONTACT_EMAIL = "tpwls6478@gmail.com"
 
-function SettingRow({
-    label,
-    description,
-    children,
-}: {
-    label: string
-    description?: string
-    children: React.ReactNode
-}) {
+function SettingRow({ label, children }: { label: string; children: React.ReactNode }) {
     return (
-        <div className="flex min-h-14 items-center justify-between gap-4 px-4 py-3">
-            <div className="min-w-0">
-                <p className="text-body font-medium text-ink">{label}</p>
-                {description && <p className="mt-0.5 text-body-sm text-ink-2">{description}</p>}
-            </div>
+        <div className="flex min-h-14 items-center justify-between gap-4 px-4 py-2">
+            <p className="min-w-0 text-body font-medium text-ink">{label}</p>
             <div className="shrink-0">{children}</div>
         </div>
     )
@@ -39,7 +29,7 @@ function SettingRow({
 
 function LinkRow({ href, label }: { href: string; label: string }) {
     return (
-        <Link href={href} className="flex min-h-14 items-center justify-between gap-4 px-4 py-3 text-body font-medium text-ink hover:bg-surface">
+        <Link href={href} className="flex min-h-12 items-center justify-between gap-4 px-4 py-2 text-body font-medium text-ink hover:bg-surface">
             {label}
             <ChevronRight className="size-5 shrink-0 text-ink-3" aria-hidden />
         </Link>
@@ -151,23 +141,33 @@ function WithdrawSection({ onWithdrawn }: { onWithdrawn: () => void }) {
 }
 
 export default function Settings({ onWithdrawn = defaultAfterWithdraw }: { onWithdrawn?: () => void }) {
-    const isRole = usePersonaPage().mode !== "owner"
     return (
-        <div className="flex flex-col gap-8 py-2">
-            <RoleMenu />
-            <Section title="표시">
-                <div className="rounded-panel border border-hairline bg-ground">
-                    <SettingRow label="무게 단위" description="루틴과 기록에 보이는 중량 단위">
-                        <UnitToggle />
-                    </SettingRow>
-                </div>
-            </Section>
+        <div className="flex flex-col gap-3">
+            <ModeSwitch />
+            <div className="divide-y divide-hairline rounded-panel border border-hairline bg-ground">
+                {/* The profile has the logins, the sign-out and the menu of the role, so none of it is repeated here. */}
+                <LinkRow href="/my" label="내 프로필과 메뉴" />
+                <LinkRow href="/my?tab=workout" label="운동 설정" />
+                <LinkRow href="/my?tab=nutrition" label="영양 목표" />
+                <SettingRow label="무게 단위">
+                    <UnitToggle />
+                </SettingRow>
+            </div>
 
-            <Section title="앱 정보">
-                <div className="divide-y divide-hairline rounded-panel border border-hairline bg-ground">
+            <details className="group rounded-panel border border-hairline bg-ground">
+                <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 text-body font-medium text-ink hover:bg-surface [&::-webkit-details-marker]:hidden">
+                    앱 정보 및 약관
+                    <ChevronRight className="size-5 text-ink-3 group-open:rotate-90" aria-hidden />
+                </summary>
+                <div className="divide-y divide-hairline border-t border-hairline">
                     <AppInstallRow />
+                    {isTrainerEnabled() && (
+                        <SettingRow label="AI 상태">
+                            <AiStatusIndicator />
+                        </SettingRow>
+                    )}
                     <SettingRow label="버전">
-                        <p className="text-body-sm tabular-nums text-ink-2">{APP_VERSION}</p>
+                        <p className="text-body-sm tabular-nums text-ink-2">{APP_VERSION} 베타</p>
                     </SettingRow>
                     <SettingRow label="문의 / 피드백">
                         <a
@@ -180,15 +180,9 @@ export default function Settings({ onWithdrawn = defaultAfterWithdraw }: { onWit
                     <LinkRow href="/terms" label="이용약관" />
                     <LinkRow href="/privacy" label="개인정보 처리방침" />
                 </div>
-            </Section>
+            </details>
 
-            {isRole ? (
-                <Section title="계정">
-                    <Notice>테스트 계정은 탈퇴할 수 없어요. 소유자로 돌아가면 테스트 데이터를 초기화할 수 있어요.</Notice>
-                </Section>
-            ) : (
-                <WithdrawSection onWithdrawn={onWithdrawn} />
-            )}
+            <WithdrawSection onWithdrawn={onWithdrawn} />
         </div>
     )
 }

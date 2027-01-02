@@ -143,8 +143,8 @@ export async function flushLogout(): Promise<void> {
 }
 
 /**
- * Ends the server session behind the cookie, whoever it belongs to. Safe to call right before leaving the page. In the page
- * of a test role the cookie is the owner's, and nothing done there signs the owner out.
+ * Ends the server session behind the cookie, whoever it belongs to. Safe to call right before leaving the page. In a
+ * quarantined tab (lib/persona/page) the cookie is the real account's, and nothing done there signs it out.
  */
 export function requestLogout(): void {
     if (typeof window === "undefined" || isPersonaPage()) return

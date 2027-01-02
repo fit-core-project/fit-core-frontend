@@ -1,13 +1,13 @@
 import { act, type ReactNode } from "react"
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
 import AppShell from "@/app/components/AppShell"
-import Header from "@/app/components/Header"
+import ModeSwitch from "@/app/components/ModeSwitch"
 import { isActive, modeAt, navItems, type Mode } from "@/app/components/modes"
 import { parseViewMode, useViewModeStore } from "@/app/components/viewMode"
 import AxiosController from "@/lib/axios/AxiosController"
 import { all, click, installDom, mount, screen, settle, signIn } from "./sandbox-pt-dom"
 
-/* The real header and shell on the real React DOM. The server follows role.md, section 4. */
+/* The real shell and modes on the real React DOM. The server follows role.md, section 4. */
 
 const { auth, nav, agreement } = await vi.hoisted(async () => {
     const { create } = await import("zustand")
@@ -28,8 +28,6 @@ vi.mock("@/lib/persona/page", async (original) => ({
     isPersonaPage: () => persona.token !== null,
     activePersona: () => (persona.token === null ? null : { token: persona.token }),
 }))
-vi.mock("@/components/AiStatusIndicator", () => ({ default: () => null }))
-vi.mock("next/image", () => ({ default: () => null }))
 vi.mock("next/navigation", () => ({
     usePathname: () => nav((state) => state.path),
     useSearchParams: () => new URLSearchParams(nav((state) => state.search)),
@@ -87,15 +85,14 @@ function signInAs(sub: string) {
     auth.setState({ token, loginId: ++logins, isLoading: false, user: { role: "ROLE_USER", profileImage: null } })
 }
 
-async function open(path: string) {
+/** The app has the modes on the settings tab only. Here they are beside every screen, to show which mode it is in. */
+async function open(path: string, screenModes: ReactNode = <ModeSwitch />) {
     nav.setState({ path, search: "" })
     await mount(
-        <>
-            <Header />
-            <AppShell>
-                <p>본문</p>
-            </AppShell>
-        </>,
+        <AppShell>
+            {screenModes}
+            <p>본문</p>
+        </AppShell>,
     )
 }
 async function go(path: string, search = "") {
@@ -107,7 +104,7 @@ const linksIn = (label: string) =>
         .filter((el) => el.getAttribute("aria-label") === label)
         .map((el) => all("A").filter((link) => el.contains(link)))
 const label = (el: ReturnType<typeof all>[number]) => el.textContent.trim()
-/** One list for the header and, where it is there, one for the bar at the bottom. */
+/** One list for the bar at the bottom, where it is there. */
 const menus = () => linksIn("주요 메뉴").map((links) => links.map(label))
 const current = () => linksIn("주요 메뉴").map((links) => links.filter((link) => link.getAttribute("aria-current") === "page").map(label))
 const modes = () => (linksIn("모드 전환")[0] ?? []).map(label)
@@ -118,9 +115,9 @@ async function choose(name: string) {
     await settle()
 }
 
-const PERSONAL = ["홈", "운동", "식단", "통계", "마이"]
-const FOR_TRAINER = ["오늘", "회원", "일정", "코치", "더보기"]
-const FOR_ADMIN = ["계정", "AI 예산", "보고서", "더보기"]
+const PERSONAL = ["홈", "운동", "식단", "통계", "설정"]
+const FOR_TRAINER = ["오늘", "회원", "일정", "코치", "설정"]
+const FOR_ADMIN = ["계정", "AI 예산", "보고서", "설정"]
 
 beforeEach(() => {
     for (const flag of ["TRAINER", "TRAINER_PT", "TRAINER_HELP"]) vi.stubEnv(`NEXT_PUBLIC_${flag}_ENABLED`, "true")
@@ -177,7 +174,7 @@ describe("the rules", () => {
     it("offers a trainer only screens that this build has", () => {
         vi.stubEnv("NEXT_PUBLIC_TRAINER_PT_ENABLED", "")
         vi.stubEnv("NEXT_PUBLIC_TRAINER_HELP_ENABLED", "")
-        expect(navItems("trainer").map(({ label: name }) => name)).toEqual(["오늘", "회원", "코칭", "더보기"])
+        expect(navItems("trainer").map(({ label: name }) => name)).toEqual(["오늘", "회원", "코칭", "설정"])
     })
 
     it.each<[string, object, Mode[], boolean]>([
@@ -202,62 +199,76 @@ describe("the menus", () => {
     it("are what they were for a member, with one request and nothing to switch", async () => {
         get.mockResolvedValue(MEMBER)
         await open("/")
-        expect([menus(), current(), modes()]).toEqual([[PERSONAL, PERSONAL], [["홈"], ["홈"]], []])
+        expect([menus(), current(), modes()]).toEqual([[PERSONAL], [["홈"]], []])
         for (const path of ["/workout", "/trainer/members", "/my"]) await go(path)
-        expect([menus(), asked()]).toEqual([[PERSONAL, PERSONAL], [MODE]])
+        expect([menus(), asked()]).toEqual([[PERSONAL], [MODE]])
         await go("/my", "tab=stats")
-        expect(current()).toEqual([["통계"], ["통계"]])
+        expect(current()).toEqual([["통계"]])
     })
 
     it("show a trainer the trainer's screens, and the personal ones in the personal mode", async () => {
         get.mockResolvedValue(TRAINER)
         await open("/trainer")
-        expect([menus(), current()]).toEqual([[FOR_TRAINER, FOR_TRAINER], [["오늘"], ["오늘"]]])
+        expect([menus(), current()]).toEqual([[FOR_TRAINER], [["오늘"]]])
         expect([modes(), currentMode()]).toEqual([["개인", "트레이너"], ["트레이너"]])
         await go("/trainer/members/care")
-        expect(current()).toEqual([["회원"], ["회원"]])
+        expect(current()).toEqual([["회원"]])
         // Shared by all modes.
         await go("/my")
-        expect([menus()[1], current()[1], currentMode()]).toEqual([FOR_TRAINER, ["더보기"], ["트레이너"]])
+        expect([menus()[0], current()[0], currentMode()]).toEqual([FOR_TRAINER, ["설정"], ["트레이너"]])
         await go("/")
-        expect([menus()[1], currentMode()]).toEqual([PERSONAL, ["개인"]])
+        expect([menus()[0], currentMode()]).toEqual([PERSONAL, ["개인"]])
         await go("/my")
-        expect([menus()[1], currentMode()]).toEqual([PERSONAL, ["개인"]])
+        expect([menus()[0], currentMode()]).toEqual([PERSONAL, ["개인"]])
         expect(asked()).toEqual([MODE])
     })
 
     it("start with the mode that the server remembers on a screen that all share", async () => {
         get.mockResolvedValue({ ...TRAINER, mode: "MEMBER" })
         await open("/my")
-        expect([menus()[1], currentMode()]).toEqual([PERSONAL, ["개인"]])
+        expect([menus()[0], currentMode()]).toEqual([PERSONAL, ["개인"]])
         signInAs("b@example.invalid")
         get.mockResolvedValue(TRAINER)
         await open("/my")
-        expect([menus()[1], currentMode()]).toEqual([FOR_TRAINER, ["트레이너"]])
+        expect([menus()[0], currentMode()]).toEqual([FOR_TRAINER, ["트레이너"]])
     })
 
-    it("show the owner the admin screens and the test roles, but no trainer mode", async () => {
+    it("show the owner the admin screens, but no trainer mode and no way to the test roles", async () => {
         get.mockResolvedValue(OWNER)
         await open("/admin/accounts")
-        expect([menus(), current()]).toEqual([[FOR_ADMIN, FOR_ADMIN], [["계정"], ["계정"]]])
-        expect([modes(), currentMode()]).toEqual([["개인", "관리자", "체험"], ["관리자"]])
-        expect(linksIn("모드 전환")[0].map((link) => link.getAttribute("href"))).toEqual(["/", "/admin/accounts", "/admin/sandbox"])
+        expect([menus(), current()]).toEqual([[FOR_ADMIN], [["계정"]]])
+        expect([modes(), currentMode()]).toEqual([["개인", "관리자"], ["관리자"]])
+        expect(linksIn("모드 전환")[0].map((link) => link.getAttribute("href"))).toEqual(["/", "/admin/accounts"])
+        expect(all("A").filter((link) => link.getAttribute("href")?.startsWith("/admin/sandbox"))).toEqual([])
     })
 
-    it("leave the test roles out for a delegated admin", async () => {
+    it("show a delegated admin the same modes, but not the owner's budget", async () => {
         get.mockResolvedValue(DELEGATE)
-        await open("/")
-        expect(modes()).toEqual(["개인", "관리자"])
+        await open("/admin/accounts")
+        expect([modes(), menus()]).toEqual([["개인", "관리자"], [["계정", "보고서", "설정"]]])
     })
 
-    it("have no bar with personal tabs under an admin screen until the role is known, or for an account without it", async () => {
+    it("have only the settings under an admin screen until the role is known, or for an account without it", async () => {
         let resolve: (value: unknown) => void = () => {}
         get.mockReturnValue(new Promise((done) => (resolve = done)))
         await open("/admin/accounts")
-        expect([menus(), modes()]).toEqual([[PERSONAL], []])
+        expect([menus(), modes()]).toEqual([[["설정"]], []])
         resolve(MEMBER)
         await settle()
-        expect([menus(), modes()]).toEqual([[PERSONAL], []])
+        expect([menus(), modes()]).toEqual([[["설정"]], []])
+    })
+
+    it.each<[string, object, string]>([
+        ["a member", MEMBER, "/"],
+        ["a trainer", TRAINER, "/trainer"],
+        ["the owner", OWNER, "/admin/accounts"],
+    ])("end with the settings for %s, and have the modes nowhere else", async (_name, data, path) => {
+        get.mockResolvedValue(data)
+        await open(path, null)
+        expect(linksIn("주요 메뉴").map((links) => links.at(-1)?.getAttribute("href"))).toEqual(["/my?tab=settings"])
+        expect(linksIn("모드 전환")).toEqual([])
+        await go("/my", "tab=settings")
+        expect(current()).toEqual([["설정"]])
     })
 
     it("load no screen of a role ahead", async () => {
@@ -268,10 +279,10 @@ describe("the menus", () => {
         }
     })
 
-    it("say that this is a beta, also before signing in", async () => {
+    it("are not there before signing in", async () => {
         auth.setState({ token: null, user: null })
         await open("/")
-        expect(screen()).toContain("베타")
+        expect([screen(), menus(), modes()]).toEqual(["본문", [], []])
         expect(get).not.toHaveBeenCalled()
     })
 })
@@ -283,12 +294,12 @@ describe("switching", () => {
         put.mockReturnValue(new Promise((done) => (resolve = done)))
         await open("/")
         await choose("관리자")
-        expect([nav.getState().path, currentMode(), menus()[1]]).toEqual(["/admin/accounts", ["관리자"], FOR_ADMIN])
+        expect([nav.getState().path, currentMode(), menus()[0]]).toEqual(["/admin/accounts", ["관리자"], FOR_ADMIN])
         expect(put.mock.calls).toEqual([[MODE, { mode: "ADMIN" }]])
         resolve(OWNER)
         await settle()
         await go("/my")
-        expect([currentMode(), menus()[1]]).toEqual([["관리자"], FOR_ADMIN])
+        expect([currentMode(), menus()[0]]).toEqual([["관리자"], FOR_ADMIN])
         put.mockResolvedValue({ ...OWNER, mode: "MEMBER" })
         await choose("개인")
         expect([nav.getState().path, put.mock.calls.at(-1), asked()]).toEqual(["/", [MODE, { mode: "MEMBER" }], [MODE]])
@@ -317,7 +328,7 @@ describe("switching", () => {
 
     it.each([
         ["MODE_NOT_ALLOWED", MEMBER, []],
-        ["REAUTH_REQUIRED", { ...OWNER, mode: "MEMBER" }, ["개인", "관리자", "체험"]],
+        ["REAUTH_REQUIRED", { ...OWNER, mode: "MEMBER" }, ["개인", "관리자"]],
     ])("asks again what is open after a refusal: %s", async (code, now, left) => {
         get.mockResolvedValueOnce({ ...OWNER, mode: "MEMBER" }).mockResolvedValue(now)
         put.mockRejectedValue(refused(403, code))
@@ -325,7 +336,7 @@ describe("switching", () => {
         await choose("관리자")
         expect([asked(), modes()]).toEqual([[MODE, MODE], left])
         // The menu follows. The screen itself says that it is closed.
-        expect(menus()).toEqual(left.length ? [FOR_ADMIN, FOR_ADMIN] : [PERSONAL])
+        expect(menus()).toEqual(left.length ? [FOR_ADMIN] : [["설정"]])
     })
 })
 
@@ -340,14 +351,14 @@ describe("without the new server", () => {
     it.each([401, 403, 404, 500])("goes by the role of the account after a %i, and keeps the choice in this tab", async (status) => {
         byUrl(refused(status), { role: "TRAINER", applicationStatus: "APPROVED" })
         await open("/trainer")
-        expect([asked(), modes(), menus()[1]]).toEqual([[MODE, ME], ["개인", "트레이너"], FOR_TRAINER])
+        expect([asked(), modes(), menus()[0]]).toEqual([[MODE, ME], ["개인", "트레이너"], FOR_TRAINER])
         await choose("개인")
         await go("/my")
         expect([currentMode(), put.mock.calls]).toEqual([["개인"], []])
     })
 
     it.each<[string, object, string[]]>([
-        ["the owner", { role: "ADMIN", owner: true }, ["개인", "관리자", "체험"]],
+        ["the owner", { role: "ADMIN", owner: true }, ["개인", "관리자"]],
         ["a delegated admin", { role: "ADMIN" }, ["개인", "관리자"]],
         ["a member who claims more", { role: "MEMBER", owner: true }, []],
         ["a role that this build does not know", { role: "MANAGER" }, []],
@@ -360,34 +371,32 @@ describe("without the new server", () => {
     it("stays with the personal menu without a connection, and asks again on the next screen", async () => {
         get.mockRejectedValueOnce(new Error("Network Error"))
         await open("/trainer")
-        expect([asked(), modes(), menus()]).toEqual([[MODE], [], [PERSONAL, PERSONAL]])
+        expect([asked(), modes(), menus()]).toEqual([[MODE], [], [PERSONAL]])
         get.mockResolvedValue(TRAINER)
         await go("/trainer/members")
-        expect([modes(), menus()[1]]).toEqual([["개인", "트레이너"], FOR_TRAINER])
+        expect([modes(), menus()[0]]).toEqual([["개인", "트레이너"], FOR_TRAINER])
     })
 })
 
 describe("whose menu it is", () => {
-    it("never asks for the mode on the page of a test role, which has no way to the owner's screens", async () => {
+    it("asks nothing in a tab quarantined from an old test role, and offers no mode there", async () => {
         persona.token = tokenOf("trainer@sandbox.invalid")
         auth.setState({ token: persona.token })
-        get.mockResolvedValue({ role: "TRAINER", owner: true, applicationStatus: "NONE" })
+        get.mockResolvedValue(OWNER)
         await open("/trainer")
-        expect([modes(), menus()[1]]).toEqual([["개인", "트레이너"], FOR_TRAINER])
-        await choose("개인")
-        expect([asked(), put.mock.calls]).toEqual([[ME], []])
+        expect([asked(), put.mock.calls, modes()]).toEqual([[], [], []])
         expect(all("A").filter((link) => link.getAttribute("href")?.startsWith("/admin"))).toEqual([])
     })
 
     it("shows nothing of the last account to the next one, whose late answer is not used either", async () => {
         get.mockResolvedValue(OWNER)
         await open("/my")
-        expect(modes()).toEqual(["개인", "관리자", "체험"])
+        expect(modes()).toEqual(["개인", "관리자"])
         const answers: ((value: unknown) => void)[] = []
         get.mockImplementation(() => new Promise((done) => answers.push(done as never)))
         await act(async () => signInAs("b@example.invalid"))
         await settle()
-        expect([modes(), menus()[1], answers.length]).toEqual([[], PERSONAL, 1])
+        expect([modes(), menus()[0], answers.length]).toEqual([[], PERSONAL, 1])
         await act(async () => signInAs("c@example.invalid"))
         await settle()
         answers[0](OWNER)
@@ -412,7 +421,7 @@ describe("whose menu it is", () => {
         await open("/trainer")
         signIn(tokenOf("b@example.invalid"))
         await go("/trainer/members")
-        expect([modes(), menus()[1]]).toEqual([[], PERSONAL])
+        expect([modes(), menus()[0]]).toEqual([[], PERSONAL])
     })
 
     it("notices after a while that the role was taken away", async () => {
@@ -426,7 +435,7 @@ describe("whose menu it is", () => {
         expect(modes()).toEqual(["개인", "트레이너"])
         now.mockReturnValue(start + 6 * 60_000)
         await go("/my")
-        expect([modes(), menus()[1], asked()]).toEqual([[], PERSONAL, [MODE, MODE]])
+        expect([modes(), menus()[0], asked()]).toEqual([[], PERSONAL, [MODE, MODE]])
         now.mockRestore()
     })
 
@@ -436,11 +445,10 @@ describe("whose menu it is", () => {
         ["the login is still being read", () => auth.setState({ isLoading: true }), "/"],
         ["nobody is signed in", () => auth.setState({ token: null }), "/"],
         ["the login screen is open", () => {}, "/login"],
-        ["the owner chooses a test role", () => {}, "/admin/sandbox"],
         ["a workout is running", () => {}, "/ai_routine/player"],
     ])("asks nothing while %s", async (_name, arrange, path) => {
         arrange()
-        await open(path)
+        await open(path, path === "/" ? undefined : null)
         expect([asked(), modes()]).toEqual([[], []])
         if (path !== "/") expect(menus()).toEqual([])
     })

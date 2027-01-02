@@ -85,7 +85,7 @@ function ConsentBoard() {
     }
 
     if (staffOptions.isIsolated()) {
-        return <EmptyState title="체험 중에는 바꿀 수 없어요" body="분석 동의는 실제 회원 계정에서만 선택할 수 있어요." />
+        return <EmptyState title="이전 화면에서는 바꿀 수 없어요" body="분석 동의는 실제 회원 계정에서만 선택할 수 있어요." />
     }
     return (
         <div className="flex flex-col gap-6">

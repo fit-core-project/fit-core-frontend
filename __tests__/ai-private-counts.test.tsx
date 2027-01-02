@@ -62,8 +62,8 @@ describe("an empty list of counts", () => {
         expect(() => requireAllowance("/api/ai/parse-diet", member({ dayKst: "2000-01-01" }))).toThrow()
     })
 
-    it.each(["MASTER", "SANDBOX", "SANDBOX_TRAINER"])("stays a broken answer for %s", (quotaScope) => {
-        expect(canUse(budget({ quotaScope }), ["DIET"])).toBe(false)
+    it("stays a broken answer for the owner", () => {
+        expect(canUse(budget({ quotaScope: "MASTER" }), ["DIET"])).toBe(false)
     })
 
     it.each([
@@ -173,11 +173,11 @@ describe("the member's screens", () => {
         else expect(text()).toContain("공유 크레딧 잔액 " + expected)
     })
 
-    it("hide the numbers of a sandbox member too", async () => {
+    it("open nothing for an answer about a removed test role", async () => {
         const { limits } = allowance()
         server[BUDGET] = () => member({ limits, unlimited: true, quotaScope: "SANDBOX_MEMBER" })
         await mount(<AiBudgetCard />)
-        expect(text()).toContain("사용 가능")
+        expect(text()).not.toContain("사용 가능")
         expect(text()).not.toMatch(NUMBERS)
     })
 })

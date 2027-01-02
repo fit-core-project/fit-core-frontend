@@ -44,7 +44,7 @@ vi.mock("next/navigation", () => ({
     },
 }))
 vi.mock("next/link", () => ({ default: "a" }))
-vi.mock("lucide-react", () => ({ CalendarDays: () => null, ChevronLeft: () => null, ChevronRight: () => null }))
+vi.mock("lucide-react", () => ({ ArrowLeft: () => null, CalendarDays: () => null, ChevronDown: () => null, ChevronLeft: () => null, ChevronRight: () => null }))
 vi.mock("@/app/admin/ai-budget/AiBudgetAdminEntry", () => ({ AiBudgetAdminEntry: () => null }))
 vi.mock("@/app/trainer/api", () => ({ default: {} }))
 vi.mock("@/app/trainer/MemberPanel", () => ({ MemberPanel: () => null }))

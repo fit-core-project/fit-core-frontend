@@ -72,7 +72,7 @@ describe("who gets in", () => {
     })
 
     it.each<[string, () => void, string]>([
-        ["the page of a test role", () => void (state.persona = true), "체험 중에는 바꿀 수 없어요"],
+        ["the page of a test role", () => void (state.persona = true), "이전 화면에서는 바꿀 수 없어요"],
         ["the demo", () => void (state.demo = true), "다시 로그인해 주세요"],
         [
             "a token of the demo",
@@ -80,7 +80,7 @@ describe("who gets in", () => {
                 state.auth.token = DEMO
                 signIn(DEMO)
             },
-            "체험 중에는 바꿀 수 없어요",
+            "이전 화면에서는 바꿀 수 없어요",
         ],
     ])("sends nothing from %s", async (_name, arrange, text) => {
         arrange()

@@ -40,7 +40,6 @@ export default function TrainerClient() {
 
     return (
         <main className="page-width page-body">
-            <h1 className="page-title mb-5">트레이너 연결</h1>
             {gate === "ready" && session ? (
                 <TrainerHome key={`${session.accountId}:${visit}`} accountId={session.accountId} />
             ) : (
@@ -130,6 +129,7 @@ function RoleGate({ accountId, onForbidden }: { accountId: string; onForbidden: 
         const admin = me.data.role === "ADMIN"
         return (
             <div className="page-stack">
+                <h1 className="page-title">{me.data.role === "TRAINER" ? "트레이너 홈" : "트레이너 연결"}</h1>
                 {/* One line on a phone, so that today's lessons are on the first screen. */}
                 {me.data.role === "TRAINER" ? (
                     <TrainerTabs current="today" />

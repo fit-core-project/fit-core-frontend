@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
+import { SharedHeader } from "@/app/trainer/SharedHeader"
 import ConsentCenter from "./ConsentCenter"
 import SignedInOnly from "./SignedInOnly"
 import { isTrainerEnabled } from "./privacyView"
@@ -12,7 +13,7 @@ export default function TrainerPrivacyPage() {
         <main className="page-width page-body">
             <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
                 <header className="flex flex-col gap-2">
-                    <h1 className="page-title">트레이너 기능 개인정보 동의</h1>
+                    <SharedHeader title="트레이너 기능 개인정보 동의" current="consent" />
                     <p className="text-body text-ink-2">
                         하나씩 따로 고를 수 있고, 처음에는 모두 꺼져 있어요. 동의하지 않아도 운동과 식단을 직접 기록할 수 있어요. AI 기능은 트레이너와 연결하지 않아도 로그인하면 정해진 한도 안에서 쓸 수 있어요.
                     </p>

@@ -96,7 +96,8 @@ describe("who gets in", () => {
         auth.token = null
         await open()
         expect(text()).toContain("로그인이 필요해요")
-        expect(hrefs()[0]).toContain("settlements")
+        // The way back, then the sign-in that returns here. No menu: nobody knows the role yet.
+        expect(hrefs()).toEqual(["/trainer", expect.stringContaining("settlements")])
         expect(sent).toEqual([])
     })
 
@@ -298,7 +299,8 @@ describe("one link", () => {
         await goTo(LINK_A)
         expect(text()).toContain(message)
         expect(text()).not.toMatch(/남음|a1b2c3/)
-        expect(hrefs().includes("/pt-calendar")).toBe(hasCalendar)
+        // Always once in the trainer menu, and once more where this link can be settled.
+        expect(hrefs().filter((href) => href === "/pt-calendar")).toHaveLength(hasCalendar ? 2 : 1)
         expect(countOf(LIST)).toBe(2)
         expect(row(LINK_B)).toContain("하늘")
     })

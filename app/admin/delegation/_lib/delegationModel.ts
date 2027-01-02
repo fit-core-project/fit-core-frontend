@@ -11,7 +11,7 @@ export const GRANT_SCOPE: Record<GrantType, string> = {
 }
 
 /** What stays with the owner whatever is granted (role.md, section 6). */
-export const OWNER_ONLY = ["관리자와 연구원 초대, 해제", "회원과 트레이너의 역할 변경", "테스트 역할로 들어가기"]
+export const OWNER_ONLY = ["관리자와 연구원 초대, 해제", "회원과 트레이너의 역할 변경"]
 
 const AUDIT_LABEL: Record<DelegationAuditAction, string> = {
     INVITE_CREATED: "초대 만듦",

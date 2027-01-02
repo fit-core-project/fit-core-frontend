@@ -273,14 +273,14 @@ describe("a trial or no login", () => {
     it("asks for nothing on the page of a test role", async () => {
         persona.page = true
         await open()
-        expect(screen()).toContain("체험에서는 볼 수 없어요")
+        expect(screen()).toContain("이전 화면에서는 볼 수 없어요")
         nothingSent()
     })
 
     it("asks for nothing in the old demo", async () => {
         storage.set("fitcore_demo_mode", "true")
         await open()
-        expect(screen()).toContain("체험에서는 볼 수 없어요")
+        expect(screen()).toContain("이전 화면에서는 볼 수 없어요")
         nothingSent()
     })
 
@@ -288,7 +288,7 @@ describe("a trial or no login", () => {
         auth.token = tokenOf({ sub: dom.OWNER.accountId, demo: true })
         dom.signIn(auth.token)
         await open()
-        expect(screen()).toContain("체험에서는 볼 수 없어요")
+        expect(screen()).toContain("이전 화면에서는 볼 수 없어요")
         nothingSent()
     })
 

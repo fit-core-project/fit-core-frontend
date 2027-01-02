@@ -22,7 +22,7 @@ export function toAiStatus(ok: boolean, data: { ai?: string; llm?: string } | nu
     return data.llm === "up" ? "up" : "limited"
 }
 
-// ── One shared poller for every subscriber (Header, AI pages) ─────────────────
+// ── One shared poller for every subscriber ─────────────────
 let status: AiStatus = "checking"
 const listeners = new Set<() => void>()
 let intervalId: ReturnType<typeof setInterval> | null = null

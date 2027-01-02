@@ -8,10 +8,11 @@ import { isDemoMode } from "@/utils/demoMode"
 import trainerApi from "../api"
 import type { TrainerMe } from "../contract"
 import { trainerErrorMessage } from "../errors"
-import { TRAINER_PATH } from "../flag"
 import { SignInAgain } from "../members/SignInAgain"
+import { ScreenHeader } from "../ScreenHeader"
 import { decodeSession, readRequestAccountId, resolveGate, subscribeAccount } from "../session"
 import { GateMessage } from "../TrainerClient"
+import { TRAINER_HOME, TrainerTabs } from "../TrainerTabs"
 import { useAccountResource } from "../useAccountResource"
 import { MemberWeight } from "./MemberWeight"
 import { TrainerWeight } from "./TrainerWeight"
@@ -38,12 +39,7 @@ export default function WeightClient() {
 
     return (
         <main className="page-width page-body">
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-                <h1 className="page-title">무게 처방과 공유</h1>
-                <ButtonLink href={TRAINER_PATH} variant="ghost">
-                    트레이너 연결로 가기
-                </ButtonLink>
-            </div>
+            <ScreenHeader title="무게 처방과 공유" back={TRAINER_HOME} />
             {gate === "ready" && session ? (
                 <WeightHome key={`${session.accountId}:${visit}`} accountId={session.accountId} />
             ) : gate === "login" ? (
@@ -86,7 +82,14 @@ function WeightHome({ accountId }: { accountId: string }) {
 function RoleGate({ accountId, onForbidden }: { accountId: string; onForbidden: () => void }) {
     const me = useAccountResource(accountId, trainerApi.getActingMe)
 
-    if (me.data) return <WeightContent me={me.data} accountId={accountId} onForbidden={onForbidden} />
+    if (me.data) {
+        return (
+            <>
+                {me.data.role === "TRAINER" && <TrainerTabs current="weight" className="mb-6" />}
+                <WeightContent me={me.data} accountId={accountId} onForbidden={onForbidden} />
+            </>
+        )
+    }
     if (me.error) {
         return (
             <Notice tone="danger" title="이용 권한을 확인하지 못했어요">

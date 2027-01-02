@@ -1,10 +1,9 @@
-import { parsePersonaBudget, PERSONAS } from "@/app/admin/sandbox/_lib/sandboxContract"
 import { describe, expect, it } from "vitest"
 import { formatUsd, percentLevel, summarize } from "@/app/admin/ai-budget/adminBudget"
 import { parseAdminBudget, parseMemberBudget } from "@/app/ai-budget/contract"
 import { canUse, dayLabel, exhausted, memberLock, remainingLabel } from "@/app/ai-budget/memberBudget"
 import { ContractError } from "@/app/trainer/contract"
-import { adminAnswer, masterAnswer, memberAnswer, NOW, pool, prepaidAnswer, reservedAnswer, sandboxAnswer } from "./ai-budget-fixtures"
+import { adminAnswer, masterAnswer, memberAnswer, NOW, pool, prepaidAnswer, reservedAnswer } from "./ai-budget-fixtures"
 
 describe("GET /api/trainer/ai-budget/me", () => {
     it("keeps only the contract's fields, in a fixed order", () => {
@@ -95,36 +94,15 @@ describe("whose counts they are", () => {
     const master = (patch: object = {}) => parseMemberBudget(masterAnswer(patch))
     const row = (used: number, remaining: number) => ({ limits: [{ feature: "ROUTINE", limit: 5, used, remaining }] })
 
-    it("supports all ten isolated members without extending the exemption to a real or legacy account", () => {
-        const input = sandboxAnswer({ quotaScope: "SANDBOX_MEMBER", unlimited: true, ...row(19, 5) })
-        for (const key of PERSONAS) {
-            if (key === "TRAINER") continue
-            const member = parsePersonaBudget(input, key)
-            expect(canUse(member, ["ROUTINE"])).toBe(true)
-            expect(remainingLabel(member, "ROUTINE")).toBe("무제한")
-            expect(canUse({ ...member, enabled: false }, ["ROUTINE"])).toBe(false)
+    it.each(["SANDBOX", "SANDBOX_TRAINER", "SANDBOX_MEMBER"])("refuses an answer about a removed test role: %s", (quotaScope) => {
+        for (const unlimited of [true, false]) {
+            expect(() => parseMemberBudget(memberAnswer({ unlimited, quotaScope }))).toThrow("quotaScope")
         }
-        expect(() => parsePersonaBudget(input, "TRAINER")).toThrow()
-        expect(() => parsePersonaBudget(input)).toThrow()
-        for (const quotaScope of ["SANDBOX", "ACCOUNT"]) {
-            expect(parseMemberBudget({ ...input, ...row(5, 0), quotaScope }).unlimited).toBe(false)
-        }
-    })
-
-    it("only exempts the sandbox trainer when the server explicitly grants it", () => {
-        const input = sandboxAnswer({ quotaScope: "SANDBOX_TRAINER", unlimited: true, ...row(16, 5) })
-        const trainer = parsePersonaBudget(input, "TRAINER")
-        expect(canUse(trainer, ["ROUTINE"])).toBe(true)
-        expect(remainingLabel(trainer, "ROUTINE")).toBe("무제한")
-        expect(canUse({ ...trainer, blockReason: "AI_RATE_LIMIT" }, ["ROUTINE"])).toBe(false)
-        expect(() => parsePersonaBudget(input, "MEMBER_1")).toThrow()
-        expect(() => parsePersonaBudget(input)).toThrow()
-        expect(parseMemberBudget({ ...input, ...row(5, 0), unlimited: false }).unlimited).toBe(false)
     })
 
     it("reads the contract's example, where 5 used of 5 leave 5", () => {
         expect(master(row(5, 5))).toMatchObject({ unlimited: true, quotaScope: "MASTER", limits: [{ limit: 5, used: 5, remaining: 5 }] })
-        for (const answer of [memberAnswer(row(5, 5)), sandboxAnswer(row(5, 5)), memberAnswer({ ...row(5, 5), unlimited: false, quotaScope: "ACCOUNT" })]) {
+        for (const answer of [memberAnswer(row(5, 5)), memberAnswer({ ...row(5, 5), unlimited: false, quotaScope: "ACCOUNT" })]) {
             expect(() => parseMemberBudget(answer)).toThrow("remaining")
         }
     })
@@ -158,10 +136,8 @@ describe("whose counts they are", () => {
 
     it.each<[string, object]>([
         ["an ordinary account", { unlimited: false, quotaScope: "ACCOUNT" }],
-        ["a persona", { unlimited: false, quotaScope: "SANDBOX" }],
         ["the owner without the exemption", { unlimited: false, quotaScope: "MASTER" }],
         ["an ordinary account called unlimited", { unlimited: true, quotaScope: "ACCOUNT" }],
-        ["a persona called unlimited", { unlimited: true, quotaScope: "SANDBOX" }],
         ["an older server", {}],
     ])("applies the standard counts to %s", (_, patch) => {
         const budget = parseMemberBudget(memberAnswer(patch))

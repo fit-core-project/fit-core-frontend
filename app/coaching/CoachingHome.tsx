@@ -9,6 +9,7 @@ import SchedulePanel from "@/app/coaching/SchedulePanel"
 import { noticeLabel, parseThreadHash, timeLabel } from "@/app/coaching/coachingLogic"
 import type { CoachingNotice, CoachingRole, TrainerLink } from "@/app/coaching/coachingTypes"
 import { useCoachingResource } from "@/app/coaching/useCoachingResource"
+import { SharedHeader } from "@/app/trainer/SharedHeader"
 import { SignInAgain } from "@/app/trainer/members/SignInAgain"
 import { Button, ButtonLink, EmptyState, Notice, Section, Skeleton, Tag, ToggleChip } from "@/components/ui"
 import { useLoginKey } from "@/hooks/useLogin"
@@ -32,7 +33,7 @@ export default function CoachingHome() {
 
     return (
         <main className="page-width page-body page-stack">
-            <h1 className="page-title">코칭</h1>
+            <SharedHeader title="코칭" current="coaching" />
             {isLoading ? (
                 <Skeleton className="h-40 rounded-panel" />
             ) : !login ? (

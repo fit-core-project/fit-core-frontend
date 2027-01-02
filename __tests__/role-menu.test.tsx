@@ -29,7 +29,9 @@ vi.mock("@/utils/demoMode", async (original) => ({
     isDemoMode: () => snapshot.demo,
 }))
 vi.mock("@/lib/axios/AxiosController", () => ({ default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }))
-vi.mock("@/components/AppInstall", () => ({ AppInstallRow: () => null }))
+// view-mode.test.tsx is about what it shows.
+vi.mock("@/app/components/ModeSwitch", () => ({ default: () => "[모드 전환]" }))
+vi.mock("@/components/AppInstall",() => ({ AppInstallRow: () => null }))
 vi.mock("next/link", () => ({
     default: function MockLink({ href, children }: { href: string; children: ReactNode }) {
         return <a href={href}>{children}</a>
@@ -142,7 +144,16 @@ describe("old ROLE_ADMIN and the account role", () => {
     })
 })
 
-it("is on both the profile and the settings tab", () => {
+it("is on the profile only, and the settings lead there without repeating it", () => {
     const profile = html(<Profile profile={buildDemoProfile("2026-12-29")} logout={() => {}} onEdit={() => {}} />)
-    for (const markup of [profile, html(<Settings />)]) expect(hrefs(markup)).toEqual(expect.arrayContaining(MEMBER))
+    expect(hrefs(profile)).toEqual(expect.arrayContaining(MEMBER))
+
+    const settings = html(<Settings />)
+    expect(hrefs(settings).filter((href) => MEMBER.includes(href))).toEqual([])
+    expect(hrefs(settings).slice(0, 3)).toEqual(["/my", "/my?tab=workout", "/my?tab=nutrition"])
+    expect(settings).not.toContain("내 메뉴")
+    // The modes come before everything else, and the header no longer says that this is a beta.
+    expect(settings.indexOf("[모드 전환]")).toBeGreaterThan(-1)
+    expect(settings.indexOf("[모드 전환]")).toBeLessThan(settings.indexOf("내 프로필과 메뉴"))
+    expect(settings).toContain("베타")
 })

@@ -152,7 +152,7 @@ describe("isolation", () => {
 
     it("sends nothing from the page of a test role", async () => {
         state.persona = true
-        await open({}, "체험 중에는 바꿀 수 없어요")
+        await open({}, "이전 화면에서는 바꿀 수 없어요")
         await rest()
         expect(sent(http)).toEqual([])
     })

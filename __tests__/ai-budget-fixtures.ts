@@ -34,9 +34,6 @@ export const masterAnswer = (patch: object = {}) =>
         ...patch,
     })
 
-/** One sandbox persona, with its own standard counts. */
-export const sandboxAnswer = (patch: object = {}) => memberAnswer({ unlimited: false, quotaScope: "SANDBOX", ...patch })
-
 export const pool = (name: string, patch: object = {}) => ({
     pool: name,
     limitUsd: name === "MEMBER" ? "60.00" : "10.00",

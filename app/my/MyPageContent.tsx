@@ -2,7 +2,7 @@
 
 import { KeyboardEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useSearchParams } from "next/navigation"
-import { Dumbbell, Settings, Trophy, User, Utensils } from "lucide-react"
+import { Dumbbell, Trophy, User, Utensils } from "lucide-react"
 import { toast } from "sonner"
 import { isAxiosError } from "axios"
 import Profile from "@/app/my/profile/Profile"
@@ -29,12 +29,12 @@ import NutritionTargetSection from "@/app/my/nutrition/NutritionTargetSection"
 
 type TabId = "profile" | "stats" | "workout" | "nutrition" | "settings"
 
+/** Without the settings: they are a screen of their own, opened from the menu at the bottom. */
 const tabs: { id: TabId; label: string; icon: ReactNode }[] = [
     { id: "profile", label: "프로필", icon: <User className="size-5" aria-hidden /> },
     { id: "stats", label: "통계", icon: <Trophy className="size-5" aria-hidden /> },
     { id: "workout", label: "운동", icon: <Dumbbell className="size-5" aria-hidden /> },
     { id: "nutrition", label: "영양", icon: <Utensils className="size-5" aria-hidden /> },
-    { id: "settings", label: "설정", icon: <Settings className="size-5" aria-hidden /> },
 ]
 
 const VALID_TABS: TabId[] = ["profile", "stats", "workout", "nutrition", "settings"]
@@ -186,6 +186,17 @@ export default function MyPageContent() {
             "체성분 기록을 삭제하지 못했어요. 잠시 후 다시 시도하세요."
         )
 
+    if (activeTab === "settings") {
+        return (
+            <main className="page-width page-body">
+                <div className="mx-auto max-w-2xl">
+                    <h1 className="page-title mb-4">설정</h1>
+                    <SettingsPanel onWithdrawn={afterWithdraw} />
+                </div>
+            </main>
+        )
+    }
+
     return (
         <main className="page-width page-body">
             <h1 className="page-title mb-5">{activeTab === "stats" ? "나의 통계" : "마이 페이지"}</h1>
@@ -193,7 +204,7 @@ export default function MyPageContent() {
                 <div
                     role="tablist"
                     aria-label="마이 페이지"
-                    className="grid grid-cols-5 rounded-panel bg-surface p-1.5 min-[896px]:sticky min-[896px]:top-5 min-[896px]:grid-cols-1 min-[896px]:gap-1"
+                    className="grid grid-cols-4 rounded-panel bg-surface p-1.5 min-[896px]:sticky min-[896px]:top-5 min-[896px]:grid-cols-1 min-[896px]:gap-1"
                 >
                     {tabs.map((tab, index) => {
                         const selected = activeTab === tab.id
@@ -258,7 +269,6 @@ export default function MyPageContent() {
                     )}
                     {activeTab === "workout" && <WorkoutTab />}
                     {activeTab === "nutrition" && <NutritionTargetSection />}
-                    {activeTab === "settings" && <SettingsPanel onWithdrawn={afterWithdraw} />}
                 </div>
             </div>
         </main>

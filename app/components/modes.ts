@@ -10,10 +10,9 @@ import {
     Dumbbell,
     FileText,
     Home,
-    Menu,
     MessageCircle,
+    Settings,
     Sparkles,
-    User,
     Users,
     Utensils,
     Wallet,
@@ -32,8 +31,7 @@ export const MODE_LABEL: Record<Mode, string> = { personal: "개인", trainer: "
 export const MODE_HOME: Record<Mode, string> = { personal: "/", trainer: TRAINER_PATH, admin: "/admin/accounts" }
 
 const REPORTS_PATH = "/privacy/trainer/reports"
-/** Where the rest of a role's screens are listed. */
-const MORE_PATH = "/my"
+const MY_PATH = "/my"
 
 export const isWithin = (path: string, area: string): boolean => path === area || path.startsWith(`${area}/`)
 
@@ -60,15 +58,16 @@ export interface NavItem {
     icon: LucideIcon
 }
 
+/** The last item of every mode. The mode is switched there, and it leads on to the profile with the rest of a role's screens. */
+export const SETTINGS: NavItem = { label: "설정", href: "/my?tab=settings", icon: Settings }
+
 const PERSONAL: readonly NavItem[] = [
     { label: "홈", href: "/", icon: Home },
     { label: "운동", href: "/workout", icon: Dumbbell },
     { label: "식단", href: "/nutrition", icon: Utensils },
     { label: "통계", href: "/my?tab=stats", icon: BarChart2 },
-    { label: "마이", href: "/my", icon: User },
+    SETTINGS,
 ]
-
-const MORE: NavItem = { label: "더보기", href: MORE_PATH, icon: Menu }
 
 /** At most five, so that each stays wide enough for a thumb on a small phone. Never a screen this build does not have. */
 export function navItems(mode: Mode): readonly NavItem[] {
@@ -83,22 +82,22 @@ export function navItems(mode: Mode): readonly NavItem[] {
                     ? { label: "일정", href: PT_CALENDAR_PATH, icon: CalendarDays }
                     : { label: "코칭", href: "/coaching", icon: MessageCircle },
                 ...(isHelpEnabled() ? [{ label: "코치", href: HELP_PATH, icon: Sparkles }] : []),
-                MORE,
+                SETTINGS,
             ]
         case "admin":
             return [
                 { label: "계정", href: "/admin/accounts", icon: Users },
                 { label: "AI 예산", href: ADMIN_AI_BUDGET_PATH, icon: Wallet },
                 { label: "보고서", href: REPORTS_PATH, icon: FileText },
-                MORE,
+                SETTINGS,
             ]
     }
 }
 
-/** At most one item is the current one. `tab` is the one of /my, where only the personal menu has two items. */
+/** At most one item is the current one. `tab` is the one of /my: all of it counts as the settings, except the personal statistics. */
 export function isActive({ href }: NavItem, mode: Mode, path: string, tab: string | null): boolean {
     const stats = mode === "personal" && tab === "stats"
-    if (href === "/my?tab=stats") return path === "/my" && stats
-    if (href === MORE_PATH) return path === MORE_PATH && !stats
+    if (href === "/my?tab=stats") return path === MY_PATH && stats
+    if (href === SETTINGS.href) return path === MY_PATH && !stats
     return href === "/" || href === TRAINER_PATH ? path === href : isWithin(path, href)
 }

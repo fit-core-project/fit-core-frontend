@@ -8,10 +8,10 @@ import { isDemoMode } from "@/utils/demoMode"
 import trainerApi from "../api"
 import type { TrainerMe, TrainerRole } from "../contract"
 import { trainerErrorMessage } from "../errors"
-import { TRAINER_PATH } from "../flag"
+import { ScreenHeader } from "../ScreenHeader"
 import { decodeSession, readRequestAccountId, resolveGate, subscribeAccount } from "../session"
 import { GateMessage } from "../TrainerClient"
-import { TrainerTabs } from "../TrainerTabs"
+import { TRAINER_HOME, TrainerTabs } from "../TrainerTabs"
 import { useAccountResource } from "../useAccountResource"
 import { MemberApplications } from "./MemberApplications"
 import { MEMBERS_PATH } from "./membersModel"
@@ -70,18 +70,10 @@ export default function MembersClient() {
 /** Named as in the menu of each role. */
 function MembersHeader({ role }: { role?: TrainerRole }) {
     return (
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-            <h1 className="page-title">{role === "MEMBER" ? "회원 신청" : "회원 관리"}</h1>
-            {role === "TRAINER" ? (
-                <div className="w-full">
-                    <TrainerTabs current="members" />
-                </div>
-            ) : (
-                <ButtonLink href={TRAINER_PATH} variant="ghost">
-                    루틴 받기로 가기
-                </ButtonLink>
-            )}
-        </div>
+        <>
+            <ScreenHeader title={role === "MEMBER" ? "회원 신청" : "회원 관리"} back={TRAINER_HOME} />
+            {role === "TRAINER" && <TrainerTabs current="members" className="mb-6" />}
+        </>
     )
 }
 

@@ -3,7 +3,6 @@
 import { Suspense } from "react"
 import { isEntryPath } from "@/lib/axios/authRedirect"
 import { usePathname } from "next/navigation"
-import { isSandboxPath } from "@/app/trainer/flag"
 import { useAuthStore } from "@/store/authStore"
 import BottomNav from "./BottomNav"
 
@@ -15,9 +14,7 @@ function shouldHideBottomNav(pathname: string): boolean {
         pathname.startsWith("/ai_supplement") ||
         pathname.startsWith("/routine") ||
         pathname.startsWith("/oauth2") ||
-        pathname.startsWith("/onboarding") ||
-        // The test roles have a layout of their own. On the other admin screens the menu itself knows who has one.
-        isSandboxPath(pathname)
+        pathname.startsWith("/onboarding")
     )
 }
 
@@ -33,7 +30,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             </div>
             {!hideBottomNav && (
                 <Suspense>
-                    <BottomNav desktop={false} />
+                    <BottomNav />
                 </Suspense>
             )}
         </>

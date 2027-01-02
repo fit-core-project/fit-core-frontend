@@ -5,7 +5,6 @@
  * came in the meantime wins, and a cookie that turns out to belong to someone else never signs that person in here.
  */
 import { useAuthStore } from "@/store/authStore"
-import { personaTokenForRequest, renewPersona } from "@/lib/persona/enter"
 import { isPersonaPage } from "@/lib/persona/page"
 import {
     clearPendingLogout,
@@ -33,11 +32,11 @@ const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 let running: { stale: string; outcome: Promise<Renewal> } | null = null
 
 /**
- * Replaces `stale`, the token that expired or was refused. Calls for the same token share one request. A test role has no
- * refresh cookie: its owner asks for a new token instead (lib/persona/enter).
+ * Replaces `stale`, the token that expired or was refused. Calls for the same token share one request. A quarantined tab
+ * (lib/persona/page) has no login to renew.
  */
 export function renewSession(stale: string): Promise<Renewal> {
-    if (isPersonaPage()) return renewPersona(stale)
+    if (isPersonaPage()) return Promise.resolve("changed")
     if (running?.stale === stale) return running.outcome
     const run = {
         stale,
@@ -124,12 +123,8 @@ function isLoginOfThisPage(token: string | null): boolean {
  * twice is not refused in the first place. Throws when the login cannot be confirmed now or is not the one of this page.
  */
 export async function tokenForRequest(): Promise<string | null> {
-    if (isPersonaPage()) {
-        const role = await personaTokenForRequest()
-        // Never null: a request without a token, or with the owner's, is not one of this role.
-        if (!role) throw new SessionUnavailableError()
-        return role
-    }
+    // Not null: that would send the request without a login instead of not at all.
+    if (isPersonaPage()) throw new SessionUnavailableError()
     const { token, renewable } = readStoredLogin()
     if (!token) return null
     if (!isLoginOfThisPage(token)) throw new SessionUnavailableError()
@@ -144,7 +139,7 @@ export async function tokenForRequest(): Promise<string | null> {
 
 /** After the server refused `sent` with 401: whether the login goes on. */
 export async function renewAfterRefusal(sent: string): Promise<Renewal> {
-    if (isPersonaPage()) return renewPersona(sent, { refused: true })
+    if (isPersonaPage()) return "changed"
     const { token, renewable } = readStoredLogin()
     if (token === sent) return renewable ? renewSession(sent) : "ended"
     return isSameAccount(token, sent) ? "renewed" : "changed"
@@ -215,7 +210,7 @@ export type CodeSignIn = "signedIn" | "refused" | "failed"
  * the login stored when the code was sent is therefore over as well. One stored since then is not, and it always stays.
  */
 export function signInWithCode(code: string, accept: (token: string) => boolean): Promise<CodeSignIn> {
-    // Nobody signs in on the page of a test role: the cookie it would replace is the owner's.
+    // Nobody signs in from a quarantined tab: the cookie it would replace is the real account's.
     if (isPersonaPage()) return Promise.resolve("failed")
     const asked = readStoredLogin().token
     const run = async (): Promise<CodeSignIn> => {
@@ -289,8 +284,7 @@ function withRetries(attempt: () => Promise<boolean>) {
  * Watches the login while the page is open: renews it before it ends, on the way back to the tab, and when the connection
  * returns. A logout the server has not confirmed yet is sent again in the same way.
  * Timers stand still while a device sleeps, so a short regular check is used instead of one long timer.
- * Hidden tabs do nothing; a request from one renews for itself. So does every request of a test role, and the owner's login
- * is watched elsewhere there (lib/persona/page).
+ * Hidden tabs do nothing; a request from one renews for itself. A quarantined tab has no login to keep.
  */
 export function keepSession(): () => void {
     if (isPersonaPage()) return () => {}

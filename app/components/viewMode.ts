@@ -26,7 +26,7 @@ export interface ViewMode {
     chosen: Mode
     /** The server remembers the choice of this login. */
     kept: boolean
-    /** Only the owner has the test roles. */
+    /** Only the owner has the AI budget in the admin menu. */
     owner: boolean
 }
 

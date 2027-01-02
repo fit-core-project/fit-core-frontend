@@ -20,7 +20,7 @@ export default function ResearchGate() {
     const { remote, reload } = useRemote(loadAccess)
 
     if (staffOptions.isIsolated()) {
-        return <EmptyState title="체험 중에는 열 수 없어요" body="체험을 끝내고 실제 계정으로 로그인하면 확인할 수 있어요." />
+        return <EmptyState title="이전 화면에서는 열 수 없어요" body="내 계정으로 다시 로그인하면 확인할 수 있어요." />
     }
     return (
         <RemoteSection remote={remote} label="연구 권한" onRetry={reload}>

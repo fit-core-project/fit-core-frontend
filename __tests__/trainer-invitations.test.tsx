@@ -258,7 +258,7 @@ it("sends nothing from a test role", async () => {
             <ApplicationQr accountId={ME} />
         </>,
     )
-    expect(text()).toContain("체험에서는 초대를 보낼 수 없어요")
+    expect(text()).toContain("이전 화면에서는 초대를 보낼 수 없어요")
     expect(sent).toHaveLength(0)
 })
 

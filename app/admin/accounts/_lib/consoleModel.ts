@@ -13,6 +13,7 @@ import { AUDIT_ACTION_LABEL, formatDateTime, type Message } from "./trainerAdmin
 
 /** Wording and rules for the operations and credit screens. No React and no requests. */
 
+export const ACCOUNTS_PAGE = "/admin/accounts"
 export const TRAINERS_PATH = "/admin/accounts/trainers"
 /** For the owner. Everyone else the metrics are open to has no place in the admin screens and uses OPERATOR_PAGE. */
 export const OPERATIONS_PAGE = "/admin/accounts/operations"
@@ -21,6 +22,8 @@ export const OPERATOR_PAGE = "/operations"
 export const AUDIT_PAGE = "/admin/accounts/audit"
 /** Owned by the delegation screens. This build only links to it. */
 export const DELEGATION_PATH = "/admin/delegation"
+/** Needs the old ROLE_ADMIN of the login token. */
+export const EXERCISES_PAGE = "/admin/exercises"
 
 export const LEVEL_LABEL: Record<Level, string> = { OK: "정상", UNKNOWN: "확인 불가", WARNING: "주의", CRITICAL: "위험" }
 

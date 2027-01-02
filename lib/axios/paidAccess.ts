@@ -66,14 +66,11 @@ export function aiBlock(error: unknown): ReportedBlock | undefined {
     }
 }
 
-/**
- * Only a fresh positive answer allows a payload to leave the browser. The server still enforces and reserves. The sandbox
- * passes its own `parse`, which accepts nothing but the counts of a persona.
- */
-export function requireAllowance(path: string, data: unknown, parse: (data: unknown) => MemberBudget = parseMemberBudget) {
+/** Only a fresh positive answer allows a payload to leave the browser. The server still enforces and reserves. */
+export function requireAllowance(path: string, data: unknown) {
     let budget: MemberBudget
     try {
-        budget = parse(data)
+        budget = parseMemberBudget(data)
     } catch {
         throw new AiAccessError("paidUnavailable")
     }

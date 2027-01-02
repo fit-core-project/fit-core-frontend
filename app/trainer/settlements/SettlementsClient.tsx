@@ -8,8 +8,10 @@ import { isDemoMode } from "@/utils/demoMode"
 import trainerApi from "../api"
 import { trainerErrorMessage } from "../errors"
 import { SignInAgain } from "../members/SignInAgain"
+import { ScreenHeader } from "../ScreenHeader"
 import { decodeSession, readRequestAccountId, resolveGate, subscribeAccount } from "../session"
 import { GateMessage } from "../TrainerClient"
+import { TRAINER_HOME, TrainerTabs } from "../TrainerTabs"
 import { useAccountResource } from "../useAccountResource"
 import { SETTLEMENTS_PATH } from "./flag"
 import { SettlementsView } from "./SettlementsView"
@@ -35,12 +37,11 @@ export default function SettlementsClient() {
 
     return (
         <main className="page-width page-body">
-            <div className="mb-6">
-                <h1 className="page-title">PT 정산</h1>
-                <p className="mt-1 max-w-[60ch] text-body-sm text-ink-2">
-                    비활성이거나 종료된 연결의 지난 수업과 남은 횟수예요. 결제와 환불은 여기서 다루지 않아요.
-                </p>
-            </div>
+            <ScreenHeader
+                title="PT 정산"
+                back={TRAINER_HOME}
+                body="비활성이거나 종료된 연결의 지난 수업과 남은 횟수예요. 결제와 환불은 여기서 다루지 않아요."
+            />
             {gate === "ready" && session ? (
                 <RoleGate key={`${session.accountId}:${visit}`} accountId={session.accountId} onRecheck={() => setVisit((v) => v + 1)} />
             ) : gate === "login" ? (
@@ -71,7 +72,14 @@ function RoleGate({ accountId, onRecheck }: { accountId: string; onRecheck: () =
     if (me.data?.role === "ADMIN") {
         return <EmptyState title="관리자 계정이에요" body="PT 정산은 그 연결의 회원과 트레이너만 볼 수 있어요." />
     }
-    if (me.data) return <SettlementsView accountId={accountId} role={me.data.role} onRecheck={onRecheck} />
+    if (me.data) {
+        return (
+            <>
+                {me.data.role === "TRAINER" && <TrainerTabs current="settlements" className="mb-6" />}
+                <SettlementsView accountId={accountId} role={me.data.role} onRecheck={onRecheck} />
+            </>
+        )
+    }
     if (!me.error) return <GateMessage gate="loading" />
     return (
         <Notice tone="danger" title="이용 권한을 확인하지 못했어요">

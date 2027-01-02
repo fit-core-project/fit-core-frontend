@@ -5,13 +5,14 @@ import { isPtCalendarEnabled, PT_CALENDAR_PATH } from "@/app/pt-calendar/flag"
 import { Button, ButtonLink, EmptyState, Notice, Section, Skeleton, Surface, Tag, ToggleChip } from "@/components/ui"
 import { trainerErrorMessage } from "../../errors"
 import { HELP_PATH, isHelpEnabled } from "../../help/helpRoutes"
+import { type NavEntry, ScreenHeader } from "../../ScreenHeader"
 import { useLiveRead } from "../../weight/useLiveRead"
 import { weightErrorText, WEIGHT_PATH } from "../../weight/weightModel"
 import { MEMBERS_PATH } from "../membersModel"
 import { BodyTrend, DataTable, TrendBars } from "./CareCharts"
 import { readCare } from "./careApi"
 import { type Care, CARE_DAYS, type CareMember, type CareSlot } from "./careContract"
-import { attentionTexts, type CareView, dayLabel, kcalText, minutesText, proteinText, recentParts, slotLabel, totalsOf, trendOf, careHref } from "./careModel"
+import { attentionTexts, type CareView, dayLabel, kcalText, minutesText, proteinText, recentParts, slotLabel, totalsOf, trendOf, careHref, withLink } from "./careModel"
 import { DayRecords } from "./DayRecords"
 import { keepPlace, useKeptPlace } from "./keptPlace"
 
@@ -50,7 +51,7 @@ export function MemberCare({ accountId, linkId, view, onView, onForbidden }: Pro
 
     if (error === "notFound" || error === "badRequest") {
         return (
-            <Untitled>
+            <Untitled linkId={linkId}>
                 <EmptyState
                     title="지금은 이 회원을 볼 수 없어요"
                     body="연결이 끝났거나 주소가 바뀌었을 수 있어요."
@@ -68,7 +69,7 @@ export function MemberCare({ accountId, linkId, view, onView, onForbidden }: Pro
     }
     if (error && !forbidden) {
         return (
-            <Untitled>
+            <Untitled linkId={linkId}>
                 <Notice tone="danger" title="회원 기록을 불러오지 못했어요">
                     <p>{error === "conflict" ? weightErrorText(error) : trainerErrorMessage("load", error)}</p>
                     <Button className="mt-2" onClick={live.reload}>
@@ -80,7 +81,7 @@ export function MemberCare({ accountId, linkId, view, onView, onForbidden }: Pro
     }
     if (!care) {
         return (
-            <Untitled>
+            <Untitled linkId={linkId}>
                 <div className="flex flex-col gap-3" aria-busy="true">
                     <span className="sr-only">회원 기록을 불러오는 중…</span>
                     <Skeleton className="h-28 rounded-panel" />
@@ -145,13 +146,16 @@ export function MemberCare({ accountId, linkId, view, onView, onForbidden }: Pro
     )
 }
 
+/** Back to the same member in the list. */
+const toList = (linkId: string | null): NavEntry => ({ href: linkId === null ? MEMBERS_PATH : withLink(MEMBERS_PATH, linkId), label: "회원 목록" })
+
 /** While there is nobody to name. */
-export function Untitled({ children }: { children: ReactNode }) {
+export function Untitled({ linkId, children }: { linkId: string | null; children: ReactNode }) {
     return (
-        <div className="flex flex-col gap-5">
-            <h1 className="page-title">회원 기록</h1>
+        <>
+            <ScreenHeader title="회원 기록" back={toList(linkId)} />
             {children}
-        </div>
+        </>
     )
 }
 
@@ -165,9 +169,9 @@ function MemberHeader({ member, today, view }: { member: CareMember; today: stri
         ...(isHelpEnabled() ? [{ path: HELP_PATH, label: "코치 AI 비서" }] : []),
     ]
     return (
-        <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
             <div className="flex min-w-0 flex-col gap-1.5">
-                <h1 className="page-title break-words">{name}</h1>
+                <ScreenHeader title={name} back={toList(linkId)} className="" />
                 {recent.length > 0 && <p className="text-body-sm text-ink-2 tabular-nums">최근 7일 공유 · {recent.join(" · ")}</p>}
                 {attention.length > 0 && (
                     <ul aria-label="확인할 내용" className="mt-1 flex flex-wrap gap-2">
@@ -186,7 +190,7 @@ function MemberHeader({ member, today, view }: { member: CareMember; today: stri
                     </ButtonLink>
                 ))}
             </nav>
-        </header>
+        </div>
     )
 }
 

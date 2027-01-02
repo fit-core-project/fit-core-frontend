@@ -43,7 +43,7 @@ type Outcome = { tone: "info" | "danger"; text: string }
 
 export function InvitationIssuer(props: { accountId: string; kind: InvitationKind; /** Free seats, when they are known. */ remaining?: number | null }) {
     if (!canInvite()) {
-        return <Notice title="체험에서는 초대를 보낼 수 없어요">초대 링크는 실제 계정에서만 만들 수 있어요.</Notice>
+        return <Notice title="이전 화면에서는 초대를 보낼 수 없어요">초대 링크는 실제 계정에서만 만들 수 있어요.</Notice>
     }
     return <Issuer key={`${props.accountId}:${props.kind}`} {...props} />
 }

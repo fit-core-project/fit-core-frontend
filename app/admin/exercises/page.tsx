@@ -1,8 +1,11 @@
 "use client"
 
 import { useCallback, useEffect, useId, useMemo, useState } from "react"
-import { useRouter } from "next/navigation"
 import { ArrowLeft, Plus, Search, Trash2 } from "lucide-react"
+import AdminHeader from "@/app/admin/_components/AdminHeader"
+import { useViewMode } from "@/app/components/useViewMode"
+import { AdminMenu } from "@/app/admin/accounts/_components/AdminNav"
+import { isTrainerEnabled } from "@/app/trainer/flag"
 import exerciseAdminClient, { AdminExercise, ExerciseRequest } from "@/lib/api/admin/exerciseAdminClient"
 import { toast } from "sonner"
 import { Button, EmptyState, Sheet, Skeleton, TextField, ToggleChip } from "@/components/ui"
@@ -400,16 +403,23 @@ function ListView({
         return values.map((id) => exerciseNameById.get(id) ?? id).join(", ")
     }
 
+    const { view: modeView } = useViewMode()
     const th = "px-3 py-2.5 text-caption font-bold text-ink-2"
     const td = "truncate px-3 py-3 text-body-sm"
 
     return (
         <div className="flex h-full min-h-0 flex-col overflow-hidden">
-            <div className="flex shrink-0 items-center gap-3 border-b border-hairline bg-ground px-4 py-2">
-                <h1 className="flex-1 text-title-sm font-bold text-ink">운동 데이터 관리</h1>
-                <Button variant="primary" onClick={onNew} icon={<Plus className="size-4" aria-hidden />}>
-                    새 운동
-                </Button>
+            <div className="shrink-0 border-b border-hairline bg-ground px-4 py-2">
+                <AdminHeader
+                    title="운동 데이터 관리"
+                    className=""
+                    action={
+                        <Button variant="primary" onClick={onNew} icon={<Plus className="size-4" aria-hidden />}>
+                            새 운동
+                        </Button>
+                    }
+                />
+                {isTrainerEnabled() && <AdminMenu owner={modeView?.owner === true} className="mt-1" />}
             </div>
 
             <div className="shrink-0 p-3">
@@ -498,7 +508,6 @@ function ListView({
 }
 
 export default function ExerciseAdminPage() {
-    const router = useRouter()
     const [view, setView] = useState<PageView>("list")
     const [exercises, setExercises] = useState<AdminExercise[]>([])
     const [loading, setLoading] = useState(true)
@@ -539,16 +548,6 @@ export default function ExerciseAdminPage() {
     if (view === "list") {
         return (
             <div className="flex h-full min-h-0 flex-col overflow-hidden bg-ground">
-                <div className="flex shrink-0 items-center gap-1 border-b border-hairline bg-ground px-2">
-                    <button
-                        type="button"
-                        onClick={() => router.push("/admin")}
-                        className="inline-flex min-h-11 items-center gap-1.5 rounded-control px-2 text-body-sm text-ink-2 hover:bg-surface hover:text-ink"
-                    >
-                        <ArrowLeft className="size-4" aria-hidden />
-                        관리자 대시보드
-                    </button>
-                </div>
                 <ListView
                     exercises={exercises}
                     loading={loading}

@@ -1,7 +1,6 @@
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
-import Link from "next/link"
-import { ArrowLeft } from "lucide-react"
+import { SharedHeader } from "@/app/trainer/SharedHeader"
 import { isTrainerEnabled } from "@/app/trainer/flag"
 import { AiBudgetCard } from "./AiBudgetCard"
 
@@ -11,10 +10,7 @@ export default function AiBudgetPage() {
     if (!isTrainerEnabled()) notFound()
     return (
         <main className="page-width page-body">
-            <Link href="/my" className="inline-flex min-h-11 items-center gap-2 text-body-sm text-ink-2">
-                <ArrowLeft className="size-4" aria-hidden />마이
-            </Link>
-            <h1 className="page-title mb-5">AI 이용 상태</h1>
+            <SharedHeader title="AI 이용 상태" current="usage" />
             <AiBudgetCard />
         </main>
     )

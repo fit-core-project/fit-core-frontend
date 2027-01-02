@@ -2,7 +2,6 @@
 
 import { type ReactNode, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import { useSearchParams } from "next/navigation"
-import { ArrowLeft } from "lucide-react"
 import { Button, ButtonLink, EmptyState, Notice } from "@/components/ui"
 import { buildLoginUrl } from "@/lib/axios/authRedirect"
 import { useAuthStore } from "@/store/authStore"
@@ -15,7 +14,7 @@ import { GateMessage } from "../../TrainerClient"
 import { useAccountResource } from "../../useAccountResource"
 import { MEMBERS_PATH } from "../membersModel"
 import { SignInAgain } from "../SignInAgain"
-import { careHref, type CareView, readView, withLink } from "./careModel"
+import { careHref, type CareView, readView } from "./careModel"
 import { MemberCare, Untitled } from "./MemberCare"
 
 export default function CareClient() {
@@ -41,18 +40,10 @@ export default function CareClient() {
 
     return (
         <main className="page-width page-body">
-            <ButtonLink
-                href={view.linkId === null ? MEMBERS_PATH : withLink(MEMBERS_PATH, view.linkId)}
-                variant="ghost"
-                className="mb-2 -ml-3"
-                icon={<ArrowLeft className="size-4" aria-hidden />}
-            >
-                회원 목록
-            </ButtonLink>
             {gate === "ready" && session ? (
                 <CareHome key={`${session.accountId}:${visit}`} accountId={session.accountId} view={view} />
             ) : (
-                <Untitled>
+                <Untitled linkId={view.linkId}>
                     {gate === "login" ? (
                         <EmptyState
                             title="로그인이 필요해요"
@@ -83,7 +74,7 @@ function CareHome({ accountId, view }: HomeProps) {
 
     if (denied) {
         return (
-            <Untitled>
+            <Untitled linkId={view.linkId}>
                 <Notice tone="danger" title="이용 권한이 바뀌었어요">
                     <p>지금 계정으로는 회원 기록을 볼 수 없어요. 권한을 다시 확인해 주세요.</p>
                     <Button className="mt-3" onClick={() => setDenied(false)}>
@@ -101,7 +92,7 @@ function RoleGate({ accountId, view, onForbidden }: HomeProps & { onForbidden: (
 
     if (me.data) return <CareContent me={me.data} accountId={accountId} view={view} onForbidden={onForbidden} />
     return (
-        <Untitled>
+        <Untitled linkId={view.linkId}>
             {me.error ? (
                 <Notice tone="danger" title="이용 권한을 확인하지 못했어요">
                     <p>{trainerErrorMessage("load", me.error)}</p>
@@ -120,14 +111,14 @@ function RoleGate({ accountId, view, onForbidden }: HomeProps & { onForbidden: (
 function CareContent({ me, accountId, view, onForbidden }: HomeProps & { me: TrainerMe; onForbidden: () => void }): ReactNode {
     if (me.role !== "TRAINER") {
         return (
-            <Untitled>
+            <Untitled linkId={view.linkId}>
                 <EmptyState title="트레이너 계정에서 볼 수 있어요" body="연결된 회원이 공유한 기록을 트레이너가 보는 화면이에요." />
             </Untitled>
         )
     }
     if (view.linkId === null) {
         return (
-            <Untitled>
+            <Untitled linkId={view.linkId}>
                 <EmptyState
                     title="회원을 먼저 골라 주세요"
                     body="회원 목록에서 회원을 고르면 기록이 열려요."

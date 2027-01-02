@@ -38,7 +38,7 @@ vi.mock("jwt-decode", () => ({ jwtDecode: (token: string) => JSON.parse(Buffer.f
 vi.mock("sonner", () => ({ toast: { error: () => {} } }))
 vi.mock("next/navigation", () => ({ notFound: () => null, usePathname: () => nav.path, useRouter: () => nav.router }))
 vi.mock("next/link", () => ({ default: "a" }))
-vi.mock("lucide-react", () => ({ CalendarDays: () => null, ChevronLeft: () => null, ChevronRight: () => null }))
+vi.mock("lucide-react", () => ({ ArrowLeft: () => null, CalendarDays: () => null, ChevronDown: () => null, ChevronLeft: () => null, ChevronRight: () => null }))
 vi.mock("@/app/admin/ai-budget/AiBudgetAdminEntry", () => ({ AiBudgetAdminEntry: () => null }))
 vi.mock("@/app/trainer/api", () => ({ default: {} }))
 vi.mock("@/app/trainer/MemberPanel", () => ({ MemberPanel: () => null }))

@@ -6,6 +6,8 @@ import { useLoginKey } from "@/hooks/useLogin"
 import { buildLoginUrl } from "@/lib/axios/authRedirect"
 import { isDemoMode } from "@/utils/demoMode"
 import { SignInAgain } from "../members/SignInAgain"
+import { ScreenHeader } from "../ScreenHeader"
+import { TRAINER_HOME, TrainerTabs } from "../TrainerTabs"
 import { requestedCareLink, careHref } from "@/lib/careNavigation"
 import { memberWeightHref, WEIGHT_PATH } from "../weight/weightModel"
 import AssistantSharing from "./AssistantSharing"
@@ -23,11 +25,8 @@ export default function SharesClient() {
 
     return (
         <main className="page-width page-body">
-            <div className="work-area page-stack">
-                <header>
-                    <h1 className="page-title">트레이너와 기록 공유</h1>
-                    <p className="mt-1 text-body-sm text-ink-2">처음에는 아무 기록도 공유하지 않아요. 직접 고른 항목만 보여요.</p>
-                </header>
+            <ScreenHeader title="트레이너와 기록 공유" back={TRAINER_HOME} body="처음에는 아무 기록도 공유하지 않아요. 직접 고른 항목만 보여요." />
+            <div className="page-stack max-w-3xl">
                 {!mounted ? (
                     <Skeleton className="h-40 rounded-panel" />
                 ) : !login ? (
@@ -65,6 +64,18 @@ function MemberSharing({ link }: { link: TrainerLink }) {
 type Account = { role: TrainerMe["role"]; links: TrainerLink[] }
 
 function AccountShares() {
+    // Kept while the role is asked again, so that the menu does not come and go each time the tab gets the focus.
+    const [trainer, setTrainer] = useState(false)
+    return (
+        <>
+            {trainer && <TrainerTabs current="shares" />}
+            <LinkedShares onTrainer={setTrainer} />
+        </>
+    )
+}
+
+/** `onTrainer` must be stable. It hears what the server says about the role, each time it is asked. */
+function LinkedShares({ onTrainer }: { onTrainer: (trainer: boolean) => void }) {
     const [account, setAccount] = useState<Account | null>(null)
     const [error, setError] = useState<string | null>(null)
     const [attempt, setAttempt] = useState(0)
@@ -100,6 +111,7 @@ function AccountShares() {
             .then(async ({ role }) => ({ role, links: cancelled || role === "ADMIN" ? [] : await sharesApi.links() }))
             .then((loaded) => {
                 if (cancelled) return
+                onTrainer(loaded.role === "TRAINER")
                 setAccount(loaded)
                 setError(null)
             })
@@ -109,7 +121,7 @@ function AccountShares() {
         return () => {
             cancelled = true
         }
-    }, [attempt])
+    }, [attempt, onTrainer])
 
     if (error) {
         return (

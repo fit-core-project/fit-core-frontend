@@ -1,12 +1,14 @@
 import type { ReactNode } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import AdminBackLink from "@/app/admin/accounts/_components/AdminBackLink"
+import AdminHeader from "@/app/admin/_components/AdminHeader"
 import AdminPage from "@/app/admin/page"
 
 /* How an admin gets to the account management and back. Synthetic data. */
 const auth = vi.hoisted(() => ({ user: null as { email: string; role: string } | null }))
+const at = vi.hoisted(() => ({ path: "/admin/accounts" }))
 
+vi.mock("next/navigation", () => ({ usePathname: () => at.path }))
 vi.mock("@/store/authStore", () => ({ useAuthStore: (select: (state: typeof auth) => unknown) => select(auth) }))
 vi.mock("@/app/admin/ai-budget/AiBudgetAdminEntry", () => ({ AiBudgetAdminEntry: () => <a href="/admin/ai-budget">AI 예산</a> }))
 vi.mock("next/link", () => ({
@@ -55,18 +57,24 @@ describe("the admin dashboard", () => {
 
 describe("the way back", () => {
     it.each([
-        ["ROLE_USER,ROLE_ADMIN", "/admin", "관리자 대시보드"],
+        ["ROLE_USER,ROLE_ADMIN", "/admin/accounts", "/admin", "관리자 대시보드"],
+        ["ROLE_USER,ROLE_ADMIN", "/admin/ai-budget", "/admin", "관리자 대시보드"],
         // /admin would send this admin away: its role is only on the server, not in the login token.
-        ["ROLE_USER", "/my", "마이페이지"],
-    ])("goes from %s to %s", (role, href, label) => {
+        ["ROLE_USER", "/admin/accounts", "/my?tab=settings", "설정"],
+        ["ROLE_USER", "/admin/delegation", "/admin/accounts", "계정 목록"],
+        ["ROLE_USER", "/admin/ai-budget", "/admin/accounts", "계정 목록"],
+    ])("goes for %s from %s to %s", (role, path, href, label) => {
         auth.user = { email: "admin@example.invalid", role }
-        const markup = renderToStaticMarkup(<AdminBackLink />)
+        at.path = path
+        const markup = renderToStaticMarkup(<AdminHeader title="제목" />)
         expect(hrefs(markup)).toEqual([href])
         expect(markup).toContain(label)
+        expect(markup.match(/<h1/g)).toHaveLength(1)
     })
 
     it("does not need a loaded login", () => {
         auth.user = null
-        expect(hrefs(renderToStaticMarkup(<AdminBackLink />))).toEqual(["/my"])
+        at.path = "/admin/accounts"
+        expect(hrefs(renderToStaticMarkup(<AdminHeader title="제목" />))).toEqual(["/my?tab=settings"])
     })
 })

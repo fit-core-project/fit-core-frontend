@@ -2,10 +2,11 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { BookOpen, ChevronLeft, Send, X } from "lucide-react"
-import { Button, ButtonLink, Notice, Skeleton } from "@/components/ui"
+import { Button, Notice, Skeleton } from "@/components/ui"
 import { cx } from "@/components/ui/cx"
 import { trainerErrorMessage } from "../errors"
-import { TRAINER_PATH } from "../flag"
+import { ScreenHeader } from "../ScreenHeader"
+import { TrainerTabs, TRAINER_HOME } from "../TrainerTabs"
 import { isGuideLink, subscribeHash } from "./GuideLibrary"
 import { Answer } from "./HelpAnswer"
 import { MAX_QUESTION_LENGTH } from "./helpContract"
@@ -98,22 +99,17 @@ export function HelpChat({ state, session, library }: Props & { library?: ReactN
 
 export function HelpHeader({ children }: { children?: ReactNode }) {
     return (
-        <header className="flex shrink-0 items-center gap-1">
-            <ButtonLink
-                href={TRAINER_PATH}
-                variant="ghost"
-                aria-label="트레이너 홈"
-                className="-ml-3 max-lg:min-w-11"
-                icon={<ChevronLeft className="size-5" aria-hidden />}
-            >
-                <span className="max-lg:hidden">트레이너 홈</span>
-            </ButtonLink>
-            <div className="min-w-0 flex-1">
-                <h1 className="text-title-sm font-extrabold text-ink lg:text-title">{COACH_NAME}</h1>
-                <p className="text-body-sm text-ink-2 max-lg:hidden">등록된 안내와 볼 수 있도록 허용된 회원 기록에서만 답을 찾아요.</p>
-            </div>
-            {children}
-        </header>
+        <div className="shrink-0">
+            <ScreenHeader
+                title={COACH_NAME}
+                back={TRAINER_HOME}
+                // On a phone the height belongs to the conversation.
+                body={<span className="max-lg:hidden">등록된 안내와 볼 수 있도록 허용된 회원 기록에서만 답을 찾아요.</span>}
+                action={children}
+                className="mb-1"
+            />
+            <TrainerTabs current="help" className="mb-1" />
+        </div>
     )
 }
 

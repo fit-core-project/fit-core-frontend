@@ -3,7 +3,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { createTrainerAdminApi } from "@/app/admin/accounts/_lib/trainerAdminApi"
 import { loadAdminBudget } from "@/app/ai-budget/budgetApi"
 import CoachingHome from "@/app/coaching/CoachingHome"
-import Header from "@/app/components/Header"
+import BottomNav from "@/app/components/BottomNav"
+import ModeSwitch from "@/app/components/ModeSwitch"
 import { AccountRoleMenu } from "@/app/components/RoleMenu"
 import { useViewModeStore } from "@/app/components/viewMode"
 import { ImportEntry } from "@/app/my/equipment/SharedImport"
@@ -24,7 +25,7 @@ import { bodiesOf, countOf, held, installDom, inTurn, local, ME, mount, press, r
 
 /*
  * The owner in the real trainer mode. The server goes on calling the account ADMIN with `owner: true`, so everything here runs
- * the real header, screens and axios instance together. Only the network is replaced.
+ * the real menus, screens and axios instance together. Only the network is replaced.
  */
 
 const { auth, nav, logout, persona } = await vi.hoisted(async () => {
@@ -40,7 +41,6 @@ const { auth, nav, logout, persona } = await vi.hoisted(async () => {
 vi.mock("@/store/authStore", () => ({ useAuthStore: auth }))
 vi.mock("@/store/agreementStore", () => ({ useAgreementPhase: () => "accepted" }))
 vi.mock("@/lib/persona/page", async (original) => ({ ...(await original<typeof import("@/lib/persona/page")>()), isPersonaPage: () => persona.on }))
-vi.mock("@/components/AiStatusIndicator", () => ({ default: () => null }))
 vi.mock("@/app/trainer/invitations/InviteQr", () => ({ default: () => null }))
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }) }))
 vi.mock("next/image", () => ({ default: () => null }))
@@ -96,8 +96,10 @@ function App() {
     const Screen = SCREENS[nav((state) => state.path)]
     return (
         <>
-            <Header />
+            {/* On the settings tab in the app. Here it is beside every screen, to show which mode that is in. */}
+            <ModeSwitch />
             {Screen && <Screen />}
+            <BottomNav />
         </>
     )
 }
@@ -248,7 +250,7 @@ describe("the owner, for whom the server opens the trainer mode", () => {
         const saving = held()
         server[PUT_MODE] = saving.answer
         await open("/")
-        expect([modes(), currentMode()]).toEqual([["개인", "트레이너", "관리자", "체험"], ["개인"]])
+        expect([modes(), currentMode()]).toEqual([["개인", "트레이너", "관리자"], ["개인"]])
         expect(memberRequests()).toEqual([])
 
         await choose("트레이너")
@@ -285,7 +287,7 @@ describe("the owner, for whom the server opens the trainer mode", () => {
         expect(text()).toContain(`#code=${code}`)
     })
 
-    it("finds the rest of the trainer's screens under 더보기, and the administrator's in the other modes", async () => {
+    it("finds the rest of the trainer's screens on the profile, and the administrator's in the other modes", async () => {
         await open("/trainer")
         await go("/my")
         expect(currentMode()).toEqual(["트레이너"])
@@ -329,7 +331,7 @@ describe("who is no trainer", () => {
         server[MODE] = () => modeAnswer("ADMIN", { trainer: false })
         await open(path, search)
         expect(text()).toContain(closed)
-        expect(modes()).toEqual(["개인", "관리자", "체험"])
+        expect(modes()).toEqual(["개인", "관리자"])
         expect(memberRequests()).toEqual([])
     })
 
@@ -339,7 +341,7 @@ describe("who is no trainer", () => {
         await open(path, search)
         expect(text()).toContain(closed)
         expect(memberRequests()).toEqual([])
-        // Only the header asked for the modes.
+        // Only the menus asked for the modes.
         expect(countOf(MODE)).toBe(1)
     })
 
@@ -405,7 +407,7 @@ describe("without an answer about the modes", () => {
 describe("whose screen it is", () => {
     // In another tab: this one still shows the owner, but its next request would already be sent as the other account.
     it.each(AREA)("asks for no member on %s?%s when another account signs in between the two answers", async (path, search) => {
-        // The header has its answer. The next one belongs to the screen.
+        // The menus have their answer. The next one belongs to the screen.
         await open("/")
         server[MODE] = () => {
             store(OTHER)
@@ -462,11 +464,11 @@ describe("whose screen it is", () => {
         await open("/")
         await choose("트레이너")
         await signIn(OTHER, 2)
-        expect(modes()).toEqual(["개인", "트레이너", "관리자", "체험"])
+        expect(modes()).toEqual(["개인", "트레이너", "관리자"])
 
         saving.reject(status(500))
         await settle()
-        expect(modes()).toEqual(["개인", "트레이너", "관리자", "체험"])
+        expect(modes()).toEqual(["개인", "트레이너", "관리자"])
     })
 
     it("follows the last press when the modes are changed faster than they are saved", async () => {

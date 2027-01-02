@@ -2,7 +2,6 @@ import type { ReactElement } from "react"
 import { renderToString } from "react-dom/server"
 import { expect, it, vi } from "vitest"
 import AccessGate from "@/app/admin/accounts/_components/AccessGate"
-import SandboxPage from "@/app/admin/sandbox/page"
 import ChallengeScreen from "@/app/challenge/ChallengeScreen"
 import CoachingHome from "@/app/coaching/CoachingHome"
 import AuthInitializer from "@/app/components/AuthInitializer"
@@ -36,7 +35,6 @@ it.each<[string, string, ReactElement]>([
     ["the callback", "/oauth2/redirect", <OAuth2RedirectHandler key="2" />],
     ["a protected page", "/my", <ProtectedContent key="3">{PRIVATE}</ProtectedContent>],
     ["the administration", "/admin/accounts", <AccessGate key="4" requireAdmin>{PRIVATE}</AccessGate>],
-    ["the sandbox", "/admin/sandbox", <SandboxPage key="5" />],
     ["the trainer notice", "/privacy/trainer", <SignedInOnly key="6" returnPath="/privacy/trainer">{PRIVATE}</SignedInOnly>],
     ["the challenge", "/challenge", <ChallengeScreen key="7" />],
     ["coaching", "/coaching", <CoachingHome key="8" />],

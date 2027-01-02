@@ -80,7 +80,7 @@ export default function OwnerLinkBoundary({ children }: OwnerLinkBoundaryProps) 
     }, [isRole])
 
     // The server opens no login of any kind to a test account.
-    if (isRole) return <Notice>테스트 계정에는 소셜 로그인을 연결할 수 없어요.</Notice>
+    if (isRole) return <Notice>이전 화면에서는 소셜 로그인을 연결할 수 없어요.</Notice>
 
     if (gate === "ready" && session) {
         return (

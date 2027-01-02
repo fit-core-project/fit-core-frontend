@@ -22,6 +22,7 @@ vi.mock("@/store/authStore", () => ({ useAuthStore: (selector: (state: typeof au
 vi.mock("@/utils/demoMode", () => ({ isDemoMode: () => false }))
 vi.mock("@/lib/axios/AxiosController", () => ({ default: { get: vi.fn() } }))
 vi.mock("next/navigation", () => ({
+    usePathname: () => "/admin/ai-budget",
     notFound: () => {
         throw new Error("NOT_FOUND")
     },

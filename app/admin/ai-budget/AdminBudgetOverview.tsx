@@ -1,6 +1,7 @@
 "use client"
 
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
+import { AdminMenu } from "@/app/admin/accounts/_components/AdminNav"
 import { Notice, Section, Surface, Tag } from "@/components/ui"
 import { ADMIN_AI_BUDGET_PATH, loadAdminBudget } from "@/app/ai-budget/budgetApi"
 import { BudgetClosed, BudgetRefresh } from "@/app/ai-budget/BudgetClosed"
@@ -12,8 +13,14 @@ import { formatExpiry, formatUsd, LEVEL_TAG, POOL_LABEL, poolGauge, summarize, t
 /** Read-only: limits, cycles and payments cannot be changed from here. */
 export function AdminBudgetOverview() {
     const { view, reload } = useBudget(loadAdminBudget)
+    // The server answers only the owner here, so an answer opens the menu. A later check or a failed one keeps it in place.
+    const [owner, setOwner] = useState(false)
+    const closed = view.status === "off" || view.status === "session" || view.status === "wrongRole"
+    if (view.status === "ready" && !owner) setOwner(true)
+    if (closed && owner) setOwner(false)
     return (
         <div className="page-stack">
+            {owner && <AdminMenu owner className="-mb-3" />}
             <div className="flex min-h-11 flex-wrap items-center justify-between gap-2">
                 <p className="text-body-sm text-ink-2">
                     {view.status === "ready" && `${formatKstDateTime(new Date(view.checkedAt).toISOString())}에 확인했어요`}

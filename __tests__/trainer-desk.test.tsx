@@ -533,11 +533,20 @@ describe("the tabs of a trainer", () => {
         ])
         expect(button("더보기").getAttribute("aria-expanded")).toBe("false")
         await press("더보기")
-        expect(button("접기").getAttribute("aria-expanded")).toBe("true")
+        // The name stays, because the state is already said by aria-expanded.
+        expect(button("더보기").getAttribute("aria-expanded")).toBe("true")
         // Nothing is offered twice.
         const hrefs = tabs().map(([, href]) => href)
         expect(new Set(hrefs).size).toBe(hrefs.length)
         expect(hrefs).not.toContain("#send-routine")
+    })
+
+    it.each([
+        ["weight", "무게 처방", "/trainer/weight"],
+        ["shares", "기록 공유", "/trainer/shares"],
+    ] as const)("mark %s under 더보기 as the open screen, and nothing else", async (current, label, href) => {
+        await mount(<TrainerTabs current={current} />)
+        expect(tabs().filter(([, , page]) => page === "page")).toEqual([[label, href, "page"]])
     })
 
     it("leave the schedule out without lessons, and lead to sending a routine from the first screen", async () => {

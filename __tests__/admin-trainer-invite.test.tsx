@@ -183,7 +183,7 @@ describe("who gets to invite", () => {
         await open()
         persona.page = true
         await press(OPEN)
-        expect(screen()).toContain("체험에서는 초대를 보낼 수 없어요")
+        expect(screen()).toContain("이전 화면에서는 초대를 보낼 수 없어요")
         expect(has(ISSUE)).toBe(false)
         expect(listed()).toBe(0)
         expect(issued()).toEqual([])

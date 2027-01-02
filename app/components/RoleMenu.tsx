@@ -19,7 +19,7 @@ import { hasAdminRole } from "@/utils/roleHint"
 const HOME: RoleLink = { href: TRAINER_PATH, label: "트레이너 연결" }
 
 /**
- * Role menu of the profile and settings tabs. Two separate roles exist: the old ROLE_ADMIN in the login token opens
+ * Role menu of the profile tab. Two separate roles exist: the old ROLE_ADMIN in the login token opens
  * /admin (exercise data), while the account role from GET /api/trainer/me decides every other link.
  */
 export default function RoleMenu() {
@@ -45,8 +45,8 @@ export default function RoleMenu() {
 }
 
 /**
- * Until the server has named the role, only the link that is the same for every role is shown. This is also what "더보기" of
- * each mode opens, so the owner in the trainer mode gets the rest of the trainer's screens.
+ * Until the server has named the role, only the link that is the same for every role is shown. The settings of
+ * each mode lead here, so the owner in the trainer mode gets the rest of the trainer's screens.
  */
 export function AccountRoleMenu({ accountId }: { accountId: string }) {
     const me = useAccountResource(accountId, trainerApi.getMe)

@@ -775,7 +775,8 @@ describe("the way in", () => {
         server["get /api/trainer/members/capacity"] = () => ({ maxMembers: 10, activeCount: 2, remaining: 8 })
         await mount(<MembersClient />)
         await press("전체 3")
-        expect(hrefs().filter((href) => href?.startsWith("/trainer/weight"))).toEqual(["/trainer/weight#member=link-a", "/trainer/weight#member=link-b"])
+        // The menu also leads to the screen itself, for nobody in particular.
+        expect(hrefs().filter((href) => href?.startsWith("/trainer/weight#"))).toEqual(["/trainer/weight#member=link-a", "/trainer/weight#member=link-b"])
         // The list itself asks for no weights. What members share comes in one answer, not in one per member.
         expect(sent.map((config) => config.url).sort()).toEqual([
             "/api/trainer/care",

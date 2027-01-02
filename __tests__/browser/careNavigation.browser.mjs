@@ -225,7 +225,7 @@ describe("the other screens of a member", { concurrency: true }, () => {
                     nameOf(n),
                 )
             await weightsOf(1)
-            await page.click("a", "트레이너 연결로 가기")
+            await page.click("a", "트레이너 홈")
             await page.click('a[href="/trainer/members"]')
             // Both the previous and next screens contain the same member link.
             await page.waitFor("the member list", () => location.pathname === "/trainer/members" && document.querySelector('[aria-label="활성 목록"]'))
@@ -280,8 +280,24 @@ describe("invitation gate and owner trainer access", () => {
         })
     }
 
+    it("quarantines stale role tabs without requesting the real account", async () => {
+        const page = await chrome.openPage(app.origin, [
+            ["sessionStorage", "fitcore_account_cutover:v1", "done"],
+            ["sessionStorage", "fitcore_persona", JSON.stringify({ persona: "MEMBER_2", accessToken: "retired" })],
+            ["localStorage", "auth-storage", JSON.stringify({ state: { token: syntheticLogin({ owner: true }), renewable: false }, version: 0 })],
+        ], { width: 360, height: 740 })
+        try {
+            await page.goto("/trainer/members")
+            await page.waitFor("explicit account return", () => document.querySelector('main [role="alert"]') && document.querySelector("main button"))
+            assert(!page.requests.some((url) => url.includes("/api/")))
+            assert.equal(await page.evaluate(() => document.querySelector("main nav")), null)
+        } finally {
+            await page.close()
+        }
+    })
+
     for (const width of [320, 1440]) {
-        it(`keeps real trainer members and test personas separate for the owner at ${width}px`, async () => {
+        it(`shows only three owner modes in settings, with a fixed last navigation slot at ${width}px`, async () => {
             const page = await chrome.openPage(app.origin, [
                 ["localStorage", "fitcore_account_cutover:v1", "done"],
                 ["sessionStorage", "fitcore_account_cutover:v1", "done"],
@@ -290,8 +306,14 @@ describe("invitation gate and owner trainer access", () => {
             try {
                 await page.goto("/trainer/members")
                 await page.waitFor("own members", () => document.querySelector('[aria-label="활성 목록"]'))
+                assert.equal(await page.evaluate(() => document.querySelector('a[href="/admin/sandbox"]')), null)
+                assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false)
+                assert.equal(await page.evaluate(() => document.querySelectorAll('nav[aria-label="모드 전환"]').length), 0)
+                assert.equal(await page.evaluate(() => document.querySelector('nav[aria-label="주요 메뉴"] a:last-child')?.getAttribute("href")), "/my?tab=settings")
+                await page.click('a[href="/my?tab=settings"]')
+                await page.waitFor("mode links", () => document.querySelectorAll('nav[aria-label="모드 전환"] a').length === 3)
                 const links = await page.evaluate(() => [...document.querySelectorAll('nav[aria-label="모드 전환"] a')].map((a) => a.getAttribute("href")))
-                assert.deepEqual(links, ["/", "/trainer", "/admin/accounts", "/admin/sandbox"])
+                assert.deepEqual(links, ["/", "/trainer", "/admin/accounts"])
                 assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false)
                 assert(!page.requests.some((url) => url.includes("/api/v1/admin/sandbox")))
             } finally {

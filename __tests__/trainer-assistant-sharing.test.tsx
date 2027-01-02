@@ -31,6 +31,7 @@ import {
 /* The member's two consents for the coach assistant on the real sharing page. Only the network is replaced. */
 
 const auth = vi.hoisted(() => ({ token: null as string | null, isLoading: false, user: null, logout: vi.fn() }))
+vi.mock("@/app/components/useViewMode", () => ({ useViewMode: () => ({ mode: "personal" }) }))
 vi.mock("next/navigation", () => ({ notFound: vi.fn(), useRouter: () => ({ push: () => {}, replace: () => {}, back: () => {} }) }))
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: ReactNode }) => <a href={href}>{children}</a> }))
 vi.mock("@/app/trainer/shares/RecordPicker", () => ({ default: () => null }))

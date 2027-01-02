@@ -2,8 +2,7 @@
  * The login saved in localStorage, which all tabs share, and the claims of a token. Pure reads without any other import, so
  * that a page can find out who it belongs to before anything else loads.
  *
- * In an ordinary page the saved login is the one in use. A page opened as a test role (lib/persona) has its own login, and
- * the saved one is only the owner it was opened by. Ask lib/session/token for the login in use.
+ * It is not in use in a quarantined tab (lib/persona/page). Ask lib/session/token for the login in use.
  */
 import { jwtDecode } from "jwt-decode"
 
@@ -22,8 +21,6 @@ interface Claims {
     demo?: unknown
     exp?: unknown
     iat?: unknown
-    /** Only on the token of a test role: which one. */
-    sandbox?: unknown
 }
 
 export function claimsOf(token: string | null | undefined): Claims | null {

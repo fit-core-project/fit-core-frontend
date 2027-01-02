@@ -90,7 +90,7 @@ export const CLOSED: Message = {
     body: "운영 지표는 소유자와, 초대받아 인증을 마친 위임 관리자만 볼 수 있어요. 권한을 새로 받았다면 다시 확인하세요.",
 }
 
-export const ISOLATED: Message = { title: "체험에서는 볼 수 없어요", body: "운영 지표는 실제 계정으로 로그인했을 때만 볼 수 있어요." }
+export const ISOLATED: Message = { title: "이전 화면에서는 볼 수 없어요", body: "운영 지표는 실제 계정으로 로그인했을 때만 볼 수 있어요." }
 
 /** No other code can help, so the form goes away. After every other failure the next code may work. */
 export const endsChallenge = (error: TrainerAdminError): boolean => isAccessFailure(error) || error.code === "MFA_NOT_ENROLLED"

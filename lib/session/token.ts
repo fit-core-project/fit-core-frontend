@@ -4,7 +4,7 @@
  * An access token lives for an hour and is replaced while the member stays signed in, so the token itself never says who
  * is signed in or whether a screen still belongs to the same login. Compare accounts or logins instead.
  */
-import { activePersona, isPersonaPage } from "@/lib/persona/page"
+import { isPersonaPage } from "@/lib/persona/page"
 import { accountOf, AUTH_STORAGE_KEY, claimsOf, parseLogin, readSavedLogin, type StoredLogin } from "./savedLogin"
 
 export { AUTH_STORAGE_KEY, type StoredLogin }
@@ -57,13 +57,11 @@ export function isTokenExpired(token: string, aheadMs = 0): boolean {
 }
 
 /**
- * The login the next request will be sent with. All tabs share it, so it can be newer than this tab's store. The page of a
- * test role has the login of that role and, once it has ended, none: never the saved one, which is the owner's.
+ * The login the next request will be sent with. All tabs share it, so it can be newer than this tab's store. A quarantined
+ * tab (lib/persona/page) has none, and never the saved one.
  */
 export function readStoredLogin(): StoredLogin {
-    if (!isPersonaPage()) return readSavedLogin()
-    const token = activePersona()?.token ?? null
-    return { token, renewable: token !== null }
+    return isPersonaPage() ? { token: null, renewable: false } : readSavedLogin()
 }
 
 /** Another tab only went on with the login it had. Nothing on screen is about somebody else. */

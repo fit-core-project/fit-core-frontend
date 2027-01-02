@@ -64,7 +64,7 @@ export default function AcceptInvite() {
     }, [])
 
     if (isLoading || token === undefined) return <Skeleton className="h-40 rounded-panel" />
-    if (isIsolated) return <EmptyState title="체험 중에는 초대를 받을 수 없어요" body="체험을 끝내고 실제 계정으로 로그인한 뒤 받은 링크를 다시 여세요." />
+    if (isIsolated) return <EmptyState title="이전 화면에서는 초대를 받을 수 없어요" body="내 계정으로 다시 로그인한 뒤 받은 링크를 다시 여세요." />
     if (done) return <Accepted activation={done} />
     if (!token) return <PasteInvite linkBroken={linkBroken} onFound={setToken} />
     return (

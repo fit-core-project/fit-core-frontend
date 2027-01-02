@@ -80,8 +80,12 @@ describe("AI access before a payload leaves the device", () => {
             expect(refusal({ ...master, ...spent("ROUTINE", 5), ...patch })).toBe(reason)
         })
 
-        it.each(["ACCOUNT", "SANDBOX"])("does not extend to %s", (quotaScope) => {
-            for (const unlimited of [true, false]) expect(refusal({ unlimited, quotaScope, ...spent("ROUTINE", 0) })).toBe("dailyLimit")
+        it.each([
+            ["ACCOUNT", "dailyLimit"],
+            // A removed test role: an answer about it says nothing about this account.
+            ["SANDBOX", "paidUnavailable"],
+        ])("does not extend to %s", (quotaScope, reason) => {
+            for (const unlimited of [true, false]) expect(refusal({ unlimited, quotaScope, ...spent("ROUTINE", 0) })).toBe(reason)
         })
     })
 

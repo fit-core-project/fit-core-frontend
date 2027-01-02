@@ -8,12 +8,12 @@ import { ContractError, utcInstant } from "@/app/trainer/contract"
 export const FEATURES = ["ROUTINE", "DIET", "WORKOUT", "SUPPLEMENT", "IMAGE"] as const
 const POOLS = ["MEMBER", "TRAINER"] as const
 const STATES = ["OFF", "OK", "WARN", "LIMIT", "STOP"] as const
-const SCOPES = ["MASTER", "SANDBOX", "SANDBOX_TRAINER", "SANDBOX_MEMBER", "ACCOUNT"] as const
+const SCOPES = ["MASTER", "ACCOUNT"] as const
 
 export type BudgetFeature = (typeof FEATURES)[number]
 export type BudgetPool = (typeof POOLS)[number]
 export type BudgetState = (typeof STATES)[number]
-/** Whose counts these are: the verified owner's, one sandbox persona's, or those of any other account. */
+/** Whose counts these are: the verified owner's, or those of any other account. Those of a removed test role are refused. */
 export type QuotaScope = (typeof SCOPES)[number]
 
 /** Daily caps fixed by the contract. A higher limit from the server is a contract violation, not a bonus. */
@@ -53,7 +53,7 @@ export interface MemberBudget {
     showsCounts?: true
     blockReason: string | null
     /**
-     * No personal daily counts apply. True only when the server said so for MASTER or an isolated role, never derived from a role or a token.
+     * No personal daily counts apply. True only when the server said so for MASTER, never derived from a role or a token.
      * `enabled` and `blockReason` still lock: the global limits and the shared budget hold for this account too.
      */
     unlimited: boolean
@@ -163,7 +163,7 @@ const usd = (value: unknown, field: string): string => {
 function parseQuota(d: Fields): Pick<MemberBudget, "unlimited" | "quotaScope"> {
     if (d.unlimited === undefined && d.quotaScope === undefined) return { unlimited: false, quotaScope: null }
     const quotaScope = oneOf(d.quotaScope, SCOPES, "quotaScope")
-    return { unlimited: flag(d.unlimited, "unlimited") && (quotaScope === "MASTER" || quotaScope === "SANDBOX_TRAINER" || quotaScope === "SANDBOX_MEMBER"), quotaScope }
+    return { unlimited: flag(d.unlimited, "unlimited") && quotaScope === "MASTER", quotaScope }
 }
 
 function parseLimit(value: unknown, unlimited: boolean): FeatureLimit {
